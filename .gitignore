@@ -4,3 +4,4 @@ gamedata/exports/*
 !gamedata/exports/README.txt
 __pycache__/
 *.zip
+!dist/*.zip
