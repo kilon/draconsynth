@@ -13,7 +13,7 @@ local ITEMS = {
   { id = "save", label = "Save" },
   { id = "saveas", label = "Save as new file" },
   { id = "new", label = "New empty song", confirm = true },
-  { id = "demo", label = "Demo songs (12)..." },
+  { id = "demo", label = "Demo songs (24)..." },
   { id = "export", label = "Export song to WAV" },
   { id = "quit", label = "Quit DraconSynth", confirm = true },
 }
@@ -112,7 +112,7 @@ F.help = {
   "Songs + MOD/S3M/XM/IT modules: gamedata/songs   WAV exports: gamedata/exports   samples, SFZ and SF2: gamedata/samples",
 }
 
-local BUTTON_LABEL = { save = "SAVE", saveas = "SAVE AS NEW FILE", new = "NEW SONG", demo = "DEMO SONGS (12)",
+local BUTTON_LABEL = { save = "SAVE", saveas = "SAVE AS NEW FILE", new = "NEW SONG", demo = "DEMO SONGS (24)",
   export = "EXPORT TO WAV", quit = "QUIT" }
 
 local function clickEntry(i, list, single)
@@ -133,19 +133,17 @@ end
 local function drawDrive(x, y, w)
   local lg = love.graphics
   local busy = (F.busyUntil or 0) > love.timer.getTime() or A.export ~= nil
-  lg.setColor(0, 0, 0, 0.5); lg.rectangle("fill", x + 2, y + 3, w, 92, 6, 6)
-  lg.setColor(0.26, 0.23, 0.20); lg.rectangle("fill", x, y, w, 92, 6, 6)
-  lg.setColor(0.32, 0.29, 0.25); lg.rectangle("fill", x + 3, y + 3, w - 6, 30, 5, 5)
+  W.bezel(x, y, w, 92, 6)
   -- slot and shutter
-  lg.setColor(0.05, 0.04, 0.03); lg.rectangle("fill", x + 30, y + 40, w - 60, 10, 3, 3)
-  lg.setColor(0.14, 0.12, 0.10); lg.rectangle("fill", x + 34, y + 43, w - 68, 3)
+  lg.setColor(0.08, 0.03, 0.01); lg.rectangle("fill", x + 30, y + 40, w - 60, 10, 3, 3)
+  lg.setColor(0.25, 0.12, 0.05); lg.rectangle("fill", x + 34, y + 43, w - 68, 3)
   -- eject button and LED
-  lg.setColor(0.18, 0.16, 0.14); lg.rectangle("fill", x + w - 74, y + 62, 44, 16, 3, 3)
+  lg.setColor(0.30, 0.15, 0.07); lg.rectangle("fill", x + w - 74, y + 62, 44, 16, 3, 3)
   lg.setColor(0, 0, 0, 0.5); lg.rectangle("line", x + w - 73.5, y + 62.5, 43, 15, 3, 3)
   if busy then lg.setColor(0.4, 1, 0.3, 0.35); lg.circle("fill", x + 44, y + 70, 7); lg.setColor(0.45, 1, 0.35)
   else lg.setColor(0.08, 0.2, 0.06) end
   lg.rectangle("fill", x + 38, y + 67, 12, 6, 2, 2)
-  lg.setFont(A.small); lg.setColor(0.55, 0.50, 0.44)
+  lg.setFont(A.small); lg.setColor(0.18, 0.07, 0.02)
   lg.print("DRACON DRIVE  3.5\"", x + 12, y + 10)
   lg.print("BUSY", x + 56, y + 64)
 end

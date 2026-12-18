@@ -1,5 +1,6 @@
--- tools/make_demos.lua : writes the 12 demo songs into gamedata/demos/ (each one plays at least 6 minutes).
---   luajit tools/make_demos.lua [outdir]
+-- tools/make_demos.lua : writes the 24 demo songs into gamedata/demos/ (each one plays at least 6 minutes):
+-- 12 songs with drums and melodies (01..12) and 12 ambient songs (13..24) made with the ambient presets.
+--   luajit tools/make_demos.lua [outdir] [all|classic|ambient]
 -- Every song is composed here from a short description: key, scale, chord progressions for its sections,
 -- instruments (factory presets and the song's own user presets), and styles for drums, bass, arpeggio and
 -- melody. Melodies are built from motifs that repeat and answer each other, so they are easy to remember.
@@ -10,6 +11,7 @@ local Presets = require("presets")
 local Engine = require("engine")
 
 local OUT = arg[1] or "gamedata/demos"
+local WHICH = arg[2] or "all"
 local floor, min, max, abs = math.floor, math.min, math.max, math.abs
 local OFF = Song.NOTE_OFF
 local MIN_SECONDS = 365
@@ -22,6 +24,8 @@ local SCALES = {
   dorian = { 0, 2, 3, 5, 7, 9, 10 },
   mixolydian = { 0, 2, 4, 5, 7, 9, 10 },
   harmonic = { 0, 2, 3, 5, 7, 8, 11 },
+  lydian = { 0, 2, 4, 6, 7, 9, 11 },
+  phrygian = { 0, 1, 3, 5, 7, 8, 10 },
 }
 
 local function rng(seed)
@@ -579,6 +583,228 @@ local function buildSong(spec)
   return s
 end
 
+------------------------------------------------------------------ the ambient songs (13..24)
+
+-- prog: 4 chords (scale degrees) per section, two chords per pattern (each lasts 2 bars);
+-- roles: drone (held pedal), pad (chords), tex (texture bed), bells (sparse notes), lead (slow melody),
+-- pulse (one note per chord, the preset moves by itself), scape (soundscape swells), shimmer (high notes)
+local AMBIENT = {
+  { file = "13 Lantern Drift", name = "Lantern Drift", bpm = 66, tonic = 5, scale = "lydian", seed = 1301,
+    prog = { A = { 1, 2, 1, 5 }, B = { 4, 2, 6, 5 }, C = { 1, 3, 2, 5 } },
+    ins = { drone = "Deep Ocean", pad = "Aurora Pad", tex = "Shimmer Dust", bells = "Lantern Bells", lead = "Glass Harmonics",
+      pulse = "Sonar Pulse", scape = "Mountain Echo", shimmer = "Halo" },
+    user = { { name = "Lantern Bells", from = "Frozen Time", set = { transpose = 12, d = 4000, s = 20 },
+      rack = { fx = { { "delay", 30, 67, 60, 55, 100 }, { "reverb", 50, 95, 35, 100, 25 } } } } } },
+  { file = "14 Frost Hollow", name = "Frost Hollow", bpm = 60, tonic = 4, scale = "minor", seed = 1402,
+    prog = { A = { 1, 6, 1, 7 }, B = { 6, 4, 1, 5 }, C = { 4, 6, 3, 7 } },
+    ins = { drone = "Monolith", pad = "Frozen Lake", tex = "Frost Crackle", bells = "Wind Chimes Bed", lead = "Moonlit Voices",
+      scape = "Arctic Night", shimmer = "Starlight Veil" },
+    user = { { name = "Ice Voices", from = "Moonlit Voices", set = { cut = 60, a = 1800 },
+      rack = { lfo = { [1] = { "sine", 12 } }, mod = { { "lfo1", "wtpos", 30 } } } } },
+    roleUser = { lead = "Ice Voices" } },
+  { file = "15 Nebula Garden", name = "Nebula Garden", bpm = 72, tonic = 9, scale = "dorian", seed = 1503,
+    prog = { A = { 1, 4, 1, 4 }, B = { 7, 4, 5, 1 }, C = { 3, 4, 7, 1 } },
+    ins = { drone = "Cosmic Drift", pad = "Nebula", tex = "Granular Mist", bells = "Pulse Chimes", lead = "Celestial",
+      pulse = "Deep Pulse", scape = "Deep Space", shimmer = "Glass Rain" },
+    user = { { name = "Garden Bells", from = "Pulse Chimes", set = { transpose = 12, r = 3500 },
+      rack = { lfo = { [1] = { "square", 50, sync = "1/16" } }, mod = { { "lfo1", "level", -35 } } } } },
+    roleUser = { bells = "Garden Bells" } },
+  { file = "16 Sunken Temple", name = "Sunken Temple", bpm = 58, tonic = 1, scale = "phrygian", seed = 1604,
+    prog = { A = { 1, 2, 1, 7 }, B = { 6, 2, 1, 1 }, C = { 4, 2, 6, 7 } },
+    ins = { drone = "Sunken Temple", pad = "Sacred Drone", tex = "Whisper Field", bells = "Temple Fog", lead = "Haunted Choir",
+      scape = "Underwater", shimmer = "Bubble Stream" },
+    user = { { name = "Deep Choir", from = "Haunted Choir", set = { transpose = -12, a = 2500 } } },
+    roleUser = { lead = "Deep Choir" } },
+  { file = "17 Ember Sleep", name = "Ember Sleep", bpm = 64, tonic = 2, scale = "minor", seed = 1705,
+    prog = { A = { 1, 7, 6, 7 }, B = { 4, 5, 1, 1 }, C = { 6, 3, 4, 5 } },
+    ins = { drone = "Wyrm Slumber", pad = "Warm Blanket", tex = "Tape Haze", bells = "Cave Drips", lead = "Ember Reed",
+      pulse = "Deep Pulse", scape = "Volcanic Rumble", shimmer = "Gilded Drift" },
+    user = { { name = "Ember Reed", from = "Hollow Reed Pad", set = { a = 500, cut = 50 },
+      rack = { lfo = { [1] = { "sine", 64, delay = 500, fade = 900 } }, mod = { { "lfo1", "fine", 8 } },
+        fx = { { "chorus", 40, 20, 45, 35, 90 }, { "delay", 22, 67, 50, 50, 100 }, { "reverb", 40, 85, 45, 100, 15 } } } } } },
+  { file = "18 Glass Cathedral", name = "Glass Cathedral", bpm = 70, tonic = 7, scale = "major", seed = 1806,
+    prog = { A = { 1, 4, 1, 5 }, B = { 6, 4, 2, 5 }, C = { 4, 5, 3, 6 } },
+    ins = { drone = "Cathedral Air", pad = "Ether Organ", tex = "Crystal Grains", bells = "Floating City", lead = "Lotus",
+      scape = "Sky Cathedral", shimmer = "Celestial Gate" },
+    user = { { name = "Glass Lotus", from = "Lotus", set = { a = 600 },
+      rack = { fx = { { "chorus", 40, 20, 45, 35, 90 }, { "delay", 28, 58, 60, 50, 100 }, { "reverb", 50, 95, 35, 100, 25 } } } } },
+    roleUser = { lead = "Glass Lotus" } },
+  { file = "19 Desert Stars", name = "Desert Stars", bpm = 62, tonic = 11, scale = "harmonic", seed = 1907,
+    prog = { A = { 1, 1, 6, 5 }, B = { 4, 6, 5, 1 }, C = { 6, 5, 4, 5 } },
+    ins = { drone = "Ritual Drone", pad = "Solar Wind", tex = "Shifting Sands", bells = "Rain on Tin", lead = "Distant Voices",
+      pulse = "Pulse Field", scape = "Desert Night", shimmer = "Starlight Veil" },
+    user = { { name = "Dune Drone", from = "Ritual Drone", set = { cut = 40 }, rack = { lfo = { [1] = { "sine", 8 }, [2] = { "smooth", 20 } },
+      mod = { { "lfo2", "pan", 30 } } } } },
+    roleUser = { drone = "Dune Drone" } },
+  { file = "20 Ocean Memory", name = "Ocean Memory", bpm = 68, tonic = 3, scale = "major", seed = 2008,
+    prog = { A = { 1, 5, 6, 4 }, B = { 4, 1, 2, 5 }, C = { 6, 4, 1, 5 } },
+    ins = { drone = "Abyss", pad = "Velvet Dusk", tex = "Ocean Waves", bells = "Wind Chimes Bed", lead = "Soft Focus",
+      pulse = "Sonar Pulse", scape = "Underwater", shimmer = "Liquid Light" },
+    user = { { name = "Tide Pad", from = "Velvet Dusk", set = { cut = 45 },
+      rack = { lfo = { [1] = { "sine", 18 } }, mod = { { "lfo1", "cut", 15 }, { "lfo1", "level", -15 } } } } },
+    roleUser = { pad = "Tide Pad" } },
+  { file = "21 Iron Sky", name = "Iron Sky", bpm = 76, tonic = 0, scale = "minor", seed = 2109,
+    prog = { A = { 1, 6, 7, 1 }, B = { 4, 6, 5, 5 }, C = { 6, 7, 1, 1 } },
+    ins = { drone = "Starship Hum", pad = "Silk Supersaw", tex = "Circuit Hum", bells = "Fractured Glass", lead = "Phantom",
+      pulse = "Clockwork Haze", scape = "Lost Signal", shimmer = "Coil Whine" },
+    user = { { name = "Iron Phantom", from = "Phantom", set = { a = 400 },
+      rack = { fx = { { "flanger", 35, 10, 55, 60, 30 }, { "delay", 25, 58, 55, 45, 100 }, { "reverb", 42, 85, 45, 100, 15 } } } } },
+    roleUser = { lead = "Iron Phantom" } },
+  { file = "22 Northern Lights", name = "Northern Lights", bpm = 70, tonic = 6, scale = "dorian", seed = 2210,
+    prog = { A = { 1, 4, 3, 4 }, B = { 7, 1, 4, 5 }, C = { 3, 4, 5, 1 } },
+    ins = { drone = "Ancient Hall", pad = "Northern Lights", tex = "Hollow Wind", bells = "Frozen Time", lead = "Elysium",
+      scape = "Aurora Borealis", shimmer = "Halo" },
+    user = { { name = "Polar Bells", from = "Frozen Time", set = { transpose = 12, d = 3000 } } },
+    roleUser = { bells = "Polar Bells" } },
+  { file = "23 Forest of Dreams", name = "Forest of Dreams", bpm = 64, tonic = 2, scale = "lydian", seed = 2311,
+    prog = { A = { 1, 2, 5, 1 }, B = { 6, 2, 4, 5 }, C = { 1, 3, 4, 2 } },
+    ins = { drone = "Ancient Forest", pad = "Dreamer", tex = "Rustling Leaves", bells = "Pulse Chimes", lead = "Opal",
+      pulse = "Breathing Pad", scape = "Forest Dawn", shimmer = "Gilded Drift" },
+    user = { { name = "Dream Opal", from = "Opal", set = { a = 500 },
+      rack = { lfo = { [1] = { "sine", 64, delay = 600, fade = 1000 } }, mod = { { "lfo1", "fine", 8 } } } } },
+    roleUser = { lead = "Dream Opal" } },
+  { file = "24 Last Horizon", name = "Last Horizon", bpm = 56, tonic = 9, scale = "minor", seed = 2412,
+    prog = { A = { 1, 6, 4, 5 }, B = { 6, 7, 1, 1 }, C = { 4, 5, 6, 7 } },
+    ins = { drone = "Dragon's Lair", pad = "Infinite Horizon", tex = "Static Bloom", bells = "Horizon Bell", lead = "Wyrmsong",
+      scape = "Eclipse", shimmer = "Last Light" },
+    user = { { name = "Horizon Bell", from = "Frozen Time", set = { d = 5000, s = 30 },
+      rack = { fx = { { "delay", 35, 67, 65, 50, 100 }, { "reverb", 55, 98, 40, 100, 30 } } } } } },
+}
+
+local AT = { drone1 = 1, drone2 = 2, pad1 = 3, pad2 = 4, pad3 = 5, tex = 6, bells = 7, lead = 8, pulse = 9, scape = 10, shimmer = 11 }
+local AMB_SECTIONS = {
+  intro = { prog = "A", drone = true, tex = 0.8, scape = true },
+  rise  = { prog = "A", drone = true, tex = 0.7, pad = 0.7 },
+  bloom = { prog = "B", pad = 0.85, bells = true, lead = true, pulse = true, tex = 0.5 },
+  drift = { prog = "A", drone = true, pad = 0.8, bells = true, shimmer = true, tex = 0.7 },
+  peak  = { prog = "C", pad = 1, bells = true, lead = true, pulse = true, shimmer = true, scape = true, tex = 0.5 },
+  fade  = { prog = "A", drone = true, tex = 0.8, pad = 0.6 },
+}
+-- slow melody rhythms over one pattern (rows 0..63), held long
+local SLOW = { { 0, 12, 24, 40 }, { 4, 20, 32, 52 }, { 0, 16, 28, 36, 48 }, { 8, 24, 40, 56 }, { 0, 20, 36, 44 } }
+
+local function buildAmbient(spec)
+  local s = Song.new()
+  s.name, s.author = spec.name, "DraconSynth"
+  s.bpm, s.speed, s.step = spec.bpm, 6, 1
+  for i = 1, Song.MAX_INS do s.instruments[i] = Song.newInstrument("square", "Empty") end
+  local made = {}
+  for _, u in ipairs(spec.user or {}) do
+    local it = Presets.make(assert(Presets.find(u.from), "no factory preset " .. u.from))
+    for k, v in pairs(u.set or {}) do it[k] = v end
+    if u.rack then applyRack(it, u.rack) end
+    it.name = u.name
+    made[u.name] = it
+    s.presets[#s.presets + 1] = Song.copyInstrument(it)
+  end
+  local I, n = {}, 0
+  for _, role in ipairs({ "drone", "pad", "tex", "bells", "lead", "pulse", "scape", "shimmer" }) do
+    local name = (spec.roleUser or {})[role] or spec.ins[role]
+    if name then
+      n = n + 1
+      s.instruments[n] = made[name] and Song.copyInstrument(made[name]) or Presets.make(assert(Presets.find(name), "no preset " .. name))
+      I[role] = n
+    end
+  end
+  -- note volume: a share of the instrument's own (levelled) volume
+  local function V(role, f) return max(4, min(64, floor(s.instruments[I[role]].vol * f + 0.5))) end
+  local rnd = rng(spec.seed)
+  local leadM = { SLOW[rnd(1, #SLOW)], SLOW[rnd(1, #SLOW)] }
+
+  local cache, nPat = {}, 0
+  local function pattern(sec, variant, first)
+    local key = sec .. variant .. (first and "F" or "")
+    if cache[key] then return cache[key] end
+    nPat = nPat + 1
+    local p = Song.getPattern(s, nPat)
+    local S = AMB_SECTIONS[sec]
+    local prog = spec.prog[S.prog]
+    local used = {}
+    local function mark(t) used[t] = true end
+    local chords = { prog[variant * 2 - 1], prog[variant * 2] }
+    if S.drone and I.drone then
+      mark(AT.drone1); mark(AT.drone2)
+      if first then
+        put(p, 0, AT.drone1, stepNote(spec, 0, 2), I.drone, V("drone", 1))
+        put(p, 0, AT.drone2, stepNote(spec, 4, 2), I.drone, V("drone", 0.7))
+      end
+    end
+    if S.tex and I.tex then
+      mark(AT.tex)
+      if first then put(p, 0, AT.tex, stepNote(spec, 0, 4), I.tex, V("tex", S.tex)) end
+    end
+    if S.scape and I.scape then
+      mark(AT.scape)
+      if first then put(p, 0, AT.scape, stepNote(spec, 0, 3), I.scape, V("scape", 0.9)) end
+    end
+    for half = 1, 2 do
+      local r0, deg = (half - 1) * 32, chords[half]
+      if S.pad and I.pad then
+        for i, note in ipairs(voicing(spec, deg, 57, 3)) do
+          put(p, r0, AT["pad" .. i], note, I.pad, V("pad", S.pad * (i == 2 and 0.85 or 1)))
+          mark(AT["pad" .. i])
+        end
+      end
+      if S.pulse and I.pulse then
+        put(p, r0, AT.pulse, stepNote(spec, deg - 1, 3), I.pulse, V("pulse", 0.8)); mark(AT.pulse)
+      end
+      if S.bells and I.bells then
+        mark(AT.bells)
+        local tones = voicing(spec, deg, 76, 3)
+        local r = r0 + rnd(0, 4)
+        while r < r0 + 32 do
+          put(p, r, AT.bells, tones[rnd(1, 3)] + (rnd() < 0.25 and 12 or 0), I.bells, V("bells", 0.5 + rnd() * 0.4))
+          r = r + ({ 6, 8, 10, 12, 14 })[rnd(1, 5)]
+        end
+      end
+      if S.shimmer and I.shimmer and rnd() < 0.7 then
+        local tones = voicing(spec, deg, 84, 3)
+        put(p, r0 + 16, AT.shimmer, tones[rnd(2, 3)], I.shimmer, V("shimmer", 0.6)); mark(AT.shimmer)
+        put(p, r0 + 30, AT.shimmer, OFF)
+      end
+    end
+    if S.lead and I.lead then
+      mark(AT.lead)
+      local rh = leadM[variant]
+      local st = ({ 0, 2, 4 })[rnd(1, 3)]
+      for i, r in ipairs(rh) do
+        local deg = chords[r < 32 and 1 or 2]
+        if r % 32 == 0 then st = ({ 0, 2, 4 })[rnd(1, 3)] else st = max(-2, min(7, st + ({ -1, 1, -2, 2, 1 })[rnd(1, 5)])) end
+        put(p, r, AT.lead, stepNote(spec, deg - 1 + st, 5), I.lead, V("lead", (r % 16 == 0) and 0.9 or 0.75))
+        local nextR = rh[i + 1] or 64
+        if nextR - r > 10 then put(p, r + nextR - r - 3, AT.lead, OFF) end
+      end
+    end
+    for c = 1, Song.NUM_CH do if not used[c] then put(p, 0, c, OFF) end end
+    cache[key] = nPat
+    return nPat
+  end
+
+  local patSec = 64 * s.speed * 2.5 / s.bpm
+  local order = {}
+  local function add(sec, k)
+    for i = 1, k do order[#order + 1] = pattern(sec, (i - 1) % 2 + 1, i == 1) end
+  end
+  add("intro", 2); add("rise", 2); add("bloom", 4); add("drift", 2); add("peak", 4)
+  local cycle = { { "drift", 2 }, { "bloom", 4 }, { "peak", 4 } }
+  local k = 0
+  while (#order + 2) * patSec < MIN_SECONDS + 15 do
+    local c = cycle[k % #cycle + 1]
+    add(c[1], c[2]); k = k + 1
+  end
+  add("fade", 2)
+  s.order = order
+
+  local tr = s.tracks
+  tr[AT.drone1].pan, tr[AT.drone2].pan = -6, 6
+  tr[AT.pad1].pan, tr[AT.pad3].pan = -16, 16
+  tr[AT.tex].pan, tr[AT.bells].pan, tr[AT.shimmer].pan = -10, 12, -12
+  for c = 1, 11 do tr[c].vol, tr[c].send = 54, 20 end
+  tr[AT.bells].send, tr[AT.lead].send = 34, 24
+  s.master = { delay = 24, fb = 45, wet = 50 }
+  return s
+end
+
 ------------------------------------------------------------------ check: render, set levels, measure
 
 local function render(s, limitSec)
@@ -617,13 +843,17 @@ local function trimSends(s)
   end
 end
 
-for _, spec in ipairs(SONGS) do
-  local s = buildSong(spec)
+local jobs = {}
+if WHICH ~= "ambient" then for _, spec in ipairs(SONGS) do jobs[#jobs + 1] = { spec, buildSong } end end
+if WHICH ~= "classic" then for _, spec in ipairs(AMBIENT) do jobs[#jobs + 1] = { spec, buildAmbient } end end
+for _, job in ipairs(jobs) do
+  local spec = job[1]
+  local s = job[2](spec)
   trimSends(s)
   -- levels: the mix renders unclipped at the default master volume (0.45)
   local secs, peak, rms = render(s)
   local tries = 0
-  while peak > 0.97 and tries < 6 do
+  while peak > 0.97 and tries < 12 do
     for c = 1, Song.NUM_CH do s.tracks[c].vol = floor(s.tracks[c].vol * 0.88) end
     secs, peak, rms = render(s)
     tries = tries + 1

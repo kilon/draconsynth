@@ -290,7 +290,8 @@ function M.draw()
     local inView = master or (k > off and k <= off + VIS)
     local muted = not master and e.mute[k]
     lg.setColor(0, 0, 0, 0.55); lg.rectangle("fill", x, y, cw - 4, 20, 3, 3)
-    if inView then lg.setColor(0.32, 0.18, 0.08); lg.rectangle("fill", x, y, cw - 4, 20, 3, 3) end
+    if inView then lg.setColor(0.22, 0.07, 0.20); lg.rectangle("fill", x, y, cw - 4, 20, 3, 3) end
+    lg.setColor(A.COL.line[1], A.COL.line[2], A.COL.line[3], inView and 0.9 or 0.4); lg.rectangle("line", x + 0.5, y + 0.5, cw - 5, 19, 3, 3)
     local lvl = master and 0 or min(1, A.vu[k] or 0)
     if lvl > 0.01 and not muted then
       lg.setColor(1, 0.5, 0.12, 0.25 + 0.5 * lvl); lg.rectangle("fill", x + 2, y + 16, (cw - 8) * lvl, 2)

@@ -501,11 +501,12 @@ local function drawTrackBank(y, off)
     local x = x0 + (c - 1) * cw
     local inView = c > off and c <= off + VIS
     local lvl = min(1, A.vu[c] or 0)
-    lg.setColor(0, 0, 0, 0.55); lg.rectangle("fill", x, y, cw - 4, 18, 3, 3)
-    if inView then lg.setColor(0.32, 0.18, 0.08); lg.rectangle("fill", x, y, cw - 4, 18, 3, 3) end
+    lg.setColor(0.035, 0.010, 0.035); lg.rectangle("fill", x, y, cw - 4, 18, 3, 3)
+    if inView then lg.setColor(0.22, 0.07, 0.20); lg.rectangle("fill", x, y, cw - 4, 18, 3, 3) end
+    lg.setColor(C.line[1], C.line[2], C.line[3], inView and 0.9 or 0.4); lg.rectangle("line", x + 0.5, y + 0.5, cw - 5, 17, 3, 3)
     -- level glow
     if lvl > 0.01 and not e.mute[c] then
-      lg.setColor(1, 0.5, 0.12, 0.25 + 0.5 * lvl); lg.rectangle("fill", x + 2, y + 14, (cw - 8) * lvl, 2)
+      lg.setColor(0.35, 1, 0.2, 0.25 + 0.5 * lvl); lg.rectangle("fill", x + 2, y + 14, (cw - 8) * lvl, 2)
     end
     lg.setColor(c == A.ch and C.cursor or (e.mute[c] and C.red or (inView and C.text or C.dim2)))
     lg.print(tostring(c), x + (cw - 4) / 2 - (c >= 10 and 7 or 3), y + 2)
@@ -554,21 +555,21 @@ function P.draw()
     local c = off + vc
     local x = GX + (vc - 1) * CHW
     local muted = e.mute[c] or (solo and not e.solo[c])
+    -- header cell: black with a violet frame, red with a gold frame for the cursor's track
     lg.setColor(0, 0, 0, 0.5); lg.rectangle("fill", x + 1, top + 2, CHW - 4, 24, 3, 3)
-    lg.setColor(c == A.ch and { 0.30, 0.20, 0.12 } or { 0.20, 0.17, 0.15 }); lg.rectangle("fill", x, top, CHW - 4, 24, 3, 3)
-    lg.setColor(1, 1, 1, 0.06); lg.rectangle("fill", x + 2, top + 2, CHW - 8, 9, 2, 2)
-    if c == A.ch then
-      lg.setColor(C.cursor); lg.rectangle("line", x + 0.5, top + 0.5, CHW - 5, 23, 3, 3)
-      W.horn(x + 2, top + 1, 1, -1, 5); W.horn(x + CHW - 6, top + 1, -1, -1, 5)
-    end
+    lg.setColor(c == A.ch and { 0.55, 0.05, 0.06 } or { 0.045, 0.014, 0.045 }); lg.rectangle("fill", x, top, CHW - 4, 24, 3, 3)
+    lg.setColor(1, 1, 1, c == A.ch and 0.10 or 0.04); lg.rectangle("fill", x + 2, top + 2, CHW - 8, 9, 2, 2)
+    lg.setLineWidth(c == A.ch and 2 or 1.5)
+    lg.setColor(c == A.ch and C.cursor or C.line); lg.rectangle("line", x + 1, top + 1, CHW - 6, 22, 3, 3)
+    lg.setLineWidth(1)
     local led = e.solo[c] and { 1, 0.72, 0.2 } or (muted and { 1, 0.2, 0.1 } or nil)
     if led then lg.setColor(led[1], led[2], led[3], 0.35); lg.circle("fill", x + 9, top + 9, 5); lg.setColor(led)
-    else lg.setColor(0.25, 0.08, 0.04) end
-    lg.circle("fill", x + 9, top + 9, 2.5)
+    else lg.setColor(0.30, 0.05, 0.04) end
+    lg.rectangle("fill", x + 6, top + 6, 6, 5)
     lg.setFont(A.small)
     local label = "TRACK " .. c
     if e.solo[c] then label = label .. " SOLO" elseif e.mute[c] then label = label .. " MUTE" end
-    lg.setColor(muted and C.red or (c == A.ch and C.cursor or C.text))
+    lg.setColor(muted and C.red or (c == A.ch and { 1, 0.95, 0.55 } or C.text))
     lg.print(label, x + 17, top + 2)
     -- 16-segment level meter
     local v = muted and 0 or min(1, A.vu[c] or 0)
@@ -577,7 +578,7 @@ function P.draw()
     for k = 1, segs do
       local t = k / segs
       local on = t <= v + 0.001 and v > 0
-      local colr = t > 0.85 and { 1, 0.2, 0.1 } or (t > 0.65 and { 1, 0.62, 0.12 } or { 0.95, 0.42, 0.1 })
+      local colr = t > 0.85 and { 1, 0.2, 0.1 } or (t > 0.62 and { 1, 0.82, 0.12 } or { 0.30, 0.95, 0.18 })
       lg.setColor(colr[1], colr[2], colr[3], on and 1 or 0.14)
       lg.rectangle("fill", x + 5 + (k - 1) * sw, top + 18, sw - 1.5, 3)
     end

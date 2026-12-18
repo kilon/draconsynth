@@ -1,12 +1,13 @@
 -- presets.lua : the 120 factory presets (read-only, always present) and helpers for user presets.
 -- A factory preset is a list of fields laid over a fresh instrument; `layers` adds layers 2..16
--- (FM operators, extra oscillators, drum parts). User presets are whole instruments kept in song.presets.
+-- (extra oscillators, drum parts). User presets are whole instruments kept in song.presets.
 local Song = require("song")
 local Synth = require("synth")
 
 local Presets = {}
 
-Presets.CATEGORIES = { "BASS", "LEAD", "PAD", "KEYS", "BELL", "BRASS", "STRINGS", "PLUCK", "ORGAN", "CHIP", "FX", "DRUMS" }
+Presets.CATEGORIES = { "BASS", "LEAD", "PAD", "KEYS", "BELL", "BRASS", "STRINGS", "PLUCK", "ORGAN", "CHIP", "FX", "DRUMS",
+  "AMBIENT", "TEXTURE", "SOUNDSCAPE" }      -- the last three: 120 ambient pads (presets_ambient.lua)
 
 local list = {}
 Presets.list = list
@@ -39,21 +40,24 @@ local function parts(src)
   return p
 end
 local function ADD(src, t) t.osc, t.partials = "add", parts(src); return t end
--- FM: layer 1 is the carrier; each operator becomes layer 2, 3, ... and modulates layer `to` (default 1).
--- An operator's vol sets its modulation depth (64 = 1.6 cycles).
+-- FM: operator 1 is the carrier (ratio, t.fmWave, feedback t.fmFb); each entry of ops becomes operator 2, 3, ...
+-- and modulates operator `to` (default 1) by its vol (0..100, 64 = 1.6 cycles), with its own envelope.
 local function FM(ratio, t, ops)
-  t.osc, t.fmRatio = "fm", ratio
-  t.fmFb = t.fmFb or 0
-  if ops then
-    t.layers = t.layers or {}
-    for i, op in ipairs(ops) do
-      op.osc = "fm"
-      op.fmTarget = op.to or 1
-      op.to = nil
-      op.fmRatio = op.ratio or 1
-      op.ratio = nil
-      t.layers[i + 1] = op
-    end
+  t.osc = "fm"
+  Song.defaultFm(t)
+  t.fmMx[2][1] = 0
+  local c = t.fmOps[1]
+  c.ratio, c.wave = ratio, t.fmWave or "sine"
+  t.fmMx[1][1] = t.fmFb or 0
+  t.fmWave, t.fmFb = nil, nil
+  for i, op in ipairs(ops or {}) do
+    local j = i + 1
+    local d = t.fmOps[j]
+    -- the old operator layers were not transposed with the carrier: keep their pitch
+    d.ratio, d.wave = Song.nearestRatio((op.ratio or 1) * 2 ^ (-(t.transpose or 0) / 12)), op.fmWave or "sine"
+    d.a, d.d, d.s, d.r = op.a or 0, op.d or 0, op.s or 100, op.r or 2000
+    t.fmMx[j][op.to or 1] = op.vol or 40
+    t.fmMx[j][j] = op.fmFb or 0
   end
   return t
 end
@@ -293,8 +297,8 @@ assert(#list == 120, "factory presets: " .. #list)
 -- Delay TIME with SYNC on (p4 = 100): 17 = 1/16, 42 = 1/8, 50 = 1/4T, 58 = 1/8D, 67 = 1/4
 local byName = {}
 for _, p in ipairs(list) do byName[p.name] = p end
-local function R(name, t)
-  local p = assert(byName[name], name)
+local function rack(p, t)
+  local name = p.name or "layer"
   if t.fx then
     local a = Song.defaultAfx()
     for k, f in ipairs(t.fx) do
@@ -347,7 +351,9 @@ local function R(name, t)
     t.mod = nil
   end
   for k, v in pairs(t) do p[k] = v end
+  return p
 end
+local function R(name, t) return rack(assert(byName[name], name), t) end
 local VIB = { "sine", 70, delay = 350, fade = 600 }          -- delayed vibrato
 
 -- BASS
@@ -506,6 +512,13 @@ R("Rimshot", { fx = { { "eq", 100, 40, 60, 55, 70 } } })
 R("FM Perc", { fx = { { "reverb", 15, 45, 40, 80, 0 } } })
 R("Crash", { fon = true, ftype = "hp", cut = 60, fx = { { "reverb", 25, 65, 40, 95, 0 } } })
 
+-- 120 ambient pads, textures and soundscapes
+require("presets_ambient")({ add = add, o = o, VA = VA, WT = WT, ADD = ADD, FM = FM, layers = layers, rack = rack, parts = parts })
+assert(#list == 240, "factory presets: " .. #list)
+do
+  local seen = {}
+  for _, p in ipairs(list) do assert(not seen[p.name], "duplicate preset " .. p.name); seen[p.name] = true end
+end
 
 -- category -> list of preset indexes
 Presets.byCat = {}

@@ -5,7 +5,10 @@ so new chats there can continue the work.
 
 ## What it is
 DraconSynth is a music tracker for the TrimUI Brick (1024x768, d-pad + buttons, CrossMix / PortMaster).
-Look: Scream Tracker 3, orange-to-brown theme, dragon emblem top-left. Features borrowed from Renoise.
+Look: Scream Tracker 3 in a dragon's lair (Dec 2026 restyle from two reference images): black-purple panels in gold
+frame bars with knot ornaments, yellow/orange bold text, red cursor bars, violet borders, green CRTs/LCDs in bronze bezels,
+maroon knobs with lit tick rings. Header = two dragons in the corners + the DraconSynth title (hdr_*.png, cut from the
+reference image), song position left of the title, scope right of it, tab row + transport below. Features borrowed from Renoise.
 The same game files run on Manjaro XFCE in a fixed 1024x768 window, so the desktop matches the Brick exactly.
 It started as "BrickTracker" and was renamed.
 
@@ -19,21 +22,22 @@ It started as "BrickTracker" and was renamed.
 |---|---|
 | main.lua | LÖVE callbacks, input mapping, header/footer, audio output, WAV export |
 | app.lua | shared state, brown theme colours, undo/redo (whole-song snapshot per button press), file IO, popup menu, sample/SF2 loading |
-| engine.lua | voices per oscillator module (VA x6, WT, ADD, FM routed between layers, SAMPLE/multi), per-voice SVF filter + filter/pitch/mod envelopes, ST3-style sequencer and effects, track mixer (biquad low-pass, pan, delay send), master ping-pong delay |
+| engine.lua | voices per oscillator module (VA x6, WT, ADD, FM 8 operators + operator matrix, SAMPLE/multi), per-voice SVF filter + filter/pitch/mod envelopes, ST3-style sequencer and effects, track mixer (biquad low-pass, pan, delay send), master ping-pong delay |
 | song.lua | data model, save/load (.dsy = Lua table text; old .btk loads too) |
 | multisample.lua | SFZ parser/loader, SoundFont 2 parser, preset to regions |
 | scr_pattern.lua | pattern editor, block select (hold B + d-pad), block menu (tap X) with transport and track banks |
 | modimport.lua | MOD / S3M / XM / IT / MPTM import |
 | scr_song.lua | order list + pattern matrix, song settings |
-| scr_instr.lua | instrument editor: MODULE drop-down, per-module panels and CRTs, envelope tabs AMP/FILTER/PITCH/MOD, menu with presets and FM algorithms |
+| scr_instr.lua | instrument editor: MODULE drop-down, per-module panels and CRTs, envelope tabs AMP/FILTER/PITCH/MOD, menu with presets and FM algorithms (fill the operator matrix) |
 | afx.lua | per-layer audio effects (drive, ring, crush, chorus, flanger, phaser, delay, reverb, comp, eq, trem); AFX.process works in place on a stereo block, FFI delay lines |
 | synth.lua | built-in wavetables (10 x 16 frames) + WAV tables from samples/wavetables/, additive table cache, partial shapes |
-| presets.lua | 120 read-only factory presets (12 categories) and user-preset helpers (user presets live in song.presets) |
+| presets.lua | 240 read-only factory presets (15 categories) and user-preset helpers (user presets live in song.presets) |
+| presets_ambient.lua | the 120 ambient presets (AMBIENT / TEXTURE / SOUNDSCAPE, 40 each); FMX() builds a free FM operator matrix, P() adds rack + layers (layer vol = % of layer 1), rack.gain = make-up EQ |
 | scr_mixer.lua | 8 track strips + master |
 | scr_sampler.lua | Wi-Fi autosampler control, library download |
 | netthread.lua | HTTP requests in a love.thread (LuaSocket) |
 | json.lua, wav.lua | helpers |
-| title.png, icon.png | title logo in the header, window icon (dragon head); dragonsynth.png in the repo root is the desktop/menu icon |
+| hdr_dragon_l.png, hdr_dragon_r.png, hdr_title.png, icon.png | header art (2x size, drawn at 0.5), window icon (dragon head); dragonsynth.png in the repo root is the desktop/menu icon |
 
 companion/dragon_sampler.py runs on the computer:
 - HTTP API on port 8790: /api/info, /api/status, /api/library, /api/start, /api/stop, /api/test, /files/...
@@ -65,8 +69,12 @@ companion/dragon_sampler.py runs on the computer:
 - transport.lua: transport bar (header, second line) and keyboard note entry while `A.record` is on (pattern screen only; keys matched by scancode so any layout works). main.lua sends every key to `Transport.keypressed` first.
 - Oscillator modules: every layer has `osc` = va | wt | add | fm | sample (Song.MODULES). VA has 6 oscillators
   (`oscs[1..6]` = on/wave/level/coarse/fine; one osc at level 100 sounds exactly like the old single wave).
-  FM: a layer with osc "fm" and fmTarget = k phase-modulates layer k (fm/wt/add) of the same note instead of
-  being heard; Engine:route orders modulators first and cuts loops. A layer's volume is a ratio to layer 1 (v.rel).
+  FM (FM8-like, since Dec 2026; layers no longer modulate layers): fmOps[1..8] {ratio, fine, wave, a, d, s, r},
+  fmMx[src][dst] 0..100 (diagonal = feedback), fmOut[1..8] levels to the output. Song.FM_ALGOS / applyFmAlgo fill the
+  matrix, Song.fmUsed = operators that reach OUT. Engine fmSetup/fmBlock run ops 8..1 per sample (higher sources feed
+  the same sample, lower ones and loops the previous one); amount 100 = 2.5 cycles. Song.readInstrument converts old
+  fmTarget layers into operators (and switches those layers off); presets.lua FM() builds operators.
+  A layer's volume is a ratio to layer 1 (v.rel).
   For SAMPLE layers `wave` is "sample" or "multi". Filter cut/res, envelopes fa..fr/pa..pr/ma..mr + fenv/penv/menv/mdest.
   scr_instr controls are ids (I.sel = "module", "envA", ...); I.params(layer) gives the D-pad order.
   MENU on any screen opens `screen.openMenu` when the screen has one (else the File screen).
@@ -74,8 +82,8 @@ companion/dragon_sampler.py runs on the computer:
   1024x768, so the Brick is unchanged). Use A.extraW()/A.extraH() to widen panels, A.shift(dx,dy)/A.unshift() to move a
   group of panels (graphics + click areas). Pattern shows up to 16 tracks, mixer up to 16 strips, song matrix widens.
   The 1:1 button resets to 1024x768.
-- Demo songs: 12 songs of 6+ minutes in gamedata/demos/ (shipped, read-only), written by `luajit tools/make_demos.lua`
-  (composer: progressions, motifs, drums/bass/arp styles; factory presets + each song's own user presets; it renders
+- Demo songs: 24 songs of 6+ minutes in gamedata/demos/ (shipped, read-only), written by `luajit tools/make_demos.lua [dir] [all|classic|ambient]`
+  (01..12: SONGS + buildSong; 13..24 ambient: AMBIENT + buildAmbient with drone/pad/texture/bells/lead/pulse/scape/shimmer roles; composer: progressions, motifs, drums/bass/arp styles; factory presets + each song's own user presets; it renders
   every song to set levels and check the length). The app starts with demo 01; FILE lists them (DEMO SONGS button
   opens a menu). A.newSong() gives new songs a kit of 12 factory presets. The old 2-pattern demo is now only a test
   fixture: tests/old_demo.lua defines Song.demo() for tests/run.lua.
@@ -87,12 +95,18 @@ companion/dragon_sampler.py runs on the computer:
   afx[6] (Song.newAfx: type, mix, p1..p4 0..100; Song.AFX_PARAMS names them).
 - Engine: setupMod compiles non-zero matrix cells into v.routes at note-on; renderVoice evaluates LFOs + matrix per
   16-sample block (dv[1..21]); filter models svf / svf24 (2nd stage Butterworth) / ladder / ms20 with drive + key track.
-  A layer with effects renders into an FX unit (v.units[layerK] on the channel voice) whose state outlives the note
+  A layer with effects renders into an FX unit (v.units[layerK] on the channel voice; a DC blocker at its input) whose state outlives the note
   (tails stop after AFX.tail seconds of silence); unit state resets when the instrument table changes.
 - Presets: presets.lua keeps the original definitions and an R(name, {...}) section that loads rack modules into each
   preset (levels were checked against the originals: within 0.65x..1.4x). make_demos.lua user presets have `rack = {...}`;
   tracks whose instrument has its own delay/reverb get half the master delay send. Songs have `author` (demos: DraconSynth).
 - README.md is the one-page summary; the full user guide is docs/MANUAL.md (shipped in every package).
+- Header 96 px / footer 36 px (A.HEAD_H, A.FOOT_H). Screens are still laid out for the old 64 px header: main draws them
+  inside A.shift(0, A.SCREEN_DY) and A.H is the window height minus A.SCREEN_DH (A.fullH = real height). Mouse handlers
+  get coordinates local to the A.shift they were drawn in (hit.bx/by); tests use click/drag/wheel in layout units and
+  hclick for the header.
+- Instrument screen: piano under the CRTs (W.piano; click/drag plays, wheel = octave; pad: hold Y + D-pad), editor
+  panel drawn 20 px higher (EDIT_DY).
 - widgets.lua: 80s hardware widgets (knob, fader, LED button, character LCD, CRT monitor with a GLSL shader for curvature/scanlines/glow; falls back to plain drawing if the shader can't compile). Used by the instrument screen.
 - Samples are mixed to mono, and only the first 20 s are kept (memory limit on the Brick).
 

@@ -3,7 +3,7 @@
 # DraconSynth
 
 A 16-track music tracker with a modular synthesizer, made for the **TrimUI Brick** and also running on **Linux** and **Windows**.
-It looks like Scream Tracker 3, borrows from Renoise, and is played entirely with the Brick's d-pad and buttons
+It looks like Scream Tracker 3 in a dragon's lair, borrows from Renoise, and is played entirely with the Brick's d-pad and buttons
 (mouse and keyboard are extras on a computer).
 
 <p align="center"><img src="docs/screenshots/4 Instrument rack.png" alt="Instrument screen" width="640"></p>
@@ -13,12 +13,13 @@ It looks like Scream Tracker 3, borrows from Renoise, and is played entirely wit
 * **Tracker:** 16 tracks, patterns up to 128 rows, order list and pattern matrix, Renoise-style block editing, undo/redo
 * **Synth per instrument:** 64 instruments, each with up to 16 layers (key and velocity splits, stacks)
 * **Modular rack per layer:** OSC > FILTER > 6 effects, plus 6 LFOs and a 6x6 modulation matrix; load, unload and re-order modules
-* **Oscillators:** virtual analog (6 oscillators), wavetable, additive (32 partials), FM (layers modulate layers), sample / SFZ / SF2
+* **Oscillators:** virtual analog (6 oscillators), wavetable, additive (32 partials), FM (8 operators with an FM8-style operator matrix), sample / SFZ / SF2
 * **Filters:** LP, HP, BP, notch; clean 12/24 dB, ladder and MS-20 style models, with drive and key tracking
 * **Effects:** distortion, ring mod, bitcrusher, chorus, flanger, phaser, delay, reverb, compressor, EQ, tremolo/auto-pan
-* **Envelopes:** amp, filter, pitch and mod, edited by dragging points on a CRT screen
-* **120 factory presets** in 12 categories, plus user presets saved in each song
-* **12 demo songs**, each over 6 minutes
+* **Envelopes:** amp, filter, pitch and mod, edited by dragging points on a green CRT screen
+* **Piano** on the instrument screen to preview notes (mouse, or hold Y + d-pad on the Brick)
+* **240 factory presets** in 15 categories (120 of them ambient pads, textures and soundscapes), plus user presets saved in each song
+* **24 demo songs** (12 of them ambient), each over 6 minutes
 * **Mixer:** volume, pan, filter, delay send, mute and solo per track; master ping-pong delay
 * **Imports** MOD, S3M, XM, IT and MPTM modules with their samples
 * **Autosampler:** a companion app samples your hardware synth into multi-samples and sends them to the Brick over Wi-Fi

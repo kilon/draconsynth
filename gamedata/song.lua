@@ -31,6 +31,83 @@ Song.NUM_VA = 6            -- oscillators in the VA module
 Song.NUM_PARTIALS = 32     -- additive partials
 Song.FM_RATIOS = { 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 }
 Song.FM_WAVES = { "sine", "tri", "saw", "square" }
+
+-- FM module (like FM8): 8 operators phase-modulate each other through an operator matrix.
+-- fmMx[src][dst] = amount 0..100 (src == dst: feedback), fmOut[k] = operator k's level to the audio output.
+-- Every operator has a ratio, fine tune, wave and its own envelope (a, d ms; s 0..100; r ms).
+Song.NUM_OPS = 8
+function Song.newFmOp(ratio)
+  return { ratio = ratio or 1, fine = 0, wave = "sine", a = 0, d = 0, s = 100, r = 2000 }
+end
+function Song.defaultFm(L)
+  L.fmOps = {}
+  for k = 1, Song.NUM_OPS do L.fmOps[k] = Song.newFmOp(1) end
+  L.fmMx = {}
+  for k = 1, Song.NUM_OPS do L.fmMx[k] = { 0, 0, 0, 0, 0, 0, 0, 0 } end
+  L.fmOut = { 100, 0, 0, 0, 0, 0, 0, 0 }
+  L.fmMx[2][1] = 30          -- a plain 2-operator sound: operator 2 modulates operator 1
+  return L
+end
+-- ready-made routings (they fill the matrix): mods = { {from, to}, ... }, out = carriers
+Song.FM_ALGOS = {
+  { name = "1 OP  (sine)", mods = {}, out = { 1 } },
+  { name = "2>1", mods = { { 2, 1 } }, out = { 1 } },
+  { name = "3>2>1", mods = { { 3, 2 }, { 2, 1 } }, out = { 1 } },
+  { name = "2+3>1", mods = { { 2, 1 }, { 3, 1 } }, out = { 1 } },
+  { name = "4>3>2>1", mods = { { 4, 3 }, { 3, 2 }, { 2, 1 } }, out = { 1 } },
+  { name = "2>1  4>3", mods = { { 2, 1 }, { 4, 3 } }, out = { 1, 3 } },
+  { name = "2+3+4>1", mods = { { 2, 1 }, { 3, 1 }, { 4, 1 } }, out = { 1 } },
+  { name = "4>3>1  2>1", mods = { { 4, 3 }, { 3, 1 }, { 2, 1 } }, out = { 1 } },
+  { name = "4>1+2+3", mods = { { 4, 1 }, { 4, 2 }, { 4, 3 } }, out = { 1, 2, 3 } },
+  { name = "6>5>4>3>2>1", mods = { { 6, 5 }, { 5, 4 }, { 4, 3 }, { 3, 2 }, { 2, 1 } }, out = { 1 } },
+  { name = "2>1  4>3  6>5", mods = { { 2, 1 }, { 4, 3 }, { 6, 5 } }, out = { 1, 3, 5 } },
+  { name = "3>2>1  6>5>4", mods = { { 3, 2 }, { 2, 1 }, { 6, 5 }, { 5, 4 } }, out = { 1, 4 } },
+  { name = "8>7>6>5>4>3>2>1", mods = { { 8, 7 }, { 7, 6 }, { 6, 5 }, { 5, 4 }, { 4, 3 }, { 3, 2 }, { 2, 1 } }, out = { 1 } },
+  { name = "4>3>2>1  8>7>6>5", mods = { { 4, 3 }, { 3, 2 }, { 2, 1 }, { 8, 7 }, { 7, 6 }, { 6, 5 } }, out = { 1, 5 } },
+  { name = "2>1 4>3 6>5 8>7", mods = { { 2, 1 }, { 4, 3 }, { 6, 5 }, { 8, 7 } }, out = { 1, 3, 5, 7 } },
+  { name = "2..8 > 1", mods = { { 2, 1 }, { 3, 1 }, { 4, 1 }, { 5, 1 }, { 6, 1 }, { 7, 1 }, { 8, 1 } }, out = { 1 } },
+  { name = "8 carriers (organ)", mods = {}, out = { 1, 2, 3, 4, 5, 6, 7, 8 } },
+}
+-- fill the matrix with algorithm k: modulation amounts and output levels already set are kept,
+-- new ones start at 40 (modulation) and an even share of 100 (outputs); feedback stays
+function Song.applyFmAlgo(L, k)
+  local alg = Song.FM_ALGOS[k]
+  if not alg then return end
+  if not L.fmMx then Song.defaultFm(L) end
+  local keep = {}
+  for i = 1, Song.NUM_OPS do
+    keep[i] = {}
+    for j = 1, Song.NUM_OPS do
+      keep[i][j] = L.fmMx[i][j]
+      if i ~= j then L.fmMx[i][j] = 0 end
+    end
+  end
+  for _, m in ipairs(alg.mods) do
+    local old = keep[m[1]][m[2]]
+    L.fmMx[m[1]][m[2]] = old > 0 and old or 40
+  end
+  local share = math.floor(100 / math.sqrt(#alg.out) + 0.5)
+  local oldOut = L.fmOut
+  L.fmOut = { 0, 0, 0, 0, 0, 0, 0, 0 }
+  for _, c in ipairs(alg.out) do L.fmOut[c] = (oldOut[c] or 0) > 0 and oldOut[c] or share end
+end
+-- operators that reach the output (directly or through the ones they modulate)
+function Song.fmUsed(L)
+  local used, mx, out = {}, L.fmMx, L.fmOut
+  for k = 1, Song.NUM_OPS do used[k] = (out[k] or 0) > 0 end
+  local changed = true
+  while changed do
+    changed = false
+    for i = 1, Song.NUM_OPS do
+      if not used[i] then
+        for j = 1, Song.NUM_OPS do
+          if j ~= i and used[j] and mx[i][j] > 0 then used[i] = true; changed = true; break end
+        end
+      end
+    end
+  end
+  return used
+end
 -- where the modulation envelope goes
 Song.MOD_DESTS = { "wtpos", "level", "pan", "fine", "cut", "fb" }
 Song.MOD_DEST_LABEL = { wtpos = "WT POSITION", level = "LEVEL / FM DEPTH", pan = "PAN", fine = "FINE TUNE",
@@ -220,7 +297,7 @@ Song.clamp = clamp
 
 function Song.newInstrument(wave, name)
   local isSmp = wave == "sample" or wave == "multi"
-  return {
+  return Song.defaultFm({
     name = name or wave or "square",
     -- oscillator module (see Song.MODULES) and its settings
     osc = isSmp and "sample" or "va",
@@ -228,8 +305,7 @@ function Song.newInstrument(wave, name)
     wt = "BASIC", wtPos = 0,                   -- WAVETABLE: table name, position 0..100
     wtScan = 0, wtScanMs = 1000,               --   position moves by wtScan (-100..100) over wtScanMs after note on
     partials = Song.defaultPartials(),         -- ADDITIVE: 32 levels 0..100
-    fmRatio = 1, fmFb = 0, fmWave = "sine",    -- FM: frequency ratio, feedback 0..100, waveform
-    fmTarget = 0,                              --   0 = audio out, 1..16 = modulates that layer
+    -- FM: fmOps, fmMx, fmOut (Song.defaultFm)
     wave = isSmp and wave or "sample",         -- SAMPLE: "sample" (one file) or "multi" (SFZ / SF2)
     sample = nil,     -- file name inside samples/
     loop = false,
@@ -265,13 +341,13 @@ function Song.newInstrument(wave, name)
     velLo = 0,        -- velocity range 0..127 (the volume column 0..64 is mapped to 0..127)
     velHi = 127,
     transpose = 0,    -- semitones
-  }
+  })
 end
 
 ------------------------------------------------------------------ layers
 Song.MAX_LAYERS = 16
-Song.SOUND_FIELDS = { "osc", "oscs", "wt", "wtPos", "wtScan", "wtScanMs", "partials", "fmRatio", "fmFb", "fmWave",
-  "fmTarget", "wave", "sample", "loop", "root", "multi", "preset", "vol", "a", "d", "s", "r",
+Song.SOUND_FIELDS = { "osc", "oscs", "wt", "wtPos", "wtScan", "wtScanMs", "partials", "fmOps", "fmMx", "fmOut",
+  "wave", "sample", "loop", "root", "multi", "preset", "vol", "a", "d", "s", "r",
   "sweep", "sweepMs", "detune", "pan", "loopStart", "loopEnd",
   "cut", "res", "fa", "fd", "fs", "fr", "fenv", "pa", "pd", "ps", "pr", "penv", "ma", "md", "ms", "mr", "menv", "mdest",
   "ftype", "fmodel", "drive", "ktrack", "fon", "lfos", "mx", "afx" }
@@ -282,7 +358,6 @@ Song.ZONE_FIELDS = { "on", "keyLo", "keyHi", "velLo", "velHi", "transpose" }
 function Song.newLayer(it)
   local ly = { on = false, keyLo = 0, keyHi = Song.MAX_NOTE, velLo = 0, velHi = 127, transpose = 0 }
   for _, f in ipairs(Song.SOUND_FIELDS) do ly[f] = Song.copyValue(it[f]) end
-  ly.fmTarget = 0
   return ly
 end
 
@@ -449,8 +524,7 @@ local function q(v)
   return tostring(v)
 end
 
-local INS_FIELDS = { "name", "osc", "oscs", "wt", "wtPos", "wtScan", "wtScanMs", "partials", "fmRatio", "fmFb", "fmWave",
-  "fmTarget", "wave", "sample", "loop", "root", "multi", "preset", "vol", "a", "d", "s", "r", "sweep", "sweepMs", "detune", "pan",
+local INS_FIELDS = { "name", "osc", "oscs", "wt", "wtPos", "wtScan", "wtScanMs", "partials", "fmOps", "fmMx", "fmOut", "wave", "sample", "loop", "root", "multi", "preset", "vol", "a", "d", "s", "r", "sweep", "sweepMs", "detune", "pan",
   "loopStart", "loopEnd",
   "cut", "res", "fa", "fd", "fs", "fr", "fenv", "pa", "pd", "ps", "pr", "penv", "ma", "md", "ms", "mr", "menv", "mdest",
   "ftype", "fmodel", "drive", "ktrack", "fon", "lfos", "mx", "afx",
@@ -567,10 +641,29 @@ local function readLayer(src, it)
   if type(src.partials) == "table" then
     for k = 1, Song.NUM_PARTIALS do it.partials[k] = clamp(src.partials[k], 0, 100, 0) end
   end
-  it.fmRatio  = nearestRatio(src.fmRatio)
-  it.fmFb     = clamp(src.fmFb, 0, 100, 0)
-  it.fmWave   = FMWSET[src.fmWave] and src.fmWave or "sine"
-  it.fmTarget = clamp(src.fmTarget, 0, Song.MAX_LAYERS, 0)
+  Song.defaultFm(it)
+  if type(src.fmOps) == "table" then
+    for k = 1, Song.NUM_OPS do
+      local o, d = src.fmOps[k], it.fmOps[k]
+      if type(o) == "table" then
+        d.ratio = nearestRatio(o.ratio); d.fine = clamp(o.fine, -100, 100, 0)
+        d.wave = FMWSET[o.wave] and o.wave or "sine"
+        d.a = clamp(o.a, 0, 10000, 0); d.d = clamp(o.d, 0, 10000, 0)
+        d.s = clamp(o.s, 0, 100, 100); d.r = clamp(o.r, 0, 10000, 2000)
+      end
+      local row = type(src.fmMx) == "table" and src.fmMx[k]
+      for j = 1, Song.NUM_OPS do it.fmMx[k][j] = clamp(type(row) == "table" and row[j] or 0, 0, 100, 0) end
+      it.fmOut[k] = clamp(type(src.fmOut) == "table" and src.fmOut[k] or 0, 0, 100, 0)
+    end
+  else
+    -- songs from before the operator matrix: the layer's own oscillator becomes operator 1
+    -- (Song.readInstrument folds layers that modulated it into operators 2..8)
+    local o = it.fmOps[1]
+    o.ratio = nearestRatio(src.fmRatio)
+    o.wave = FMWSET[src.fmWave] and src.fmWave or "sine"
+    it.fmMx[2][1] = 0
+    it.fmMx[1][1] = clamp(src.fmFb, 0, 100, 0)
+  end
   it.sample  = type(src.sample) == "string" and src.sample or nil
   it.loop    = src.loop == true
   it.root    = clamp(src.root, 0, Song.MAX_NOTE, 48)
@@ -652,6 +745,63 @@ local function readLayer(src, it)
 end
 
 -- an instrument from its table form (checked and clamped)
+-- Old FM (before v0.3): an FM layer with fmTarget = k phase-modulated layer k. Such chains become operators of
+-- the layer they end in (when it is an FM layer); the modulating layers are switched off.
+local function convertOldFm(it, src)
+  local srcL = { [1] = src }
+  local any = false
+  for k = 2, Song.MAX_LAYERS do
+    local ls = type(src.layers) == "table" and src.layers[k]
+    if type(ls) == "table" then srcL[k] = ls end
+  end
+  for k = 1, Song.MAX_LAYERS do
+    if srcL[k] and srcL[k].osc == "fm" and (tonumber(srcL[k].fmTarget) or 0) > 0 then any = true end
+  end
+  if not any then return end
+  local function layer(k) return k == 1 and it or (it.layers and it.layers[k]) end
+  local function rootOf(k)
+    local guard = 0
+    while srcL[k] and srcL[k].osc == "fm" and (tonumber(srcL[k].fmTarget) or 0) > 0 and guard < Song.MAX_LAYERS do
+      k = tonumber(srcL[k].fmTarget); guard = guard + 1
+    end
+    return k
+  end
+  local opOf, nOps = {}, {}
+  for k = 1, Song.MAX_LAYERS do
+    local s = srcL[k]
+    if s and s.osc == "fm" and (tonumber(s.fmTarget) or 0) > 0 then
+      local r = rootOf(k)
+      local R = layer(r)
+      if R and R.osc == "fm" and srcL[r] then
+        nOps[r] = nOps[r] or 1
+        opOf[r] = opOf[r] or { [r] = 1 }
+        if nOps[r] < Song.NUM_OPS then
+          nOps[r] = nOps[r] + 1
+          opOf[r][k] = nOps[r]
+        end
+      end
+      local L = layer(k)
+      if L then L.on = false end
+    end
+  end
+  for r, map in pairs(opOf) do
+    local R = layer(r)
+    for k, j in pairs(map) do
+      if k ~= r then
+        local s = srcL[k]
+        local o = R.fmOps[j]
+        o.ratio = nearestRatio(s.fmRatio)
+        o.wave = FMWSET[s.fmWave] and s.fmWave or "sine"
+        o.a = clamp(s.a, 0, 10000, 2); o.d = clamp(s.d, 0, 10000, 200)
+        o.s = clamp(s.s, 0, 100, 70); o.r = clamp(s.r, 0, 10000, 120)
+        R.fmMx[j][j] = clamp(s.fmFb, 0, 100, 0)
+        local t = map[tonumber(s.fmTarget)]
+        if t then R.fmMx[j][t] = clamp(s.vol, 0, 64, 48) end
+      end
+    end
+  end
+end
+
 function Song.readInstrument(src)
   local it = Song.newInstrument("square", "Empty")
   it.name = type(src.name) == "string" and src.name:sub(1, 24) or it.name
@@ -667,6 +817,7 @@ function Song.readInstrument(src)
       end
     end
   end
+  convertOldFm(it, src)
   return it
 end
 

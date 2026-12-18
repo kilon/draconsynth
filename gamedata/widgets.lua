@@ -5,8 +5,9 @@ local A = require("app")
 local W = {}
 local floor, min, max, sin, cos, pi = math.floor, math.min, math.max, math.sin, math.cos, math.pi
 
-W.AMBER = { 1.00, 0.66, 0.18 }
-W.GREEN = { 0.35, 1.00, 0.45 }
+-- phosphor colours: bright yellow-green traces and green text, like a green-screen monitor
+W.AMBER = { 0.82, 1.00, 0.25 }
+W.GREEN = { 0.42, 1.00, 0.30 }
 
 ------------------------------------------------------------------ dragon ornaments
 -- Taken from the DraconSynth logo: blackletter titles in fire colours, back spines, tail scales.
@@ -70,18 +71,14 @@ function W.spines(x1, x2, y, size, dir, alpha)
   end
 end
 
--- vertical tail scales (column borders in the tracker)
+-- column border in the tracker: a violet rule with small gold studs every beat bar
 function W.tail(x, y1, y2, alpha)
   local lg = love.graphics
   alpha = alpha or 0.5
-  local k = 0
-  for y = y1, y2 - 6, 9 do
-    local shade = (k % 2 == 0) and 1 or 0.75
-    lg.setColor(0.55 * shade, 0.22 * shade, 0.06 * shade, alpha)
-    lg.rectangle("fill", x - 2, y, 4, 7, 2, 2)
-    lg.setColor(1, 0.6, 0.2, alpha * 0.35); lg.line(x - 1, y + 1, x + 1, y + 1)
-    k = k + 1
-  end
+  local C = A.COL
+  lg.setColor(C.line[1], C.line[2], C.line[3], alpha * 1.4); lg.rectangle("fill", x - 1, y1, 2, y2 - y1)
+  lg.setColor(0.95, 0.50, 0.08, alpha * 0.6)
+  for y = y1 + 2, y2 - 4, 72 do lg.rectangle("fill", x - 1.5, y, 3, 3) end
 end
 
 -- curled horn at a corner: sx, sy = which way it points (+1 / -1)
@@ -105,32 +102,133 @@ end
 
 ------------------------------------------------------------------ panel
 
--- dark brushed-metal panel with a silkscreened title and corner screws
+-- gold frame bar (the window's metal lattice): horizontal from x1 to x2, h pixels high
+local FRAME = { { 0.30, 0.04, 0.02 }, { 0.80, 0.28, 0.03 }, { 1.00, 0.62, 0.10 }, { 1.00, 0.86, 0.34 },
+  { 0.95, 0.50, 0.07 }, { 0.62, 0.16, 0.02 }, { 0.22, 0.03, 0.02 } }
+local function frameCol(t)
+  local f = t * (#FRAME - 1) + 1
+  local i = math.min(#FRAME - 1, floor(f))
+  local u = f - i
+  local a, b = FRAME[i], FRAME[i + 1]
+  return a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u, a[3] + (b[3] - a[3]) * u
+end
+function W.frameBar(x1, x2, y, h)
+  local lg = love.graphics
+  for i = 0, h - 1 do
+    lg.setColor(frameCol(h > 1 and i / (h - 1) or 0.5))
+    lg.rectangle("fill", x1, y + i, x2 - x1, 1)
+  end
+end
+function W.frameBarV(x, y1, y2, w)
+  local lg = love.graphics
+  for i = 0, w - 1 do
+    lg.setColor(frameCol(w > 1 and i / (w - 1) or 0.5))
+    lg.rectangle("fill", x + i, y1, 1, y2 - y1)
+  end
+end
+-- rectangular gold frame, t pixels thick
+function W.frameRect(x, y, w, h, t)
+  W.frameBar(x, x + w, y, t); W.frameBar(x, x + w, y + h - t, t)
+  W.frameBarV(x, y, y + h, t); W.frameBarV(x + w - t, y, y + h, t)
+end
+
+-- gold knot ornament where frame bars meet
+function W.knot(x, y, r)
+  local lg = love.graphics
+  r = r or 5
+  lg.setColor(0.22, 0.03, 0.02); lg.circle("fill", x, y, r + 1.5)
+  lg.setColor(0.85, 0.32, 0.04); lg.circle("fill", x, y, r)
+  lg.setColor(1.00, 0.70, 0.18); lg.circle("fill", x - r * 0.2, y - r * 0.25, r * 0.62)
+  lg.setColor(1.00, 0.95, 0.60, 0.8); lg.circle("fill", x - r * 0.35, y - r * 0.4, r * 0.22)
+  lg.setColor(0.40, 0.06, 0.02); lg.circle("line", x, y, r * 0.75)
+end
+
+local PANEL_FILL = { 0.085, 0.035, 0.080 }
+local PANEL_EDGE_HI = { 0.42, 0.20, 0.42 }
+local PANEL_EDGE_LO = { 0.16, 0.06, 0.15 }
+
+-- framed panel: gold frame, black-purple face, violet bevel, title strip with yellow capitals
 function W.panel(x, y, w, h, title)
   local lg = love.graphics
   local C = A.COL
-  lg.setColor(0.105, 0.075, 0.055); lg.rectangle("fill", x, y, w, h, 4, 4)
-  lg.setColor(1, 1, 1, 0.025)
-  for yy = y + 2, y + h - 2, 3 do lg.line(x + 3, yy, x + w - 3, yy) end
-  lg.setColor(0, 0, 0, 0.5); lg.rectangle("line", x + 0.5, y + 0.5, w - 1, h - 1, 4, 4)
-  lg.setColor(C.line[1], C.line[2], C.line[3], 0.6); lg.line(x + 4, y + 1.5, x + w - 4, y + 1.5)
-  for _, p in ipairs({ { x + 7, y + 7 }, { x + w - 7, y + 7 }, { x + 7, y + h - 7 }, { x + w - 7, y + h - 7 } }) do
-    lg.setColor(0.30, 0.26, 0.22); lg.circle("fill", p[1], p[2], 3)
-    lg.setColor(0.10, 0.08, 0.06); lg.line(p[1] - 2, p[2] - 2, p[1] + 2, p[2] + 2)
-  end
+  lg.setColor(0, 0, 0, 0.55); lg.rectangle("fill", x + 2, y + 3, w, h, 3, 3)
+  W.frameRect(x - 2, y - 2, w + 4, h + 4, 3)
+  lg.setColor(PANEL_FILL); lg.rectangle("fill", x + 1, y + 1, w - 2, h - 2)
+  -- violet bevel: light top / left, dark bottom / right
+  lg.setColor(PANEL_EDGE_HI); lg.rectangle("fill", x + 1, y + 1, w - 2, 2); lg.rectangle("fill", x + 1, y + 1, 2, h - 2)
+  lg.setColor(PANEL_EDGE_LO); lg.rectangle("fill", x + 1, y + h - 3, w - 2, 2); lg.rectangle("fill", x + w - 3, y + 1, 2, h - 2)
+  lg.setColor(C.line[1], C.line[2], C.line[3], 0.55); lg.rectangle("line", x + 4.5, y + 4.5, w - 9, h - 9, 3, 3)
   if title then
-    local tw
-    if A.goth then
-      tw = W.fireText(W.titleCase(title), x + 14, y + 1, A.goth)
-    else
-      lg.setFont(A.small); tw = A.small:getWidth(title)
-      lg.setColor(C.accent); lg.print(title, x + 16, y + 6)
-    end
-    lg.setColor(C.accent[1], C.accent[2], C.accent[3], 0.45)
-    lg.line(x + 22 + tw, y + 15.5, x + w - 16, y + 15.5)
-    W.spines(x + 24 + tw, x + w - 18, y + 15, 5, -1, 0.8)
+    local sx, sy, sw, sh = x + 6, y + 5, w - 12, 19
+    lg.setColor(0.035, 0.010, 0.035); lg.rectangle("fill", sx, sy, sw, sh, 3, 3)
+    lg.setColor(C.line); lg.rectangle("line", sx + 0.5, sy + 0.5, sw - 1, sh - 1, 3, 3)
+    local t = title:upper()
+    lg.setFont(A.font)
+    while #t > 1 and A.font:getWidth(t) > sw - 16 do t = t:sub(1, -2) end
+    lg.setColor(0.35, 0.10, 0.02); lg.print(t, sx + 9, sy + 2)
+    lg.setColor(1.00, 0.84, 0.20); lg.print(t, sx + 8, sy + 1)
   end
-  W.horn(x + 2, y + 2, 1, -1, 6); W.horn(x + w - 2, y + 2, -1, -1, 6)
+  W.knot(x - 1, y - 1, 4); W.knot(x + w + 1, y - 1, 4)
+  W.knot(x - 1, y + h + 1, 4); W.knot(x + w + 1, y + h + 1, 4)
+end
+
+-- header tab / small push button: black with a violet border, or red with a gold border when active
+function W.tab(x, y, w, h, label, active, small)
+  local lg = love.graphics
+  local C = A.COL
+  if active then
+    lg.setColor(0.62, 0.05, 0.06); lg.rectangle("fill", x, y, w, h, 3, 3)
+    lg.setColor(0.85, 0.15, 0.10); lg.rectangle("fill", x + 2, y + 2, w - 4, h / 2 - 2, 2, 2)
+    lg.setColor(C.cursor); lg.setLineWidth(2); lg.rectangle("line", x + 1, y + 1, w - 2, h - 2, 3, 3)
+  else
+    lg.setColor(0.035, 0.010, 0.035); lg.rectangle("fill", x, y, w, h, 3, 3)
+    lg.setColor(C.line); lg.setLineWidth(2); lg.rectangle("line", x + 1, y + 1, w - 2, h - 2, 3, 3)
+  end
+  lg.setLineWidth(1)
+  local f = small and A.small or A.font
+  lg.setFont(f)
+  local tw = f:getWidth(label)
+  lg.setColor(active and { 1, 0.95, 0.55 } or C.text)
+  lg.print(label, floor(x + w / 2 - tw / 2), floor(y + h / 2 - f:getHeight() / 2))
+end
+
+-- "LABEL [ value ]" readout: orange label, violet-framed black box with yellow text
+function W.valueBox(x, y, w, h, label, value)
+  local lg = love.graphics
+  local C = A.COL
+  lg.setFont(A.font)
+  local lw = label and (A.font:getWidth(label) + 8) or 0
+  if label then lg.setColor(C.label); lg.print(label, x, floor(y + h / 2 - 8)) end
+  local bx, bw = x + lw, w - lw
+  if bw < 12 then return end
+  lg.setColor(0.035, 0.010, 0.035); lg.rectangle("fill", bx, y, bw, h, 3, 3)
+  lg.setColor(C.line); lg.rectangle("line", bx + 0.5, y + 0.5, bw - 1, h - 1, 3, 3)
+  local t = value
+  while #t > 1 and A.font:getWidth(t) > bw - 12 do t = t:sub(1, -2) end
+  lg.setColor(C.text); lg.print(t, bx + 6, floor(y + h / 2 - 8))
+end
+
+-- small green scope (header)
+function W.miniScope(x, y, w, h, L, R, n, text)
+  local lg = love.graphics
+  W.frameRect(x, y, w, h, 2)
+  lg.setColor(0.015, 0.055, 0.020); lg.rectangle("fill", x + 2, y + 2, w - 4, h - 4)
+  local g = W.GREEN
+  lg.setColor(g[1], g[2], g[3], 0.12)
+  for k = 1, 3 do local gx = floor(x + w * k / 4) + 0.5; lg.line(gx, y + 2, gx, y + h - 2) end
+  lg.line(x + 2, floor(y + h / 2) + 0.5, x + w - 2, floor(y + h / 2) + 0.5)
+  if #L >= n and w > 8 then
+    local pts = {}
+    for k = 0, w - 7 do
+      local i = floor(k / (w - 6) * (n - 1)) + 1
+      pts[#pts + 1] = x + 3 + k
+      pts[#pts + 1] = y + h / 2 - max(-1, min(1, (L[i] + R[i]) * 0.5)) * (h - 8) * 0.45
+    end
+    W.glowLine(pts, W.AMBER, 0.9)
+  end
+  if text then
+    lg.setFont(A.small); lg.setColor(g[1], g[2], g[3], 0.9); lg.print(text, x + 5, y + h - 17)
+  end
 end
 
 ------------------------------------------------------------------ knob
@@ -138,50 +236,46 @@ end
 local START, SWEEP = 0.75 * pi, 1.5 * pi
 
 -- frac 0..1; opts: label, value, selected, dim, bipolar
+-- maroon knob with a gold rim and an orange pointer; the tick ring lights up to the value
 function W.knob(cx, cy, r, frac, opts)
   local lg = love.graphics
   local C = A.COL
   frac = max(0, min(1, frac))
   local dim = opts.dim
   local ang = START + frac * SWEEP
-  -- scale dots
-  for k = 0, 10 do
-    local a = START + k / 10 * SWEEP
-    lg.setColor(C.dim[1], C.dim[2], C.dim[3], dim and 0.3 or 0.8)
-    lg.circle("fill", cx + cos(a) * (r + 11), cy + sin(a) * (r + 11), k % 5 == 0 and 1.8 or 1.1)
-  end
-  -- LED value ring
-  lg.setLineWidth(3)
-  lg.setColor(0.05, 0.03, 0.02); lg.arc("line", "open", cx, cy, r + 5, START, START + SWEEP, 32)
-  if not dim then
-    local a0 = opts.bipolar and (START + SWEEP / 2) or START
-    local lo, hi = min(a0, ang), max(a0, ang)
-    if hi - lo > 0.01 then
-      lg.setColor(C.accent[1], C.accent[2], C.accent[3], 0.25); lg.setLineWidth(6)
-      lg.arc("line", "open", cx, cy, r + 5, lo, hi, 24)
-      lg.setColor(C.accent); lg.setLineWidth(3)
-      lg.arc("line", "open", cx, cy, r + 5, lo, hi, 24)
-    end
+  local a0 = opts.bipolar and (START + SWEEP / 2) or START
+  local lo, hi = min(a0, ang), max(a0, ang)
+  -- tick ring
+  local NT = 22
+  lg.setLineWidth(2)
+  for k = 0, NT do
+    local a = START + k / NT * SWEEP
+    local lit = not dim and a >= lo - 0.01 and a <= hi + 0.01 and hi - lo > 0.01
+    local long = k == 0 or k == NT or k == NT / 2
+    local r1, r2 = r + 4, r + (long and 10 or 8)
+    if lit then lg.setColor(1.0, 0.80, 0.22)
+    elseif dim then lg.setColor(0.45, 0.20, 0.10, 0.35)
+    else lg.setColor(0.70, 0.30, 0.06, 0.75) end
+    lg.line(cx + cos(a) * r1, cy + sin(a) * r1, cx + cos(a) * r2, cy + sin(a) * r2)
   end
   lg.setLineWidth(1)
-  -- body: shadow, knurled skirt, cap, highlight
-  lg.setColor(0, 0, 0, 0.45); lg.circle("fill", cx + 1, cy + 3, r)
-  lg.setColor(0.13, 0.11, 0.10); lg.circle("fill", cx, cy, r)
-  lg.setColor(0.24, 0.21, 0.19)
-  for k = 0, 23 do
-    local a = k / 24 * 2 * pi
-    lg.line(cx + cos(a) * r * 0.8, cy + sin(a) * r * 0.8, cx + cos(a) * (r - 1), cy + sin(a) * (r - 1))
-  end
-  lg.setColor(0.20, 0.18, 0.16); lg.circle("fill", cx, cy, r * 0.74)
-  lg.setColor(0.28, 0.25, 0.22); lg.circle("fill", cx - r * 0.06, cy - r * 0.08, r * 0.62)
-  lg.setColor(1, 1, 1, 0.08); lg.circle("fill", cx - r * 0.22, cy - r * 0.26, r * 0.3)
+  -- body: shadow, dark rim, maroon dome with a warm highlight
+  lg.setColor(0, 0, 0, 0.55); lg.circle("fill", cx + 1, cy + 3, r + 1)
+  lg.setColor(0.10, 0.02, 0.02); lg.circle("fill", cx, cy, r + 1)
+  lg.setColor(0.62, 0.30, 0.08); lg.circle("line", cx, cy, r)
+  lg.setColor(0.26, 0.08, 0.06); lg.circle("fill", cx, cy, r - 1)
+  lg.setColor(0.36, 0.13, 0.09); lg.circle("fill", cx - r * 0.08, cy - r * 0.10, r * 0.80)
+  lg.setColor(0.46, 0.19, 0.12); lg.circle("fill", cx - r * 0.18, cy - r * 0.22, r * 0.50)
+  lg.setColor(1, 0.75, 0.55, 0.12); lg.circle("fill", cx - r * 0.30, cy - r * 0.34, r * 0.24)
   -- pointer
-  lg.setLineWidth(2.5)
-  lg.setColor(dim and C.dim or { 0.98, 0.93, 0.82 })
-  lg.line(cx + cos(ang) * r * 0.18, cy + sin(ang) * r * 0.18, cx + cos(ang) * r * 0.86, cy + sin(ang) * r * 0.86)
+  local px1, py1 = cx + cos(ang) * r * 0.12, cy + sin(ang) * r * 0.12
+  local px2, py2 = cx + cos(ang) * r * 0.92, cy + sin(ang) * r * 0.92
+  lg.setLineWidth(4); lg.setColor(dim and { 0.35, 0.15, 0.08 } or { 0.80, 0.25, 0.03 }); lg.line(px1, py1, px2, py2)
+  lg.setLineWidth(2); lg.setColor(dim and C.dim2 or { 1.0, 0.82, 0.30 }); lg.line(px1, py1, px2, py2)
   lg.setLineWidth(1)
   if opts.selected then
-    lg.setColor(C.cursor[1], C.cursor[2], C.cursor[3], 0.9); lg.circle("line", cx, cy, r + 15)
+    lg.setColor(C.cursor[1], C.cursor[2], C.cursor[3], 0.95); lg.setLineWidth(2)
+    lg.circle("line", cx, cy, r + 14); lg.setLineWidth(1)
   end
   -- label and value
   lg.setFont(A.small)
@@ -192,7 +286,7 @@ function W.knob(cx, cy, r, frac, opts)
   end
   if opts.value then
     local vw = A.small:getWidth(opts.value)
-    lg.setColor(dim and C.dim2 or C.ins)
+    lg.setColor(dim and C.dim2 or C.label)
     lg.print(opts.value, floor(cx - vw / 2), cy + r + 29)
   end
 end
@@ -215,18 +309,18 @@ function W.fader(cx, y, h, frac, opts)
   lg.rectangle("fill", cx - 1, y + h * (1 - frac), 2, h * frac)
   local cy = y + h * (1 - frac)
   lg.setColor(0, 0, 0, 0.5); lg.rectangle("fill", cx - 15, cy - 7, 32, 17, 2, 2)
-  lg.setColor(0.30, 0.27, 0.24); lg.rectangle("fill", cx - 16, cy - 9, 32, 18, 2, 2)
-  lg.setColor(0.40, 0.36, 0.32); lg.rectangle("fill", cx - 16, cy - 9, 32, 8, 2, 2)
-  lg.setColor(0.12, 0.10, 0.09)
+  lg.setColor(0.34, 0.12, 0.08); lg.rectangle("fill", cx - 16, cy - 9, 32, 18, 2, 2)
+  lg.setColor(0.50, 0.20, 0.11); lg.rectangle("fill", cx - 16, cy - 9, 32, 8, 2, 2)
+  lg.setColor(0.10, 0.02, 0.02)
   lg.line(cx - 12, cy - 3, cx + 12, cy - 3); lg.line(cx - 12, cy + 3, cx + 12, cy + 3)
-  lg.setColor(opts.selected and C.cursor or { 0.98, 0.93, 0.82 }); lg.rectangle("fill", cx - 14, cy - 1, 28, 2)
+  lg.setColor(opts.selected and C.cursor or { 1.0, 0.70, 0.20 }); lg.rectangle("fill", cx - 14, cy - 1, 28, 2)
   if opts.selected then lg.setColor(C.cursor); lg.rectangle("line", cx - 19.5, cy - 11.5, 39, 23, 3, 3) end
   lg.setFont(A.small)
   local lw = A.small:getWidth(opts.label)
   lg.setColor(opts.selected and C.cursor or (opts.dim and C.dim2 or C.text))
   lg.print(opts.label, floor(cx - lw / 2), y - 26)
   local vw = A.small:getWidth(opts.value)
-  lg.setColor(opts.dim and C.dim2 or C.ins)
+  lg.setColor(opts.dim and C.dim2 or C.label)
   lg.print(opts.value, floor(cx - vw / 2), y + h + 10)
 end
 
@@ -237,32 +331,35 @@ function W.ledButton(x, y, w, h, label, on, opts)
   local C = A.COL
   opts = opts or {}
   lg.setColor(0, 0, 0, 0.5); lg.rectangle("fill", x + 1, y + 2, w, h, 3, 3)
-  lg.setColor(on and { 0.34, 0.22, 0.13 } or { 0.20, 0.17, 0.15 }); lg.rectangle("fill", x, y, w, h, 3, 3)
-  lg.setColor(1, 1, 1, 0.07); lg.rectangle("fill", x + 2, y + 2, w - 4, h / 2 - 2, 2, 2)
-  lg.setColor(opts.selected and C.cursor or { 0, 0, 0, 0.6 }); lg.rectangle("line", x + 0.5, y + 0.5, w - 1, h - 1, 3, 3)
-  if h > 36 then W.horn(x + 3, y + 1, 1, -1, 5); W.horn(x + w - 3, y + 1, -1, -1, 5) end
-  local lx = x + w / 2
   if on then
-    lg.setColor(1, 0.25, 0.08, 0.35); lg.circle("fill", lx, y + 6, 5)
-    lg.setColor(1, 0.45, 0.15)
+    lg.setColor(0.55, 0.05, 0.06); lg.rectangle("fill", x, y, w, h, 3, 3)
+    lg.setColor(0.78, 0.12, 0.09); lg.rectangle("fill", x + 2, y + 2, w - 4, h / 2 - 2, 2, 2)
   else
-    lg.setColor(0.25, 0.08, 0.04)
+    lg.setColor(0.045, 0.014, 0.045); lg.rectangle("fill", x, y, w, h, 3, 3)
+    lg.setColor(1, 1, 1, 0.04); lg.rectangle("fill", x + 2, y + 2, w - 4, h / 2 - 2, 2, 2)
   end
-  lg.circle("fill", lx, y + 6, 2.5)
-  if h > 36 and A.goth then
-    local t = W.titleCase(label)
-    local tw = A.goth:getWidth(t)
-    if opts.dim then
-      lg.setFont(A.goth); lg.setColor(C.dim2); lg.print(t, floor(lx - tw / 2), floor(y + h / 2 - 12))
-    elseif on or opts.selected then
-      W.fireText(t, floor(lx - tw / 2), floor(y + h / 2 - 12), A.goth)
-    else
-      lg.setFont(A.goth); lg.setColor(C.text); lg.print(t, floor(lx - tw / 2), floor(y + h / 2 - 12))
-    end
+  lg.setLineWidth(opts.selected and 2 or 1.5)
+  lg.setColor(opts.selected and C.cursor or (on and { 1.0, 0.62, 0.12 } or C.line))
+  lg.rectangle("line", x + 1, y + 1, w - 2, h - 2, 3, 3)
+  lg.setLineWidth(1)
+  -- square LED
+  local lx = floor(x + w / 2)
+  if on then
+    lg.setColor(1, 0.55, 0.10, 0.35); lg.rectangle("fill", lx - 5, y + 2, 10, 9)
+    lg.setColor(1, 0.82, 0.25); lg.rectangle("fill", lx - 3, y + 4, 6, 5)
+  else
+    lg.setColor(0.30, 0.05, 0.04); lg.rectangle("fill", lx - 3, y + 4, 6, 5)
+  end
+  if h > 36 then
+    lg.setFont(A.font)
+    local t = label:upper()
+    local tw = A.font:getWidth(t)
+    lg.setColor(opts.dim and C.dim2 or ((on or opts.selected) and { 1, 0.92, 0.45 } or C.text))
+    lg.print(t, floor(lx - tw / 2), floor(y + h / 2 - 6))
   else
     lg.setFont(A.small)
     local tw = A.small:getWidth(label)
-    lg.setColor(opts.dim and C.dim2 or (on and C.text or C.dim))
+    lg.setColor(opts.dim and C.dim2 or (on and { 1, 0.92, 0.45 } or C.text))
     lg.print(label, floor(lx - tw / 2), y + h - 16)
   end
 end
@@ -278,21 +375,37 @@ function W.setScale(sc)
   lcdFont = nil
   canvases = {}
 end
-local LCD_BG = { 0.55, 0.68, 0.20 }
-local LCD_INK = { 0.06, 0.11, 0.03 }
+local LCD_BG = { 0.020, 0.075, 0.025 }
+local LCD_INK = { 0.55, 1.00, 0.30 }
 
--- backlit character LCD: lines is a list of strings, cols characters each
+-- bronze monitor bezel with corner screws (LCDs and CRTs)
+local function bezel(x, y, w, h, rad)
+  local lg = love.graphics
+  lg.setColor(0, 0, 0, 0.55); lg.rectangle("fill", x + 2, y + 3, w, h, rad, rad)
+  lg.setColor(0.16, 0.07, 0.03); lg.rectangle("fill", x, y, w, h, rad, rad)
+  lg.setColor(0.52, 0.30, 0.17); lg.rectangle("fill", x + 1, y + 1, w - 2, h - 2, rad, rad)
+  lg.setColor(0.66, 0.42, 0.25); lg.rectangle("fill", x + 3, y + 2, w - 6, h * 0.42, rad, rad)
+  lg.setColor(0.46, 0.26, 0.14); lg.rectangle("fill", x + 3, y + h * 0.36, w - 6, h * 0.64 - 3, rad, rad)
+  lg.setColor(1, 0.85, 0.6, 0.18); lg.line(x + rad, y + 2.5, x + w - rad, y + 2.5)
+end
+W.bezel = bezel
+local function screw(x, y)
+  local lg = love.graphics
+  lg.setColor(0.18, 0.09, 0.04); lg.circle("fill", x, y, 3.2)
+  lg.setColor(0.72, 0.50, 0.30); lg.circle("fill", x - 0.4, y - 0.4, 2.3)
+  lg.setColor(0.25, 0.12, 0.05); lg.line(x - 1.6, y + 1.6, x + 1.6, y - 1.6)
+end
+W.screw = screw
+
+-- green-screen character display in a bronze bezel: lines is a list of strings, cols characters each
 function W.lcd(x, y, w, h, lines, cols)
   local lg = love.graphics
   lcdFont = lcdFont or lg.newFont("DejaVuSansMono-Bold.ttf", 18, "normal", W.scale or 1)
-  -- bezel
-  lg.setColor(0.05, 0.04, 0.03); lg.rectangle("fill", x, y, w, h, 5, 5)
-  lg.setColor(0.25, 0.22, 0.19); lg.rectangle("line", x + 0.5, y + 0.5, w - 1, h - 1, 5, 5)
+  bezel(x, y, w, h, 6)
   local sx, sy, sw, sh = x + 8, y + 8, w - 16, h - 16
-  -- backlight with a brighter middle
-  lg.setColor(LCD_BG); lg.rectangle("fill", sx, sy, sw, sh)
-  lg.setColor(0.75, 0.86, 0.35, 0.35); lg.rectangle("fill", sx + sw * 0.15, sy + 2, sw * 0.7, sh - 4)
-  lg.setColor(0, 0, 0, 0.18); lg.rectangle("fill", sx, sy, sw, 3); lg.rectangle("fill", sx, sy, 4, sh)
+  lg.setColor(0.01, 0.02, 0.01); lg.rectangle("fill", sx - 2, sy - 2, sw + 4, sh + 4, 5, 5)
+  lg.setColor(LCD_BG); lg.rectangle("fill", sx, sy, sw, sh, 4, 4)
+  lg.setColor(0.10, 0.30, 0.08, 0.25); lg.rectangle("fill", sx + sw * 0.1, sy + 3, sw * 0.8, sh - 6, 6, 6)
   local cw = floor((sw - 8) / cols)
   local lh = floor((sh - 6) / #lines)
   lg.setFont(lcdFont)
@@ -301,31 +414,37 @@ function W.lcd(x, y, w, h, lines, cols)
     local ly = sy + 3 + (li - 1) * lh
     for k = 1, cols do
       local cx = sx + 4 + (k - 1) * cw
-      -- unlit 5x8 dot-matrix cell
-      lg.setColor(0, 0, 0, 0.07); lg.rectangle("fill", cx + 1, ly + 2, cw - 2, lh - 3)
+      -- unlit dot-matrix cell
+      lg.setColor(LCD_INK[1], LCD_INK[2], LCD_INK[3], 0.05); lg.rectangle("fill", cx + 1, ly + 2, cw - 2, lh - 3)
       local ch = text:sub(k, k)
       if ch ~= "" and ch ~= " " then
-        lg.setColor(0, 0, 0, 0.18); lg.print(ch, cx + (cw - fw) / 2 + 1, ly + (lh - 22) / 2 + 2)
-        lg.setColor(LCD_INK); lg.print(ch, cx + (cw - fw) / 2, ly + (lh - 22) / 2 + 1)
+        local tx, ty = cx + (cw - fw) / 2, ly + (lh - 22) / 2 + 1
+        lg.setColor(LCD_INK[1], LCD_INK[2], LCD_INK[3], 0.28); lg.print(ch, tx + 1, ty); lg.print(ch, tx - 1, ty)
+        lg.setColor(0.78, 1.0, 0.55); lg.print(ch, tx, ty)
       end
     end
   end
-  -- pixel grid
-  lg.setColor(LCD_BG[1], LCD_BG[2], LCD_BG[3], 0.25)
+  -- scanlines
+  lg.setColor(0, 0, 0, 0.22)
   for gy = sy + 1, sy + sh, 2 do lg.line(sx, gy, sx + sw, gy) end
+  screw(x + 4, y + 4); screw(x + w - 4, y + 4); screw(x + 4, y + h - 4); screw(x + w - 4, y + h - 4)
 end
 
--- one-line LCD strip (file names, presets) with optional "<" ">" buttons drawn by the caller
+-- one-line green display strip (file names, presets) with optional "<" ">" buttons drawn by the caller
 function W.lcdStrip(x, y, w, h, text, dim)
   local lg = love.graphics
-  lg.setColor(0.05, 0.04, 0.03); lg.rectangle("fill", x, y, w, h, 3, 3)
-  local bg = dim and { 0.22, 0.26, 0.12 } or LCD_BG
-  lg.setColor(bg); lg.rectangle("fill", x + 3, y + 3, w - 6, h - 6)
+  lg.setColor(0.45, 0.25, 0.13); lg.rectangle("fill", x, y, w, h, 3, 3)
+  lg.setColor(dim and { 0.015, 0.035, 0.015 } or LCD_BG); lg.rectangle("fill", x + 2, y + 2, w - 4, h - 4, 2, 2)
   lg.setFont(A.font)
-  lg.setColor(dim and { 0.12, 0.15, 0.07 } or LCD_INK)
   local t = text
   while #t > 1 and A.font:getWidth(t) > w - 14 do t = t:sub(1, -2) end
-  lg.print(t, x + 7, y + (h - 17) / 2)
+  local ty = y + (h - 17) / 2
+  if dim then lg.setColor(0.22, 0.45, 0.16)
+  else
+    lg.setColor(LCD_INK[1], LCD_INK[2], LCD_INK[3], 0.25); lg.print(t, x + 8, ty)
+    lg.setColor(0.70, 1.0, 0.45)
+  end
+  lg.print(t, x + 7, ty)
 end
 
 ------------------------------------------------------------------ CRT
@@ -386,10 +505,10 @@ end
 -- graticule (scope grid) in the phosphor colour
 function W.graticule(w, h, col, nx, ny)
   local lg = love.graphics
-  lg.setColor(col[1], col[2], col[3], 0.10)
+  lg.setColor(col[1] * 0.5, col[2], col[3] * 0.5, 0.20)
   for k = 1, nx - 1 do local gx = floor(w * k / nx) + 0.5; lg.line(gx, 0, gx, h) end
   for k = 1, ny - 1 do local gy = floor(h * k / ny) + 0.5; lg.line(0, gy, w, gy) end
-  lg.setColor(col[1], col[2], col[3], 0.18)
+  lg.setColor(col[1] * 0.5, col[2], col[3] * 0.5, 0.32)
   lg.line(0, floor(h / 2) + 0.5, w, floor(h / 2) + 0.5)
 end
 
@@ -400,21 +519,18 @@ function W.crt(x, y, w, h, label, col, drawFn, opts)
   opts = opts or {}
   local lg = love.graphics
   local C = A.COL
-  -- plastic case
-  lg.setColor(0, 0, 0, 0.5); lg.rectangle("fill", x + 2, y + 4, w, h, 10, 10)
-  lg.setColor(0.20, 0.18, 0.16); lg.rectangle("fill", x, y, w, h, 10, 10)
-  lg.setColor(0.27, 0.24, 0.21); lg.rectangle("fill", x + 3, y + 3, w - 6, h * 0.5, 8, 8)
-  lg.setColor(0.20, 0.18, 0.16); lg.rectangle("fill", x + 3, y + 12, w - 6, h - 18, 8, 8)
-  -- screen recess
+  -- bronze case and screen recess
+  bezel(x, y, w, h, 12)
   local sx, sy, sw, sh = x + 14, y + 12, w - 28, h - 42
-  lg.setColor(0.03, 0.03, 0.03); lg.rectangle("fill", sx - 4, sy - 4, sw + 8, sh + 8, 14, 14)
+  lg.setColor(0.02, 0.02, 0.015); lg.rectangle("fill", sx - 5, sy - 5, sw + 10, sh + 10, 16, 16)
+  lg.setColor(0.30, 0.16, 0.08); lg.rectangle("line", sx - 5.5, sy - 5.5, sw + 11, sh + 11, 16, 16)
   -- content
   local cv = crtCanvas(sw, sh)
   local prev = lg.getCanvas()
   lg.push("all")
   lg.setCanvas(cv)
   lg.origin()
-  lg.clear(col[1] * 0.03, col[2] * 0.035 + 0.01, col[3] * 0.03, 1)
+  lg.clear(0.012, 0.060, 0.022, 1)
   drawFn(sw, sh)
   lg.pop()
   lg.setCanvas(prev)
@@ -444,12 +560,27 @@ function W.crt(x, y, w, h, label, col, drawFn, opts)
   lg.setLineWidth(1)
   lg.setColor(1, 1, 1, 0.045)
   lg.polygon("fill", sx + 6, sy + 6, sx + sw * 0.55, sy + 6, sx + 6, sy + sh * 0.45)
-  -- badge and power LED
+  -- name plate, speaker grille, power LED and two amber lamps
   lg.setFont(A.small)
-  lg.setColor(0.55, 0.50, 0.44); lg.print(label, x + 16, y + h - 24)
-  lg.setColor(0.42, 0.38, 0.33); lg.print("DRACON VIDEO", x + w - 104, y + h - 24)
-  lg.setColor(col[1], col[2], col[3], 0.3); lg.circle("fill", x + w - 118, y + h - 17, 5)
-  lg.setColor(col); lg.circle("fill", x + w - 118, y + h - 17, 2.5)
+  local by = y + h - 24
+  lg.setColor(1, 0.85, 0.6, 0.25); lg.print(label, x + 17, by + 1)
+  lg.setColor(0.16, 0.06, 0.02); lg.print(label, x + 16, by)
+  local gx1 = x + 22 + A.small:getWidth(label) + 10
+  local gx2 = x + w - 54
+  if gx2 - gx1 > 30 then
+    lg.setColor(0.18, 0.08, 0.03); lg.rectangle("fill", gx1, by + 2, gx2 - gx1, 10, 4, 4)
+    lg.setColor(0.40, 0.22, 0.12)
+    for gx = gx1 + 6, gx2 - 6, 7 do lg.rectangle("fill", gx, by + 5, 3, 4, 1, 1) end
+  end
+  lg.setColor(col[1], col[2], col[3], 0.3); lg.circle("fill", x + w - 44, by + 7, 5)
+  lg.setColor(col); lg.circle("fill", x + w - 44, by + 7, 2.5)
+  for k = 0, 1 do
+    local lx = x + w - 30 + k * 11
+    lg.setColor(1, 0.45, 0.05, 0.35); lg.circle("fill", lx, by + 7, 5.5)
+    lg.setColor(1, 0.62, 0.15); lg.circle("fill", lx, by + 7, 3.5)
+    lg.setColor(1, 0.95, 0.7); lg.circle("fill", lx - 1, by + 6, 1.2)
+  end
+  screw(x + 7, y + 7); screw(x + w - 7, y + 7); screw(x + 7, y + h - 7); screw(x + w - 7, y + h - 7)
   return sx, sy, sw, sh
 end
 
@@ -457,18 +588,17 @@ end
 -- W.screenBack before the content, W.screenFront after it (scanlines, glass, rounded frame)
 function W.screenBack(x, y, w, h)
   local lg = love.graphics
-  lg.setColor(0.20, 0.18, 0.16); lg.rectangle("fill", x - 6, y - 6, w + 12, h + 12, 8, 8)
-  lg.setColor(0.03, 0.025, 0.02); lg.rectangle("fill", x, y, w, h, 6, 6)
+  lg.setColor(0.24, 0.10, 0.24); lg.rectangle("fill", x - 6, y - 6, w + 12, h + 12, 6, 6)
+  lg.setColor(0.40, 0.20, 0.42); lg.rectangle("line", x - 5.5, y - 5.5, w + 11, h + 11, 6, 6)
+  lg.setColor(0.022, 0.008, 0.022); lg.rectangle("fill", x, y, w, h, 4, 4)
 end
 
 function W.screenFront(x, y, w, h)
   local lg = love.graphics
-  lg.setColor(0, 0, 0, 0.16)
+  lg.setColor(0, 0, 0, 0.12)
   for yy = y + 1, y + h, 3 do lg.line(x, yy + 0.5, x + w, yy + 0.5) end
-  lg.setColor(1, 1, 1, 0.025)
-  lg.polygon("fill", x + 4, y + 4, x + w * 0.45, y + 4, x + 4, y + h * 0.3)
-  lg.setColor(0.03, 0.025, 0.02); lg.setLineWidth(4)
-  lg.rectangle("line", x - 1, y - 1, w + 2, h + 2, 8, 8)
+  lg.setColor(0.08, 0.02, 0.08); lg.setLineWidth(3)
+  lg.rectangle("line", x - 1, y - 1, w + 2, h + 2, 5, 5)
   lg.setLineWidth(1)
 end
 
@@ -482,7 +612,7 @@ function W.ledMeter(x, y, w, h, level, segs)
   for k = 1, segs do
     local sy = y + h - k * sh
     local t = k / segs
-    local col = t > 0.9 and { 1, 0.18, 0.1 } or (t > 0.7 and { 1, 0.62, 0.12 } or { 0.95, 0.42, 0.1 })
+    local col = t > 0.85 and { 1, 0.18, 0.1 } or (t > 0.62 and { 1, 0.82, 0.12 } or { 0.30, 0.95, 0.18 })
     if k <= lit then
       lg.setColor(col[1], col[2], col[3], 0.3); lg.rectangle("fill", x - 1, sy - 0.5, w + 2, sh + 0.5)
       lg.setColor(col)
@@ -497,13 +627,70 @@ end
 function W.stepButton(x, y, w, h, dir, dim)
   local lg = love.graphics
   local C = A.COL
-  lg.setColor(0.20, 0.17, 0.15); lg.rectangle("fill", x, y, w, h, 3, 3)
-  lg.setColor(1, 1, 1, 0.06); lg.rectangle("fill", x + 2, y + 2, w - 4, h / 2 - 2, 2, 2)
-  lg.setColor(0, 0, 0, 0.6); lg.rectangle("line", x + 0.5, y + 0.5, w - 1, h - 1, 3, 3)
-  lg.setColor(dim and C.dim2 or C.text)
+  lg.setColor(0.045, 0.014, 0.045); lg.rectangle("fill", x, y, w, h, 3, 3)
+  lg.setColor(C.line); lg.setLineWidth(1.5); lg.rectangle("line", x + 1, y + 1, w - 2, h - 2, 3, 3); lg.setLineWidth(1)
+  lg.setColor(dim and C.dim2 or { 1.0, 0.80, 0.15 })
   local cx, cy = x + w / 2, y + h / 2
   if dir < 0 then lg.polygon("fill", cx + 4, cy - 5, cx + 4, cy + 5, cx - 4, cy)
   else lg.polygon("fill", cx - 4, cy - 5, cx - 4, cy + 5, cx + 4, cy) end
+end
+
+------------------------------------------------------------------ piano
+
+-- ivory keyboard: nOct octaves from baseNote (a C). lit[note] = true lights a key; mark = the preview note.
+-- Returns keyAt(mx, my) -> note or nil.
+local WHITE = { 0, 2, 4, 5, 7, 9, 11 }
+local BLACK = { [1] = 0, [3] = 1, [6] = 3, [8] = 4, [10] = 5 }   -- semitone -> white key it sits after (0-based)
+function W.piano(x, y, w, h, baseNote, nOct, lit, mark)
+  local lg = love.graphics
+  local nW = nOct * 7
+  local kw = w / nW
+  local bh, bw = floor(h * 0.60), kw * 0.62
+  lg.setColor(0.06, 0.01, 0.02); lg.rectangle("fill", x - 2, y - 2, w + 4, h + 4, 2, 2)
+  for i = 0, nW - 1 do
+    local note = baseNote + floor(i / 7) * 12 + WHITE[i % 7 + 1]
+    local kx = x + i * kw
+    local on = lit and lit[note]
+    if on then lg.setColor(1.0, 0.62, 0.16) else lg.setColor(0.93, 0.85, 0.66) end
+    lg.rectangle("fill", kx + 0.5, y, kw - 1, h, 0, 0, 2)
+    if on then lg.setColor(1.0, 0.86, 0.40) else lg.setColor(1.0, 0.96, 0.84) end
+    lg.rectangle("fill", kx + 1.5, y + 2, kw - 4, h - 8)
+    lg.setColor(0.55, 0.40, 0.25); lg.rectangle("fill", kx + 0.5, y + h - 5, kw - 1, 5)
+    lg.setColor(0, 0, 0, 0.35); lg.rectangle("fill", kx + 0.5, y, kw - 1, 3)
+    if note == mark then
+      lg.setColor(0.85, 0.15, 0.08); lg.rectangle("fill", kx + kw / 2 - 3, y + h - 13, 6, 6)
+    end
+    if i % 7 == 0 and kw >= 14 then
+      lg.setFont(A.small); lg.setColor(0.45, 0.30, 0.18)
+      local t = "C" .. floor(note / 12)
+      lg.print(t, floor(kx + kw / 2 - A.small:getWidth(t) / 2), y + h - 22)
+    end
+  end
+  for o = 0, nOct - 1 do
+    for semi, after in pairs(BLACK) do
+      local note = baseNote + o * 12 + semi
+      local kx = x + (o * 7 + after + 1) * kw - bw / 2
+      local on = lit and lit[note]
+      lg.setColor(0.04, 0.01, 0.01); lg.rectangle("fill", kx - 1, y, bw + 2, bh + 2, 0, 0, 2)
+      lg.setColor(on and { 0.95, 0.45, 0.08 } or { 0.16, 0.08, 0.07 }); lg.rectangle("fill", kx, y, bw, bh, 0, 0, 2)
+      lg.setColor(on and { 1, 0.75, 0.3 } or { 0.34, 0.22, 0.18 }); lg.rectangle("fill", kx + 2, y + 2, bw - 4, bh - 8)
+      if note == mark then lg.setColor(0.95, 0.2, 0.1); lg.rectangle("fill", kx + bw / 2 - 2, y + bh - 10, 4, 4) end
+    end
+  end
+  lg.setColor(0, 0, 0, 0.45); lg.rectangle("fill", x, y, w, 2)
+  return function(mx, my)
+    if mx < x or mx >= x + w or my < y or my >= y + h then return nil end
+    if my < y + bh then
+      for o = 0, nOct - 1 do
+        for semi, after in pairs(BLACK) do
+          local kx = x + (o * 7 + after + 1) * kw - bw / 2
+          if mx >= kx and mx < kx + bw then return baseNote + o * 12 + semi end
+        end
+      end
+    end
+    local i = floor((mx - x) / kw)
+    return baseNote + floor(i / 7) * 12 + WHITE[i % 7 + 1]
+  end
 end
 
 -- phosphor text inside a CRT

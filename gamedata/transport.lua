@@ -257,10 +257,13 @@ function T.draw(x, y)
   for i, b in ipairs(BUTTONS) do
     local bx = x + (i - 1) * (BW + GAP)
     local on = lit[b.id]
-    local bg = (b.id == "rec" and on) and C.red or (on and C.accent or C.panel2)
-    lg.setColor(bg); lg.rectangle("fill", bx, y, BW, BH)
-    lg.setColor(C.line); lg.rectangle("line", bx + 0.5, y + 0.5, BW - 1, BH - 1)
-    local fg = on and C.dark or (b.id == "rec" and C.red or C.text)
+    -- black keys with a gold frame; the lit one turns red
+    lg.setColor(0.30, 0.06, 0.02); lg.rectangle("fill", bx, y, BW, BH, 3, 3)
+    lg.setColor(on and { 0.62, 0.05, 0.06 } or { 0.035, 0.010, 0.035 })
+    lg.rectangle("fill", bx + 2, y + 2, BW - 4, BH - 4, 2, 2)
+    lg.setColor(on and C.cursor or { 0.95, 0.50, 0.08 }); lg.setLineWidth(1.5)
+    lg.rectangle("line", bx + 1, y + 1, BW - 2, BH - 2, 3, 3); lg.setLineWidth(1)
+    local fg = on and { 1, 0.95, 0.55 } or (b.id == "rec" and C.red or { 1.0, 0.80, 0.15 })
     icon(lg, b.id, bx, y, fg)
     A.hit(bx, y, BW, BH, {
       hover = function() A.tip = b.tip end,

@@ -22,18 +22,24 @@ local A = {
 local floor, min, max = math.floor, math.min, math.max
 local clamp = Song.clamp
 
--- Scream Tracker 3 inspired palette: dark browns, amber and orange
+-- Scream Tracker 3 meets a dragon's lair: black-purple panels, gold frames, yellow and orange text,
+-- red cursor bars, violet borders
 A.COL = {
-  bg = { 0.085, 0.055, 0.035 },    panel = { 0.155, 0.098, 0.060 }, panel2 = { 0.23, 0.145, 0.085 },
-  bar = { 0.21, 0.125, 0.065 },    beat = { 0.135, 0.085, 0.050 },  play = { 0.42, 0.20, 0.05 },
-  cur = { 0.32, 0.19, 0.10 },      cursor = { 1.00, 0.72, 0.26 },   sel = { 0.85, 0.40, 0.10, 0.28 },
-  text = { 0.96, 0.87, 0.72 },     dim = { 0.56, 0.42, 0.30 },      dim2 = { 0.33, 0.23, 0.15 },
-  note = { 1.00, 0.93, 0.80 },     ins = { 1.00, 0.64, 0.28 },      vol = { 0.88, 0.82, 0.45 },
-  fx = { 1.00, 0.42, 0.18 },       prm = { 1.00, 0.60, 0.40 },
-  accent = { 1.00, 0.47, 0.10 },   accent2 = { 0.80, 0.25, 0.06 },  green = { 1.00, 0.62, 0.18 },
-  red = { 1.00, 0.28, 0.16 },      dark = { 0.07, 0.04, 0.02 },     line = { 0.45, 0.27, 0.13 },
-  good = { 0.62, 0.85, 0.35 },
+  bg = { 0.030, 0.012, 0.030 },    panel = { 0.095, 0.040, 0.085 }, panel2 = { 0.165, 0.070, 0.150 },
+  bar = { 0.150, 0.055, 0.130 },   beat = { 0.090, 0.035, 0.080 },  play = { 0.42, 0.10, 0.05 },
+  cur = { 0.58, 0.04, 0.07 },      cursor = { 1.00, 0.86, 0.22 },   sel = { 0.95, 0.45, 0.10, 0.30 },
+  text = { 1.00, 0.90, 0.48 },     dim = { 0.62, 0.50, 0.66 },      dim2 = { 0.34, 0.22, 0.36 },
+  note = { 1.00, 0.88, 0.38 },     ins = { 1.00, 0.62, 0.18 },      vol = { 0.95, 0.80, 0.50 },
+  fx = { 1.00, 0.45, 0.16 },       prm = { 1.00, 0.66, 0.36 },
+  accent = { 1.00, 0.55, 0.08 },   accent2 = { 0.86, 0.26, 0.04 },  green = { 1.00, 0.62, 0.18 },
+  red = { 1.00, 0.20, 0.14 },      dark = { 0.025, 0.008, 0.025 },  line = { 0.46, 0.24, 0.52 },
+  good = { 0.62, 0.85, 0.35 },     label = { 1.00, 0.62, 0.14 },    frame = { 0.95, 0.45, 0.06 },
 }
+-- the header (title band + tab row) and the footer around every screen. Screens are laid out for the
+-- old 64 px header / 44 px footer and are drawn moved down by SCREEN_DY, with A.H made SCREEN_DH smaller.
+A.HEAD_H, A.FOOT_H = 96, 36
+A.SCREEN_DY = A.HEAD_H - 64
+A.SCREEN_DH = A.SCREEN_DY - (44 - A.FOOT_H)
 
 function A.say(s) A.msg = s; A.msgT = 4 end
 
@@ -310,7 +316,7 @@ function A.playFloppy()
   A.floppyPlayed = (A.floppyPlayed or 0) + 1
 end
 
--- the 12 demo songs that come with DraconSynth (gamedata/demos, read-only)
+-- the 24 demo songs that come with DraconSynth (gamedata/demos, read-only)
 function A.listDemos()
   return A.listFiles("demos", { dsy = true }, 1)
 end
@@ -336,7 +342,7 @@ function A.newSong()
   for i = 1, Song.MAX_INS do s.instruments[i] = Song.newInstrument("square", "Empty") end
   for i, name in ipairs(A.NEW_KIT) do s.instruments[i] = Presets.make(Presets.find(name)) end
   A.setSong(s, nil)
-  A.say("New song: instruments 1-12 are factory presets (MENU on the INSTR screen for all 120)")
+  A.say("New song: instruments 1-12 are factory presets (MENU on the INSTR screen for all 240)")
 end
 
 function A.loadSong(file)
@@ -409,19 +415,8 @@ function A.box(x, y, w, h, title, focus)
   local C = A.COL
   local Wd = require("widgets")
   lg.setColor(0, 0, 0, 0.5); lg.rectangle("fill", x + 3, y + 4, w, h, 5, 5)
-  Wd.panel(x, y, w, h, nil)
-  lg.setColor(focus and C.accent or C.line); lg.rectangle("line", x + 0.5, y + 0.5, w - 1, h - 1, 4, 4)
-  if title then
-    local t = title
-    if A.gothSmall then
-      -- keep the menu title on one line
-      t = Wd.titleCase(title)
-      while #t > 1 and A.gothSmall:getWidth(t) > w - 30 do t = t:sub(1, -2) end
-      Wd.fireText(t, x + 12, y + 1, A.gothSmall)
-    else
-      lg.setFont(A.small); lg.setColor(focus and C.accent or C.dim); lg.print(title, x + 10, y + 4)
-    end
-  end
+  Wd.panel(x, y, w, h, title)
+  if focus then lg.setColor(C.accent); lg.rectangle("line", x + 0.5, y + 0.5, w - 1, h - 1, 3, 3) end
 end
 
 ------------------------------------------------------------------ mouse
@@ -433,6 +428,8 @@ A.mouseUsed = false   -- becomes true at the first mouse action: mouse-only hint
 
 function A.hit(x, y, w, h, t)
   t.x, t.y, t.w, t.h = x + (A.hitDX or 0), y + (A.hitDY or 0), w, h
+  -- handlers get mouse positions in the coordinates the region was drawn in (A.shift moves both)
+  t.bx, t.by = A.hitDX or 0, A.hitDY or 0
   A.hits[#A.hits + 1] = t
   return t
 end
@@ -523,7 +520,7 @@ function A.menuLayout()
   m.first = math.max(1, math.min(m.first, n - vis + 1))
   local w = 470
   local h = 34 + vis * 26 + (n > vis and 14 or 0)
-  local x, y = floor((A.W - w) / 2), floor((A.H - h) / 2)
+  local x, y = floor((A.W - w) / 2), floor(((A.fullH or A.H) - h) / 2)
   return x, y, w, h, vis
 end
 -- screen y of item i (scrolling it into view), for tests
@@ -539,10 +536,11 @@ function A.drawMenu()
   local C = A.COL
   local x, y, w, h, vis = A.menuLayout()
   local scroll = #m.items > vis
-  lg.setColor(0, 0, 0, 0.45); lg.rectangle("fill", 0, 0, A.W, A.H)
+  local FH = A.fullH or A.H
+  lg.setColor(0, 0, 0, 0.45); lg.rectangle("fill", 0, 0, A.W, FH)
   -- the menu is modal: a click anywhere outside it closes it
   A.hits = {}
-  A.hit(0, 0, A.W, A.H, { click = function() A.menu = nil end, wheel = function() end })
+  A.hit(0, 0, A.W, FH, { click = function() A.menu = nil end, wheel = function() end })
   A.hit(x, y, w, h, { click = function() end, wheel = function(dy) A.menuDir(dy > 0 and "up" or "down") end })
   A.box(x, y, w, h, m.title, true)
   lg.setFont(A.font)
@@ -561,8 +559,11 @@ function A.drawMenu()
       click = function(b) if b == 1 then m.sel = i; A.menuPress("a") end end,
       wheel = function(dy) A.menuDir(dy > 0 and "up" or "down") end,
     })
-    if i == m.sel then lg.setColor(C.cursor); lg.rectangle("fill", x + 6, yy - 2, w - 12, 24) end
-    lg.setColor(i == m.sel and C.dark or (it.dim and C.dim or C.text))
+    if i == m.sel then
+      lg.setColor(C.cur); lg.rectangle("fill", x + 6, yy - 2, w - 12, 24)
+      lg.setColor(1, 0.30, 0.15, 0.6); lg.rectangle("line", x + 6.5, yy - 1.5, w - 13, 23)
+    end
+    lg.setColor(i == m.sel and { 1, 0.95, 0.55 } or (it.dim and C.dim or C.text))
     lg.print(it.label, x + 18, yy + 2)
   end
 end

@@ -227,7 +227,7 @@ function love.mousepressed(x, y, button, istouch, presses)
   local h = A.hitAt(mx, my)
   mouse.hit, mouse.button = h, button
   mouse.rep = h and h.repeatFn and 0.35 or nil
-  if h and h.click then h.click(button, mx, my, (presses or 1) >= 2) end
+  if h and h.click then h.click(button, mx - h.bx, my - h.by, (presses or 1) >= 2) end
 end
 
 function love.mousereleased(x, y, button)
@@ -235,7 +235,7 @@ function love.mousereleased(x, y, button)
   local h = mouse.hit
   if h and button == mouse.button then
     mouse.hit, mouse.rep = nil, nil
-    if h.up then h.up(mx, my) end
+    if h.up then h.up(mx - h.bx, my - h.by) end
   end
 end
 
@@ -246,10 +246,10 @@ function love.mousemoved(x, y)
   A.tip = nil
   local h = mouse.hit
   if h then
-    if h.drag then h.drag(mx, my) end
+    if h.drag then h.drag(mx - h.bx, my - h.by) end
   else
     local over = A.hitAt(mx, my)
-    if over and over.hover then over.hover(mx, my) end
+    if over and over.hover then over.hover(mx - over.bx, my - over.by) end
   end
 end
 
@@ -258,7 +258,7 @@ function love.wheelmoved(dx, dy)
   A.mouseUsed = true
   A.gesture = A.gesture + 1
   local h = A.hitAt(mouse.x, mouse.y)
-  if h and h.wheel then h.wheel(dy > 0 and 1 or -1, mouse.x, mouse.y) end
+  if h and h.wheel then h.wheel(dy > 0 and 1 or -1, mouse.x - h.bx, mouse.y - h.by) end
 end
 
 ------------------------------------------------------------------ LÖVE
@@ -270,8 +270,8 @@ local canvas
 function A.makeGraphics(sc)
   A.uiScale = sc
   local function font(file, size) return lg.newFont(file, size, "normal", sc) end
-  A.font = font("DejaVuSansMono.ttf", 14)
-  A.small = font("DejaVuSansMono.ttf", 12)
+  A.font = font("DejaVuSansMono-Bold.ttf", 14)
+  A.small = font("DejaVuSansMono-Bold.ttf", 12)
   A.big = font("DejaVuSansMono-Bold.ttf", 22)
   -- blackletter font (Pirata One, SIL OFL) for titles, tabs and big buttons, like the logo
   local okG, g = pcall(font, "PirataOne-Regular.ttf", 21)
@@ -300,8 +300,6 @@ function love.load()
   A.makeGraphics(1)
   A.CW = A.font:getWidth("0")
   A.LH = 18
-  local ok, img = pcall(lg.newImage, "title.png")
-  if ok then A.title = img; img:setFilter("linear", "linear") end
   local okD, dimg = pcall(lg.newImage, "dragon.png")
   if okD then A.dragon = dimg; dimg:setFilter("linear", "linear") end
 
@@ -323,7 +321,7 @@ function love.load()
   local demos = A.listDemos()
   if not (demos[1] and A.loadDemo(demos[1])) then A.newSong() end
   if A.floppy then A.floppy:stop() end
-  A.say("Welcome to DraconSynth - START plays the demo, SELECT switches screens, FILE has 12 demo songs")
+  A.say("Welcome to DraconSynth - START plays the demo, SELECT switches screens, FILE has 24 demo songs")
 end
 
 function love.update(dt)
@@ -373,124 +371,97 @@ function love.update(dt)
   if A.export then stepExport() else fillAudio() end
 end
 
+local function hdrImage(name)
+  local ok, img = pcall(lg.newImage, name)
+  if ok then img:setFilter("linear", "linear"); return img end
+end
+
+-- header: title band (dragons in the corners, DraconSynth in the middle, song position on the left,
+-- scope on the right), then the tab row with the transport, then a gold frame bar
 local function drawHeader()
   local s, e = A.song, A.engine
-  -- warm gradient band
-  for i = 0, 63 do
-    local t = i / 63
-    lg.setColor(0.20 - 0.08 * t, 0.10 - 0.04 * t, 0.05 - 0.02 * t)
-    lg.rectangle("fill", 0, i, W, 1)
+  local HH = A.HEAD_H
+  lg.setColor(C.bg); lg.rectangle("fill", 0, 0, W, HH)
+  -- a faint ember glow behind the title
+  for i = 0, 7 do
+    lg.setColor(0.30, 0.05, 0.02, 0.05); lg.ellipse("fill", W / 2, 34, 200 - i * 18, 34 - i * 3)
   end
-  lg.setColor(C.accent2); lg.rectangle("fill", 0, 63, W, 2)
-  Widgets.spines(258, W - 4, 65, 4, 1, 0.9)
-  -- title logo and file name
-  local tx0 = 6
-  if A.title then
-    lg.setColor(1, 1, 1)
-    local sc = 54 / A.title:getHeight()
-    lg.draw(A.title, 4, 4, 0, sc, sc)
-    tx0 = floor(4 + A.title:getWidth() * sc + 6)
-  else
-    lg.setFont(A.big); lg.setColor(C.accent); lg.print("DraconSynth", 6, 6)
-    tx0 = 6 + A.big:getWidth("DraconSynth") + 6
-  end
-  lg.setFont(A.small); lg.setColor(C.dim)
-  local fname = (A.fileName or "unsaved"):gsub("%.dsy$", "")
-  local room = 256 - tx0
-  while #fname > 1 and A.small:getWidth(fname .. " *") > room do fname = fname:sub(1, -2) end
-  lg.print(fname .. (A.dirty and " *" or ""), tx0, 42)
+  A.hdr = A.hdr or { l = hdrImage("hdr_dragon_l.png"), r = hdrImage("hdr_dragon_r.png"), t = hdrImage("hdr_title.png") }
+  local hd = A.hdr
+  lg.setColor(1, 1, 1)
+  local dw = hd.l and floor(hd.l:getWidth() / 2) or 0
+  if hd.l then lg.draw(hd.l, 0, 0, 0, 0.5, 0.5) end
+  if hd.r then lg.draw(hd.r, W - dw, 0, 0, 0.5, 0.5) end
+  local tw = hd.t and floor(hd.t:getWidth() / 2) or A.big:getWidth("DraconSynth")
+  local tx = floor(W / 2 - tw / 2)
+  if hd.t then lg.draw(hd.t, tx, 2, 0, 0.5, 0.5)
+  else Widgets.fireText("DraconSynth", tx, 14, A.goth or A.big) end
 
-  local tx = 262
-  for _, name in ipairs(A.SCREENS) do
-    A.hit(tx, 6, 86, 22, { click = function(b) if b == 1 then A.goScreen(name) end end,
-      wheel = function(dy) A.nextScreen(-dy) end })
-    local active = A.screen == name
-    lg.setColor(active and { 0.36, 0.14, 0.04 } or C.panel2)
-    lg.rectangle("fill", tx, 6, 86, 22, 3, 3)
-    if active then
-      lg.setColor(C.accent); lg.rectangle("line", tx + 0.5, 6.5, 85, 21, 3, 3)
-      Widgets.horn(tx + 2, 7, 1, -1, 5); Widgets.horn(tx + 84, 7, -1, -1, 5)
-    end
-    local label = A.TAB_NAMES[name]
-    if A.gothSmall then
-      local t = Widgets.titleCase(label)
-      local tw = A.gothSmall:getWidth(t)
-      if active then Widgets.fireText(t, floor(tx + 43 - tw / 2), 7, A.gothSmall)
-      else lg.setFont(A.gothSmall); lg.setColor(C.dim); lg.print(t, floor(tx + 43 - tw / 2), 7) end
-    else
-      lg.setFont(A.small); lg.setColor(active and C.dark or C.dim)
-      lg.print(label, tx + 43 - A.small:getWidth(label) / 2, 10)
-    end
-    tx = tx + 90
-  end
-
-  -- transport bar, then the song position line
-  Transport.draw(262, 34)
-  local ix = 262 + Transport.WIDTH + 6
-  local name = s.instruments[A.ins].name
-  local function infoText(n)
-    return string.format("PAT %02d ORD %02d/%02d BPM %d/%d STEP %d OCT %d INS %02d %s",
-      A.patIdx - 1, A.ordIdx - 1, #s.order, e.playing and e.bpm or s.bpm, e.playing and e.speed or s.speed,
-      s.step, A.octave, A.ins, n)
-  end
-  local info = infoText(name)
+  -- song position, left of the title
+  local gx, gw = dw + 4, tx - dw - 10
   lg.setFont(A.small)
-  local room = W - 186 - 8 - ix
-  while #name > 0 and A.small:getWidth(info) > room do name = name:sub(1, -2); info = infoText(name) end
-  lg.setColor(A.record and C.red or C.text); lg.print(info, ix, 39)
+  local function fit(t) while #t > 1 and A.small:getWidth(t) > gw do t = t:sub(1, -2) end return t end
+  local fname = (A.fileName or "unsaved"):gsub("%.dsy$", "")
+  lg.setColor(C.dim); lg.print(fit(fname .. (A.dirty and " *" or "")), gx, 5)
+  lg.setColor(A.record and C.red or C.text)
+  lg.print(fit(string.format("PAT %02d ORD %02d/%02d", A.patIdx - 1, A.ordIdx - 1, #s.order)), gx, 20)
+  lg.print(fit(string.format("BPM %d/%d STEP %d", e.playing and e.bpm or s.bpm, e.playing and e.speed or s.speed, s.step)), gx, 35)
+  lg.print(fit(string.format("OCT %d INS %02d", A.octave, A.ins)), gx, 50)
 
-  -- oscilloscope
-  local sx, sy, sw, sh = W - 186, 6, 178, 52
+  -- oscilloscope, right of the title; it doubles as a transport button
+  local sx, sy, sw, sh = tx + tw + 8, 6, W - dw - 12 - (tx + tw + 8), 56
+  A.hit(sx, sy, sw, sh, { click = function(b)
+    if b == 1 then A.toggleSong() elseif b == 2 then A.togglePattern() end
+  end })
+  Widgets.miniScope(sx, sy, sw, sh, A.L, A.R, BUF, e.playing and (e.mode == "song" and "> SONG" or "> PATT")
+    or (A.mouseUsed and "click: play" or nil))
+
+  -- tab row
+  local ty = 69
+  local tabW = 80
+  local x = 8
+  lg.setFont(A.font)
+  for _, name in ipairs(A.SCREENS) do
+    A.hit(x, ty, tabW, 22, { click = function(b) if b == 1 then A.goScreen(name) end end,
+      wheel = function(dy) A.nextScreen(-dy) end })
+    Widgets.tab(x, ty, tabW, 22, A.TAB_NAMES[name], A.screen == name)
+    x = x + tabW + 4
+  end
+  -- transport, then the instrument name
+  Transport.draw(x + 6, ty)
+  local ix = x + 6 + Transport.WIDTH + 8
+  local room = W - ix - (DESKTOP and 44 or 8)
+  local name = string.format("%02d %s", A.ins, s.instruments[A.ins].name)
+  Widgets.valueBox(ix, ty, room, 22, "INS", name)
   -- window size reset button (desktop only)
   if DESKTOP then
-    local bx, by = W - 218, 6
-    local scaled = math.abs((A.uiScale or 1) - 1) > 0.004 or W ~= BW or H ~= BH
-    lg.setColor(scaled and { 0.36, 0.14, 0.04 } or C.panel2); lg.rectangle("fill", bx, by, 28, 22, 3, 3)
-    lg.setColor(scaled and C.accent or C.line); lg.rectangle("line", bx + 0.5, by + 0.5, 27, 21, 3, 3)
-    lg.setFont(A.small); lg.setColor(scaled and C.cursor or C.dim); lg.print("1:1", bx + 4, by + 4)
+    local bx, by = W - 36, ty
+    local scaled = math.abs((A.uiScale or 1) - 1) > 0.004 or W ~= BW or (H ~= BH)
+    Widgets.tab(bx, by, 28, 22, "1:1", scaled, true)
     A.hit(bx, by, 28, 22, {
       hover = function() A.tip = string.format("Reset the window to 1024 x 768 (now %d%%, layout %d x %d)   Ctrl+0",
         floor((A.uiScale or 1) * 100 + 0.5), W, H) end,
       click = function(b) if b == 1 then A.resetWindow() end end,
     })
   end
-  -- the scope doubles as a transport button: left click plays the song, right click the pattern
-  A.hit(sx, sy, sw, sh, { click = function(b)
-    if b == 1 then A.toggleSong() elseif b == 2 then A.togglePattern() end
-  end })
-  lg.setColor(C.dark); lg.rectangle("fill", sx, sy, sw, sh)
-  lg.setColor(C.line); lg.rectangle("line", sx + 0.5, sy + 0.5, sw - 1, sh - 1)
-  local L, R = A.L, A.R
-  if #L >= BUF then
-    local pts = {}
-    for k = 0, sw - 1 do
-      local i = floor(k / sw * (BUF - 1)) + 1
-      pts[#pts + 1] = sx + k
-      pts[#pts + 1] = sy + sh / 2 - (L[i] + R[i]) * 0.5 * sh * 0.45
-    end
-    lg.setColor(C.cursor); lg.line(pts)
-  end
-  lg.setFont(A.small)
-  if e.playing then
-    lg.setColor(C.cursor); lg.print(e.mode == "song" and "> SONG" or "> PATT", sx + 4, sy + 38)
-  elseif A.mouseUsed then
-    lg.setColor(C.dim); lg.print("click: play", sx + 4, sy + 38)
-  end
+  Widgets.frameBar(0, W, HH - 5, 5)
+  Widgets.knot(3, HH - 3, 5); Widgets.knot(W - 3, HH - 3, 5)
 end
 
 local function drawFooter()
   local sc = A.screens[A.screen]
-  lg.setColor(C.panel); lg.rectangle("fill", 0, H - 44, W, 44)
-  lg.setColor(C.accent2); lg.rectangle("fill", 0, H - 44, W, 1)
-  Widgets.spines(4, W - 4, H - 44, 4, -1, 0.9)
+  local FH = A.FOOT_H
+  lg.setColor(C.bg); lg.rectangle("fill", 0, H - FH, W, FH)
+  Widgets.frameBar(0, W, H - FH, 4)
+  Widgets.knot(3, H - FH + 2, 5); Widgets.knot(W - 3, H - FH + 2, 5)
   lg.setFont(A.small)
   local line1 = sc.help[1]
   local status = sc.status and sc.status()
   if A.tip then lg.setColor(C.cursor); line1 = A.tip
   elseif A.msgT > 0 then lg.setColor(C.cursor); line1 = A.msg
   elseif status then lg.setColor(C.fx); line1 = status
-  else lg.setColor(C.dim) end
-  lg.print(line1, 10, H - 40)
+  else lg.setColor(C.label) end
+  lg.print(line1, 10, H - FH + 5)
   lg.setColor(C.dim)
   -- screens with more help than fits: the second line rotates every 5 seconds
   local nh = #sc.help
@@ -500,7 +471,13 @@ local function drawFooter()
     lg.setColor(C.red)
     line2 = string.format("RECORD  oct %d   Z-M, Q-P rows: notes   1/Caps: note off   Del: clear   - =: octave   Shift+arrows: select   `: off", A.octave)
   end
-  lg.print(line2, 10, H - 21)
+  lg.print(line2, 10, H - FH + 19)
+end
+
+-- gold frame bars down both sides of the window, between the header and the footer
+local function drawSides()
+  Widgets.frameBarV(0, A.HEAD_H - 2, H - A.FOOT_H + 2, 3)
+  Widgets.frameBarV(W - 3, A.HEAD_H - 2, H - A.FOOT_H + 2, 3)
 end
 
 local function drawExport()
@@ -524,12 +501,16 @@ function love.draw()
   -- the scale follows the narrower side; the layout grows to fill the rest, so there are no black bars
   local sc = max(0.25, min(ww / BW, wh / BH))
   W, H = max(BW, floor(ww / sc + 0.001)), max(BH, floor(wh / sc + 0.001))
-  A.W, A.H = W, H
+  -- screens see a layout height without the taller header (A.SCREEN_DH) and are drawn moved down
+  A.W, A.H, A.fullH = W, H - A.SCREEN_DH, H
   if math.abs(sc - (A.uiScale or 1)) > 0.004 or A.canvasW ~= W or A.canvasH ~= H then A.makeGraphics(sc) end
   A.hits = {}
   lg.setCanvas(canvas)
   lg.clear(C.bg)
+  A.shift(0, A.SCREEN_DY)
   A.screens[A.screen].draw()
+  A.unshift()
+  drawSides()
   drawHeader()
   drawFooter()
   if A.menu then A.drawMenu() end

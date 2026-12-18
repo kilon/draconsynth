@@ -94,7 +94,7 @@ I.selectLayer = selectLayer
 
 ------------------------------------------------------------------ preset browsing
 
--- every preset in browsing order: the 120 factory presets, then this song's user presets
+-- every preset in browsing order: the factory presets, then this song's user presets
 local function presetList()
   local t = {}
   for i, p in ipairs(Presets.list) do t[#t + 1] = { kind = "factory", i = i, name = p.name, cat = p.cat, osc = p.osc } end
@@ -251,19 +251,43 @@ def("partial", { label = "Partial", short = "PARTIAL", ui = true, lo = 1, hi = S
 def("partialLevel", { label = "Partial level", short = "LEVEL", lo = 0, hi = 100, step = 1, big = 10,
   get = function(it) return it.partials[I.partial] or 0 end, set = function(it, v) it.partials[I.partial] = v end })
 
--- FM
-field("fmRatio", "fmRatio", { label = "Frequency ratio", short = "RATIO", kind = "enum", opts = Song.FM_RATIOS,
-  optLabel = function(v) return string.format("x%g", v) end })
-field("fmFb", "fmFb", { label = "Feedback", short = "FEEDBACK", lo = 0, hi = 100, step = 1, big = 10 })
-field("fmWave", "fmWave", { label = "Operator wave", short = "WAVE", kind = "enum", opts = Song.FM_WAVES,
-  optLabel = function(v) return v:upper() end })
-field("fmTarget", "fmTarget", { label = "Modulates", short = "TARGET", lo = 0, hi = Song.MAX_LAYERS, step = 1, big = 4,
-  fmt = function(v) return v == 0 and "OUT" or ("L" .. v) end })
-def("fmAlgo", { label = "FM algorithm", short = "ALGORITHM", kind = "action",
-  opts = function() local t = {} for i, a in ipairs(I.ALGORITHMS) do t[i] = a.name end return t end,
+-- FM: 8 operators and the operator matrix (like FM8). The matrix row is the edited operator (I.fmOp),
+-- the column (I.fmCol) is the operator it modulates (its own column: feedback) or 9 = OUT.
+I.fmOp, I.fmCol = 1, 1
+local function fo(it) return it.fmOps[I.fmOp] end
+def("fmAlgo", { label = "FM algorithm (fills the matrix)", short = "ALGORITHM", kind = "action",
+  opts = function() local t = {} for i, a in ipairs(Song.FM_ALGOS) do t[i] = a.name end return t end,
   optLabel = function(v) return v end,
   get = function() return "PICK" end,
-  set = function(_, v) for i, a in ipairs(I.ALGORITHMS) do if a.name == v then I.applyAlgorithm(i) end end end })
+  set = function(it, v)
+    for i, a in ipairs(Song.FM_ALGOS) do
+      if a.name == v then Song.applyFmAlgo(it, i); A.say("FM algorithm: " .. a.name) end
+    end
+  end })
+def("fmOp", { label = "Operator", short = "OPERATOR", kind = "tab", ui = true, lo = 1, hi = Song.NUM_OPS,
+  get = function() return I.fmOp end, set = function(_, v) I.fmOp = v end, fmt = function(v) return "OP " .. v end })
+def("fmWave", { label = "Operator wave", short = "WAVE", kind = "enum", opts = Song.FM_WAVES,
+  optLabel = function(v) return v:upper() end,
+  get = function(it) return fo(it).wave end, set = function(it, v) fo(it).wave = v end })
+def("fmRatio", { label = "Operator ratio", short = "RATIO", kind = "enum", opts = Song.FM_RATIOS,
+  optLabel = function(v) return string.format("x%g", v) end,
+  get = function(it) return fo(it).ratio end, set = function(it, v) fo(it).ratio = v end })
+def("fmFine", { label = "Operator fine tune", short = "FINE", lo = -100, hi = 100, step = 1, big = 10, bipolar = true,
+  get = function(it) return fo(it).fine end, set = function(it, v) fo(it).fine = v end,
+  fmt = function(v) return signed(v, "c") end })
+local OP_ENV = { { "fmA", "a", "ATTACK" }, { "fmD", "d", "DECAY" }, { "fmS", "s", "SUSTAIN" }, { "fmR", "r", "RELEASE" } }
+for j, e in ipairs(OP_ENV) do
+  def(e[1], { label = "Operator " .. e[3]:lower(), short = e[3], lo = 0, hi = j == 3 and 100 or (j == 1 and 5000 or 8000),
+    step = j == 3 and 5 or 10, big = j == 3 and 20 or 100, curve = j ~= 3 and 2 or nil,
+    get = function(it) return fo(it)[e[2]] end, set = function(it, v) fo(it)[e[2]] = v end,
+    fmt = function(v) return j == 3 and (v .. "%") or ms(v) end })
+end
+def("fmCol", { label = "Matrix column (target)", short = "TARGET", kind = "tab", ui = true, lo = 1, hi = Song.NUM_OPS + 1,
+  get = function() return I.fmCol end, set = function(_, v) I.fmCol = v end,
+  fmt = function(v) return v > Song.NUM_OPS and "OUT" or (v == I.fmOp and "FEEDBACK" or ("OP " .. v)) end })
+def("fmAmt", { label = "Matrix amount", short = "AMOUNT", lo = 0, hi = 100, step = 1, big = 10,
+  get = function(it) if I.fmCol > Song.NUM_OPS then return it.fmOut[I.fmOp] end return it.fmMx[I.fmOp][I.fmCol] end,
+  set = function(it, v) if I.fmCol > Song.NUM_OPS then it.fmOut[I.fmOp] = v else it.fmMx[I.fmOp][I.fmCol] = v end end })
 
 -- SAMPLE
 field("smode", "wave", { label = "Sample mode", short = "MODE", kind = "enum", opts = { "sample", "multi" },
@@ -426,7 +450,7 @@ local MODULE_PARAMS = {
   va = { "vaTab", "oscWave", "oscOn", "oscLevel", "oscCoarse", "oscFine" },
   wt = { "wt", "wtPos", "wtScan", "wtScanMs" },
   add = { "addShape", "partial", "partialLevel" },
-  fm = { "fmAlgo", "fmWave", "fmRatio", "fmFb", "fmTarget" },
+  fm = { "fmAlgo", "fmOp", "fmWave", "fmRatio", "fmFine", "fmA", "fmD", "fmS", "fmR", "fmCol", "fmAmt" },
 }
 local ENV_EXTRA = { amp = {}, filter = { "fenv" }, pitch = { "penv" }, mod = { "menv", "mdest" } }
 local FILTER_PARAMS = { "ftype", "fmodel", "cut", "res", "drive", "fenv", "ktrack" }
@@ -664,48 +688,6 @@ function I.slotMenu(id)
   A.openMenu(title .. string.format("   (layer %d)", I.layer), items)
 end
 
------------------------------------------------------------------- FM algorithms
-
--- every algorithm sets layers 1..n to FM; `to[k]` is the layer that layer k modulates (0 = audio out)
-I.ALGORITHMS = {
-  { name = "1 OP   (1 plays alone)", to = { 0 } },
-  { name = "2 OP   2>1", to = { 0, 1 } },
-  { name = "3 OP STACK   3>2>1", to = { 0, 1, 2 } },
-  { name = "3 OP Y   2>1 3>1", to = { 0, 1, 1 } },
-  { name = "4 OP STACK   4>3>2>1", to = { 0, 1, 2, 3 } },
-  { name = "4 OP PAIRS   2>1 4>3", to = { 0, 1, 0, 3 } },
-  { name = "4 OP BRANCH   3>2>1 4>1", to = { 0, 1, 2, 1 } },
-  { name = "4 OP THREE ON ONE   2>1 3>1 4>1", to = { 0, 1, 1, 1 } },
-  { name = "4 OP ORGAN   1 2 3 4 out", to = { 0, 0, 0, 0 } },
-  { name = "6 OP DX   2>1 6>5>4>3", to = { 0, 1, 0, 3, 4, 5 } },
-  { name = "6 OP 3 PAIRS   2>1 4>3 6>5", to = { 0, 1, 0, 3, 0, 5 } },
-  { name = "6 OP TWO STACKS   3>2>1 6>5>4", to = { 0, 1, 2, 0, 4, 5 } },
-}
-
-function I.applyAlgorithm(i)
-  local alg = I.ALGORITHMS[i]
-  if not alg then return end
-  A.edit()
-  local ins = A.song.instruments[A.ins]
-  for k, t in ipairs(alg.to) do
-    local fresh = k > 1 and not (ins.layers and ins.layers[k])
-    local L = Song.getLayer(ins, k, true)
-    L.osc, L.on, L.fmTarget = "fm", true, t
-    if fresh then
-      -- a new operator: full key range, sine, a ratio that rings, a medium depth
-      L.fmRatio = ({ 1, 2, 3, 1, 2, 4 })[k] or 1
-      L.fmWave, L.fmFb, L.vol = "sine", 0, t > 0 and 28 or ins.vol
-      L.transpose = 0
-    end
-  end
-  -- operators beyond the algorithm stop modulating
-  for k = #alg.to + 1, Song.MAX_LAYERS do
-    local L = ins.layers and ins.layers[k]
-    if L and L.osc == "fm" then L.fmTarget = 0 end
-  end
-  A.say("FM algorithm: " .. alg.name)
-end
-
 ------------------------------------------------------------------ input
 
 function I.press(b)
@@ -742,6 +724,11 @@ end
 
 -- up/down walk the controls of this layer's module
 function I.dir(d)
+  -- holding Y plays the preview note: the D-pad walks the piano (left/right = semitone, up/down = octave)
+  if A.held.y then
+    I.previewStep((d == "left" and -1) or (d == "right" and 1) or (d == "up" and 12) or -12)
+    return
+  end
   local it = cur()
   if d == "up" or d == "down" then
     local list = I.params(it)
@@ -785,7 +772,7 @@ local function factoryMenu()
       A.openMenu("FACTORY PRESETS - " .. cat, sub)
     end }
   end
-  A.openMenu("FACTORY PRESETS (120, read-only)", items)
+  A.openMenu(string.format("FACTORY PRESETS (%d, read-only)", #Presets.list), items)
 end
 
 -- jump to a category (tap A on PRESET): the browser opens at its first preset
@@ -990,10 +977,11 @@ local function strip(id, x, y, w, it, dim)
   })
 end
 
-I.mouseHelp = "Mouse: click a rack slot to open it (empty: load), drag FX tiles to re-order, drag knobs/points/cells   right-click: menu   hold waveform CRT: preview"
+I.mouseHelp = "Mouse: click a rack slot (empty: load), drag FX tiles to re-order, drag knobs/points/cells, right-click: menu, piano: play"
 
 I.help = {
   "Up/down: choose control   left/right: change (hold A = bigger)   tap A: drop-down list   L1/R1: instrument   L2/R2: layer   hold Y: preview",
+  "PIANO: hold Y plays the marked key   Y + left/right: semitone   Y + up/down: octave   (mouse: click or drag the keys, wheel = octave)",
   "PRESET (top control): left/right = previous/next preset, A+left/right = category, tap A = categories   MENU: more",
   "RACK: left/right picks a slot (AUDIO: OSC > FILTER > FX1-6   MOD: LFO1-6, MATRIX)   tap A: load/change module   MENU: unload, move",
   "ENVELOPE (CRT): tabs AMP / FILTER / PITCH / MOD, ATTACK DECAY SUSTAIN RELEASE + AMOUNT   MATRIX: ROW, COLUMN, SOURCE, DEST, AMOUNT",
@@ -1025,12 +1013,11 @@ local function cycleAt(it, ph, tbl, fi, ff)
     end
     return n > 0 and s / math.sqrt(n) or 0
   elseif it.osc == "fm" then
-    local w = it.fmWave
-    local x = (ph * (it.fmRatio or 1)) % 1
-    if w == "sine" then return math.sin(x * math.pi * 2)
-    elseif w == "tri" then return x < 0.5 and (4 * x - 1) or (3 - 4 * x)
-    elseif w == "saw" then return 2 * x - 1 end
-    return x < 0.5 and 0.7 or -0.7
+    -- the operator network, rendered once per change
+    local key = tostring(it) .. ":" .. A.editCount
+    if I.fmShapeKey ~= key then I.fmShapeKey, I.fmShape = key, Engine.fmCycle(it, 256) end
+    local v = I.fmShape[floor(ph * 256) % 256 + 1] or 0
+    return max(-1.2, min(1.2, v))
   end
   local x = ph * Synth.N
   local i = floor(x)
@@ -1206,7 +1193,7 @@ local function drawLCD(it)
   local val = valueText(p, it)
   local name = p.shortL and p.shortL(it) or p.short
   local line2 = name .. string.rep(" ", max(1, 20 - #name - #val)) .. val
-  W.lcd(262, 76, 420, 74, { line1:sub(1, 20), line2:sub(1, 20) }, 20)
+  W.lcd(262, 76, 420, 62, { line1:sub(1, 20), line2:sub(1, 20) }, 20)
 end
 
 ------------------------------------------------------------------ drawing: oscillator module
@@ -1319,45 +1306,91 @@ local function drawADD(it)
   W.crtText("2 CYCLES", 282, 336, W.AMBER, 0.7)
 end
 
+-- FM editor: algorithm, operator tabs + wave, ratio / fine / envelope of the operator, and the operator matrix
+local fmGrab = nil
 local function drawFM(it)
   local lg = love.graphics
   local C = A.COL
   strip("fmAlgo", 274, 186, 398, it)
-  for k, w in ipairs(Song.FM_WAVES) do
-    local x = 274 + (k - 1) * 60
-    W.ledButton(x, 226, 56, 28, w:upper(), it.fmWave == w, { selected = I.sel == "fmWave" and it.fmWave == w })
-    A.hit(x, 226, 56, 28, { click = function(b) if b == 1 then I.sel = "fmWave"; change(function(L) L.fmWave = w end) end end })
+  local N = Song.NUM_OPS
+  local used = Song.fmUsed(it)
+  for k = 1, N do
+    local x = 274 + (k - 1) * 30
+    W.ledButton(x, 220, 27, 24, tostring(k), used[k], { selected = I.fmOp == k and I.sel == "fmOp", dim = not used[k] })
+    if I.fmOp == k then lg.setColor(C.cursor); lg.rectangle("fill", x + 3, 246, 21, 2) end
+    A.hit(x, 220, 27, 24, { click = function(b) if b == 1 then I.fmOp, I.sel = k, "fmOp" end end,
+      wheel = function(dy) I.sel = "fmOp"; adjust(dy > 0 and "right" or "left", nil, "fmOp") end })
   end
-  W.ledButton(522, 226, 150, 28, "RATIO " .. valueText(P.fmRatio, it), I.sel == "fmRatio", { selected = I.sel == "fmRatio" })
-  A.hit(522, 226, 150, 28, {
+  local op = it.fmOps[I.fmOp]
+  for k, w in ipairs(Song.FM_WAVES) do
+    local x = 520 + (k - 1) * 38
+    local lab = ({ sine = "SIN", tri = "TRI", saw = "SAW", square = "SQR" })[w]
+    W.ledButton(x, 220, 35, 24, lab, op.wave == w, { selected = I.sel == "fmWave" and op.wave == w })
+    A.hit(x, 220, 35, 24, { click = function(b) if b == 1 then I.sel = "fmWave"; change(function(L) L.fmOps[I.fmOp].wave = w end) end end })
+  end
+  -- ratio button, then fine and the operator envelope
+  W.ledButton(274, 258, 62, 28, "x" .. string.format("%g", op.ratio), I.sel == "fmRatio", { selected = I.sel == "fmRatio" })
+  lg.setFont(A.small); lg.setColor(I.sel == "fmRatio" and C.cursor or C.text); lg.print("RATIO", 286, 292)
+  A.hit(274, 258, 62, 28, {
     click = function(b) if b == 1 then I.sel = "fmRatio"; I.dropdown("fmRatio") end end,
-    wheel = function(dy) I.sel = "fmRatio"; adjust(dy > 0 and "right" or "left") end,
+    wheel = function(dy) I.sel = "fmRatio"; adjust(dy > 0 and "right" or "left", nil, "fmRatio") end,
   })
-  knob("fmFb", 330, 288, 17, it)
-  knob("fmTarget", 450, 288, 17, it)
-  lg.setFont(A.small); lg.setColor(C.dim)
-  lg.print("TARGET: the layer this", 520, 276)
-  lg.print("operator modulates", 520, 292)
-  lg.print("(OUT = heard)", 520, 308)
-  -- operator list
-  local ins = A.song.instruments[A.ins]
-  local row = 0
-  for k = 1, Song.MAX_LAYERS do
-    local L = (k == 1 and ins) or (ins.layers and ins.layers[k])
-    if L and (L.on ~= false or k == I.layer) and row < 6 then
-      local y = 350 + row * 19
-      row = row + 1
-      local txt
-      if L.osc == "fm" then
-        txt = string.format("L%-2d FM  x%-4g %-6s FB %3d  -> %s", k, L.fmRatio, L.fmWave:upper(), L.fmFb,
-          (L.fmTarget or 0) == 0 and "OUT" or ("L" .. L.fmTarget))
-      else
-        txt = string.format("L%-2d %-4s  (modulated by FM layers aimed at it)", k, Song.MODULE_SHORT[L.osc] or "")
+  for k, id in ipairs({ "fmFine", "fmA", "fmD", "fmS", "fmR" }) do knob(id, 376 + (k - 1) * 62, 272, 11, it) end
+  -- the matrix: row = modulator, column = the operator it modulates (diagonal = feedback), last column = OUT
+  local x0, y0, lw, cw, rh = 274, 330, 40, 39, 15
+  lg.setFont(A.small)
+  for c = 1, N + 1 do
+    local x = x0 + lw + (c - 1) * cw
+    local t = c > N and "OUT" or tostring(c)
+    lg.setColor(c == I.fmCol and C.cursor or C.label)
+    lg.print(t, x + cw / 2 - A.small:getWidth(t) / 2, y0)
+    A.hit(x, y0, cw, 14, { click = function(b) if b == 1 then I.fmCol, I.sel = c, "fmCol" end end })
+  end
+  for r = 1, N do
+    local y = y0 + 15 + (r - 1) * rh
+    lg.setColor(r == I.fmOp and C.cursor or (used[r] and C.text or C.dim2))
+    lg.print("OP" .. r, x0 + 4, y + 1)
+    A.hit(x0, y, lw, rh, { click = function(b) if b == 1 then I.fmOp, I.sel = r, "fmOp" end end })
+    for c = 1, N + 1 do
+      local x = x0 + lw + (c - 1) * cw
+      local a = c > N and it.fmOut[r] or it.fmMx[r][c]
+      local fb, outc = c == r, c > N
+      lg.setColor(outc and { 0.10, 0.03, 0.02 } or (fb and { 0.12, 0.04, 0.11 } or { 0.05, 0.015, 0.05 }))
+      lg.rectangle("fill", x + 1, y, cw - 3, rh - 2, 2, 2)
+      if a > 0 then
+        local col = outc and C.accent or (fb and { 0.75, 0.45, 1.0 } or C.cursor)
+        lg.setColor(col[1], col[2], col[3], 0.5); lg.rectangle("fill", x + 1, y, (cw - 3) * a / 100, rh - 2, 2, 2)
+        lg.setColor(C.text)
+      else lg.setColor(C.dim2) end
+      local txt = a > 0 and tostring(a) or "."
+      lg.print(txt, x + cw / 2 - A.small:getWidth(txt) / 2, y)
+      if r == I.fmOp and c == I.fmCol then
+        lg.setColor(I.sel == "fmAmt" and C.cursor or { C.cursor[1], C.cursor[2], C.cursor[3], 0.5 })
+        lg.rectangle("line", x + 1.5, y + 0.5, cw - 4, rh - 3, 2, 2)
       end
-      if k == I.layer then lg.setColor(C.cursor[1], C.cursor[2], C.cursor[3], 0.15); lg.rectangle("fill", 272, y - 1, 400, 18, 2, 2) end
-      lg.setColor(k == I.layer and C.cursor or (L.on ~= false and C.text or C.dim2))
-      lg.print(txt, 280, y + 1)
-      A.hit(272, y - 1, 400, 18, { click = function(b) if b == 1 then I.layer = k end end })
+      local function get(T) if c > N then return T.fmOut[r] end return T.fmMx[r][c] end
+      local function set(T, v) if c > N then T.fmOut[r] = v else T.fmMx[r][c] = v end end
+      A.hit(x + 1, y, cw - 3, rh - 2, {
+        hover = function() A.tip = string.format("OP %d > %s: drag up/down, wheel, double-click = 0 / 50", r,
+          c > N and "OUT (level)" or (c == r and "itself (feedback)" or ("OP " .. c))) end,
+        click = function(b, _, my, double)
+          I.fmOp, I.fmCol, I.sel = r, c, "fmAmt"
+          if b == 2 or (b == 1 and double) then
+            local v = get(cur()) > 0 and 0 or 50
+            change(function(T) set(T, v) end)
+            fmGrab = nil
+            return
+          end
+          if b == 1 then fmGrab = { y = my, v = get(cur()) } end
+        end,
+        drag = function(_, my)
+          if not fmGrab then return end
+          local v = clamp(floor(fmGrab.v + (fmGrab.y - my) * (A.shiftDown() and 0.25 or 1)), 0, 100, 0)
+          if get(cur()) ~= v then change(function(T) set(T, v) end) end
+        end,
+        up = function() fmGrab = nil end,
+        wheel = function(dy) I.fmOp, I.fmCol, I.sel = r, c, "fmAmt"; adjust(dy > 0 and "right" or "left", A.shiftDown(), "fmAmt") end,
+      })
     end
   end
 end
@@ -1386,19 +1419,20 @@ end
 
 ------------------------------------------------------------------ drawing: rack
 
-local EX, EY, EW, EH = 262, 294, 420, 430   -- module editor panel under the rack
+local EX, EY, EW, EH = 262, 294, 420, 420   -- module editor panel under the rack (drawn 20 px higher)
+local EDIT_DY = -20
 local rackGrab = nil
 local rackTiles = {}
 
 local function drawRack(it)
   local lg = love.graphics
   local C = A.COL
-  W.panel(262, 158, 420, 128, "RACK")
+  W.panel(262, 146, 420, 120, "RACK")
   lg.setFont(A.small)
   local L = ensureMods(it)
   rackTiles = {}
   for row, list in ipairs({ I.RACK_AUDIO, I.RACK_MOD }) do
-    local y = row == 1 and 186 or 236
+    local y = row == 1 and 174 or 222
     lg.setColor(C.dim)
     lg.print(row == 1 and "AUDIO" or "MOD", 272, y + 11)
     if row == 1 then
@@ -1742,6 +1776,7 @@ local function drawMatrixEditor(it)
 end
 
 local function drawEditor(it)
+  EH = A.H - 50 - EDIT_DY - EY
   local L = ensureMods(it)
   local sl0 = I.slot
   local k0 = slotNum(sl0)
@@ -1765,10 +1800,10 @@ local function drawEnvCRT(it)
   local col = W.AMBER
   local keys = ENVK[I.envTab]
   local a, d, s, r = it[keys[1]], it[keys[2]], it[keys[3]], it[keys[4]]
-  local cw, ch = 310 + A.extraW(), 220
+  local cw, ch = 310 + A.extraW(), 184
   local geo = {}
   local amountId = (I.envTab == "filter" and "fenv") or (I.envTab == "pitch" and "penv") or (I.envTab == "mod" and "menv") or nil
-  local sx, sy, sw, sh = W.crt(694, 300, cw, ch, ENV_LABEL[I.envTab] .. " ENVELOPE", col, function(w, h)
+  local sx, sy, sw, sh = W.crt(694, 268, cw, ch, ENV_LABEL[I.envTab] .. " ENVELOPE", col, function(w, h)
     W.graticule(w, h, col, 8, 6)
     -- tabs
     local tw = floor((w - 12) / 4)
@@ -1914,65 +1949,81 @@ local function drawLayerMap(lg, col, w, h)
   W.crtText(string.format("%d LAYERS ON   KEY ->  VEL ^", Song.layerCount(ins)), 8, 4, col, 0.9)
 end
 
--- FM algorithm graph: a box per layer, modulators above the layer they modulate, carriers on the OUT bus
-local function fmGraph(w, h)
-  local ins = A.song.instruments[A.ins]
-  local nodes, byK = {}, {}
-  for k = 1, Song.MAX_LAYERS do
-    local L = (k == 1 and ins) or (ins.layers and ins.layers[k])
-    if L and L.on ~= false then
-      local n = { k = k, L = L, to = (L.osc == "fm" and (L.fmTarget or 0)) or 0 }
-      nodes[#nodes + 1] = n; byK[k] = n
+-- FM routing graph from the operator matrix: carriers on the bottom row above OUT, each modulator one row above
+-- the highest operator it modulates; loops and feedback drawn as small arcs
+local function fmGraph(w, h, it)
+  it = it or cur()
+  local N = Song.NUM_OPS
+  local used = Song.fmUsed(it)
+  local mx = it.fmMx
+  -- depth = the shortest path down to a carrier (well defined with loops too)
+  local depth = {}
+  for k = 1, N do if used[k] and it.fmOut[k] > 0 then depth[k] = 0 end end
+  for d = 0, N - 2 do
+    for i = 1, N do
+      if used[i] and not depth[i] then
+        for j = 1, N do
+          if i ~= j and mx[i][j] > 0 and depth[j] == d then depth[i] = d + 1; break end
+        end
+      end
     end
   end
-  for _, n in ipairs(nodes) do if n.to > 0 and not byK[n.to] then n.to = 0 end end
-  -- depth: carriers 0, their modulators 1, ...
-  for _, n in ipairs(nodes) do
-    local d, x, guard = 0, n, 0
-    while x.to > 0 and byK[x.to] and guard < 16 do d = d + 1; x = byK[x.to]; guard = guard + 1 end
-    n.depth = d
+  local nodes, byK, cols, maxD = {}, {}, {}, 0
+  for k = 1, N do
+    if used[k] then
+      local n = { k = k, depth = depth[k] or 0 }
+      nodes[#nodes + 1] = n; byK[k] = n
+      cols[n.depth] = cols[n.depth] or {}
+      table.insert(cols[n.depth], n)
+      maxD = max(maxD, n.depth)
+    end
   end
-  local cols = {}
-  local maxD = 0
-  for _, n in ipairs(nodes) do
-    cols[n.depth] = cols[n.depth] or {}
-    table.insert(cols[n.depth], n)
-    maxD = max(maxD, n.depth)
-  end
-  local bw, bh = 40, 22
-  local rowH = min(44, (h - 60) / (maxD + 1))
+  -- carriers on the right next to the OUT bus, modulators further left by depth
+  local bw, bh = 24, 16
+  local colW = min(44, (w - 50 - bw) / max(1, maxD))
   for d = 0, maxD do
-    local row = cols[d] or {}
-    for i, n in ipairs(row) do
-      n.x = (w / (#row + 1)) * i - bw / 2
-      n.y = h - 40 - bh - d * rowH
+    local col = cols[d] or {}
+    local rowH = (h - 26) / (#col + 1)
+    for i, n in ipairs(col) do
+      n.x = floor(w - 40 - bw - d * colW)
+      n.y = floor(18 + rowH * i - bh / 2)
     end
   end
   return nodes, byK, bw, bh
 end
 
 local function drawFMCRT(lg, col, w, h)
-  local nodes, byK, bw, bh = fmGraph(w, h)
-  -- OUT bus
+  local it = cur()
+  local nodes, byK, bw, bh = fmGraph(w, h, it)
+  local bx = w - 24
   lg.setColor(col[1], col[2], col[3], 0.8)
-  lg.rectangle("fill", 10, h - 30, w - 20, 3)
-  W.crtText("OUT", w / 2 - 12, h - 26, col, 0.9)
+  lg.rectangle("fill", bx, 20, 3, h - 30)
+  W.crtText("OUT", bx - 10, h - 14, col, 0.9)
   for _, n in ipairs(nodes) do
-    local cx = n.x + bw / 2
-    if n.to == 0 then
-      W.glowLine({ cx, n.y + bh, cx, h - 30 }, col, 0.7)
-    else
-      local t = byK[n.to]
-      W.glowLine({ cx, n.y + bh, t.x + bw / 2, t.y }, col, 0.7)
+    local cy = n.y + bh / 2
+    if it.fmOut[n.k] > 0 then W.glowLine({ n.x + bw, cy, bx, cy }, col, 0.4 + 0.5 * it.fmOut[n.k] / 100) end
+    for _, t in ipairs(nodes) do
+      local a = it.fmMx[n.k][t.k]
+      if t ~= n and a > 0 then
+        local al = 0.3 + 0.6 * a / 100
+        if t.x > n.x then W.glowLine({ n.x + bw, cy, t.x, t.y + bh / 2 }, col, al)
+        else
+          -- backwards (a loop): over the top of both boxes
+          W.glowLine({ n.x + bw / 2, n.y, n.x + bw / 2, min(n.y, t.y) - 6, t.x + bw / 2, min(n.y, t.y) - 6, t.x + bw / 2, t.y }, col, al)
+        end
+      end
+    end
+    if it.fmMx[n.k][n.k] > 0 then
+      lg.setColor(col[1], col[2], col[3], 0.8); lg.arc("line", "open", n.x + bw / 2, n.y, 6, math.pi, 2 * math.pi)
     end
   end
   for _, n in ipairs(nodes) do
-    local a = n.k == I.layer and 1 or 0.55
+    local a = n.k == I.fmOp and 1 or 0.55
     lg.setColor(col[1], col[2], col[3], 0.15 * a); lg.rectangle("fill", n.x, n.y, bw, bh, 3, 3)
     lg.setColor(col[1], col[2], col[3], a); lg.rectangle("line", n.x + 0.5, n.y + 0.5, bw, bh, 3, 3)
-    W.crtText((n.L.osc == "fm" and "" or Song.MODULE_SHORT[n.L.osc]:sub(1, 1)) .. n.k, n.x + 6, n.y + 4, col, a)
+    W.crtText(tostring(n.k), n.x + bw / 2 - 3, n.y + 1, col, a)
   end
-  W.crtText("FM ALGORITHM  (click a box: edit layer)", 8, 4, col, 0.9)
+  W.crtText("OPERATORS  (click: edit)", 8, 2, col, 0.8)
   return nodes, bw, bh
 end
 
@@ -1997,11 +2048,11 @@ local function drawModuleCRT(it)
   local col = W.GREEN
   local p = P[I.sel]
   local zoneView = p.zone
-  local title = (zoneView and "LAYER MAP") or (it.osc == "add" and "PARTIALS") or (it.osc == "fm" and "FM ALGORITHM")
+  local title = (zoneView and "LAYER MAP") or (it.osc == "add" and "PARTIALS") or (it.osc == "fm" and "FM OPERATORS")
     or (it.osc == "wt" and "WAVETABLE") or (it.osc == "sample" and (it.wave == "multi" and "KEY MAP" or "SAMPLE")) or "WAVEFORM"
   local fmNodes, fbw, fbh
-  local cw, ch = 310 + A.extraW(), 196 + A.extraH()
-  local sx, sy, sw, sh = W.crt(694, 528, cw, ch, title, col, function(w, h)
+  local cw, ch = 310 + A.extraW(), A.H - 50 - 74 - 460
+  local sx, sy, sw, sh = W.crt(694, 460, cw, ch, title, col, function(w, h)
     W.graticule(w, h, col, 8, 6)
     local mid = h / 2
     local pv = A.engine.voices[Song.NUM_CH + 1]
@@ -2106,12 +2157,12 @@ local function drawModuleCRT(it)
       wheel = function(dy) I.sel = "partialLevel"; adjust(dy > 0 and "right" or "left") end,
     })
   elseif not zoneView and it.osc == "fm" and fmNodes then
-    previewHit(694, 528, cw, ch)
+    previewHit(694, 460, cw, ch)
     for _, n in ipairs(fmNodes) do
-      A.hit(sx + n.x, sy + n.y, fbw, fbh, { click = function(b) if b == 1 then I.layer = n.k end end })
+      A.hit(sx + n.x, sy + n.y, fbw, fbh, { click = function(b) if b == 1 then I.fmOp, I.sel = n.k, "fmOp" end end })
     end
   else
-    previewHit(694, 528, cw, ch)
+    previewHit(694, 460, cw, ch)
   end
 end
 I.fmGraph = fmGraph
@@ -2124,14 +2175,14 @@ local function drawLayers(it)
   local ins = A.song.instruments[A.ins]
   local RW = 310 + A.extraW()            -- the right column takes a wide window's extra width
   local bs = floor((RW - 20) / 8)
-  W.panel(694, 76, RW, 216, "LAYERS")
+  W.panel(694, 76, RW, 184, "LAYERS")
   for k = 1, Song.MAX_LAYERS do
     local col, row = (k - 1) % 8, floor((k - 1) / 8)
-    local x, y = 704 + col * bs, 98 + row * 30
+    local x, y = 704 + col * bs, 102 + row * 26
     local L = (k == 1 and ins) or (ins.layers and ins.layers[k])
     local on = L and L.on ~= false
-    W.ledButton(x, y, bs - 3, 26, tostring(k), on, { selected = k == I.layer, dim = not L })
-    A.hit(x, y, bs - 3, 26, {
+    W.ledButton(x, y, bs - 3, 23, tostring(k), on, { selected = k == I.layer, dim = not L })
+    A.hit(x, y, bs - 3, 23, {
       click = function(b, mx, my, double)
         if b == 1 then
           I.layer = k
@@ -2142,15 +2193,77 @@ local function drawLayers(it)
     })
   end
   for k, id in ipairs({ "keyLo", "keyHi", "velLo", "velHi", "transpose" }) do
-    knob(id, 726 + (k - 1) * floor((RW - 86) / 4), 198, 14, it)
+    knob(id, 726 + (k - 1) * floor((RW - 86) / 4), 174, 12, it)
   end
-  W.ledButton(704, 252, 96, 30, "LAYER ON", it.on ~= false, { selected = I.sel == "on" })
-  A.hit(704, 252, 96, 30, { click = function(b) if b == 1 then I.sel = "on"; adjust("right") end end })
+  W.ledButton(704, 230, 96, 24, "LAYER ON", it.on ~= false, { selected = I.sel == "on" })
+  A.hit(704, 230, 96, 24, { click = function(b) if b == 1 then I.sel = "on"; adjust("right") end end })
   lg.setFont(A.small)
   lg.setColor(I.sel == "layer" and C.cursor or C.dim)
-  lg.print(string.format("LAYER %d  %s   %d ON", I.layer, Song.MODULE_SHORT[it.osc] or "", Song.layerCount(ins)), 812, 260)
-  A.hit(812, 252, 184, 30, { click = function(b) if b == 1 then I.sel = "layer" end end,
+  lg.print(string.format("LAYER %d  %s   %d ON", I.layer, Song.MODULE_SHORT[it.osc] or "", Song.layerCount(ins)), 812, 236)
+  A.hit(812, 230, 184, 24, { click = function(b) if b == 1 then I.sel = "layer" end end,
     wheel = function(dy) selectLayer(I.layer - dy) end })
+end
+
+------------------------------------------------------------------ drawing: piano
+local drawPiano
+
+-- preview keyboard under the CRTs: click / drag to play, wheel = octave; on the pad hold Y to play
+-- the marked note, Y + left/right = semitone, Y + up/down = octave
+I.pianoBase = 3
+local pianoKey = nil
+local function pianoPlay(note)
+  if note == pianoKey then return end
+  pianoKey = note
+  A.last.note = note
+  A.engine:previewOn(A.ins, note)
+end
+function I.previewStep(d)
+  A.last.note = clamp((A.last.note or 48) + d, 0, Song.MAX_NOTE, 48)
+  A.engine:previewOn(A.ins, A.last.note)
+  A.say("Preview note " .. Song.noteName(A.last.note))
+end
+
+drawPiano = function(it)
+  local lg = love.graphics
+  local C = A.COL
+  local RW = 310 + A.extraW()
+  local x, y, h = 694, A.H - 50 - 66, 66
+  W.frameRect(x, y, RW, h, 3)
+  lg.setColor(0.13, 0.03, 0.05); lg.rectangle("fill", x + 3, y + 3, RW - 6, h - 6)
+  lg.setColor(C.line); lg.rectangle("line", x + 5.5, y + 5.5, RW - 11, h - 11, 2, 2)
+  local kx, ky, kwid, kh = x + 9, y + 9, RW - 18, h - 18
+  local nOct = max(2, floor(kwid / (7 * 21)))
+  -- keep the preview note on the keyboard
+  local note = A.last.note or 48
+  if note < I.pianoBase * 12 or note >= (I.pianoBase + nOct) * 12 then
+    I.pianoBase = clamp(floor(note / 12) - floor((nOct - 1) / 2), 0, floor(Song.MAX_NOTE / 12) - nOct + 1, 3)
+  end
+  local lit = {}
+  local e = A.engine
+  for c = 1, Song.NUM_CH + 1 do
+    local v = e.voices[c]
+    if v and v.active and v.stage and v.stage < 4 and v.insIdx == A.ins and v.note then lit[v.note] = true end
+  end
+  local keyAt = W.piano(kx, ky, kwid, kh, I.pianoBase * 12, nOct, lit, note)
+  A.hit(kx, ky, kwid, kh, {
+    hover = function() A.tip = "Piano: click or drag to play   wheel: octave   pad: hold Y = play, Y+left/right = note, Y+up/down = octave" end,
+    click = function(b, mx, my)
+      if b == 2 then I.openMenu(); return end
+      if b ~= 1 then return end
+      pianoKey = nil
+      local n = keyAt(mx, my)
+      if n then pianoPlay(n) end
+    end,
+    drag = function(mx, my)
+      local n = keyAt(mx, my)
+      if n then pianoPlay(n) end
+    end,
+    up = function() pianoKey = nil; A.engine:previewOff() end,
+    wheel = function(dy)
+      I.pianoBase = clamp(I.pianoBase + dy, 0, floor(Song.MAX_NOTE / 12) - nOct + 1, 3)
+      A.last.note = clamp(note + dy * 12, 0, Song.MAX_NOTE, 48)
+    end,
+  })
 end
 
 function I.draw()
@@ -2168,9 +2281,12 @@ function I.draw()
   drawLayers(it)
   drawLCD(it)
   drawRack(it)
+  A.shift(0, EDIT_DY)
   drawEditor(it)
+  A.unshift()
   drawEnvCRT(it)
   drawModuleCRT(it)
+  drawPiano(it)
 end
 
 return I
