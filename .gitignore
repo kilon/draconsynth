@@ -2,6 +2,18 @@ gamedata/songs/*
 !gamedata/songs/README.txt
 gamedata/exports/*
 !gamedata/exports/README.txt
+gamedata/samples/*
+!gamedata/samples/README.txt
 __pycache__/
-*.zip
-!dist/*.zip
+*.pyc
+.venv/
+companion/DragonLibrary/
+dist/
+tests/_fixtures/
+
+# personal, machine-specific files: never published
+*.desktop
+*.lnk
+personal/
+.claude/settings.local.json
+.claude/worktrees/
