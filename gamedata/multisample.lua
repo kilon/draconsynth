@@ -1,10 +1,10 @@
--- multisample.lua : SFZ and SoundFont 2 (.sf2) loading for Dragon Synth
+-- multisample.lua : SFZ and SoundFont 2 (.sf2) loading for DraconSynth
 -- Pure Lua. The host passes an "env" table:
 --   env.readText(rel)       -> string or nil
 --   env.openRead(rel)       -> { seek = function(pos), read = function(n) -> string, size = function() -> n, close = function() }
 --   env.loadAudio(rel)      -> { data = array(1..len+1), len = n, rate = hz } or nil
 --   env.ffi                 -> LuaJIT ffi module or nil (makes sample conversion much faster)
--- Regions use Dragon Synth note numbers for "root" (48 = C-4 = MIDI 60) and MIDI numbers for lo/hi keys.
+-- Regions use DraconSynth note numbers for "root" (48 = C-4 = MIDI 60) and MIDI numbers for lo/hi keys.
 
 local MS = {}
 local floor, min, max = math.floor, math.min, math.max

@@ -3,9 +3,9 @@
 
 local Song = {}
 
-Song.NUM_CH   = 8
+Song.NUM_CH   = 16
 Song.MAX_PAT  = 99
-Song.MAX_INS  = 16
+Song.MAX_INS  = 64
 Song.MAX_ROWS = 128
 Song.NOTE_OFF = -1
 Song.MAX_NOTE = 95 -- B-7
@@ -72,7 +72,48 @@ function Song.newInstrument(wave, name)
     sweepMs = 100,    -- sweep duration ms
     detune = 0,       -- cents
     pan = 0,          -- -32..32
+    -- layer zone: the instrument itself is layer 1; layers 2..16 live in .layers[k]
+    on = true,        -- layer plays
+    keyLo = 0,        -- lowest note that plays this layer (tracker note, C-0)
+    keyHi = Song.MAX_NOTE,
+    velLo = 0,        -- velocity range 0..127 (the volume column 0..64 is mapped to 0..127)
+    velHi = 127,
+    transpose = 0,    -- semitones
   }
+end
+
+------------------------------------------------------------------ layers
+Song.MAX_LAYERS = 16
+Song.SOUND_FIELDS = { "wave", "sample", "loop", "root", "multi", "preset", "vol", "a", "d", "s", "r",
+  "sweep", "sweepMs", "detune", "pan", "loopStart", "loopEnd" }
+Song.ZONE_FIELDS = { "on", "keyLo", "keyHi", "velLo", "velHi", "transpose" }
+
+-- layer k of an instrument (1 = the instrument itself). A new layer starts as a copy of layer 1's sound,
+-- switched off, covering every key and velocity.
+function Song.newLayer(it)
+  local ly = { on = false, keyLo = 0, keyHi = Song.MAX_NOTE, velLo = 0, velHi = 127, transpose = 0 }
+  for _, f in ipairs(Song.SOUND_FIELDS) do ly[f] = it[f] end
+  return ly
+end
+
+-- layer k of an instrument; with create == false a missing layer is returned as an unsaved template
+function Song.getLayer(it, k, create)
+  if k == 1 then return it end
+  local ly = it.layers and it.layers[k]
+  if ly then return ly end
+  ly = Song.newLayer(it)
+  if create ~= false then
+    it.layers = it.layers or {}
+    it.layers[k] = ly
+  end
+  return ly
+end
+
+-- how many layers are switched on
+function Song.layerCount(it)
+  local n = it.on ~= false and 1 or 0
+  if it.layers then for k = 2, Song.MAX_LAYERS do if it.layers[k] and it.layers[k].on then n = n + 1 end end end
+  return n
 end
 
 local function ins(t)
@@ -102,6 +143,14 @@ end
 function Song.copyInstrument(src)
   local t = {}
   for k, v in pairs(src) do t[k] = v end
+  if src.layers then
+    t.layers = {}
+    for k, ly in pairs(src.layers) do
+      local c = {}
+      for f, v in pairs(ly) do c[f] = v end
+      t.layers[k] = c
+    end
+  end
   return t
 end
 
@@ -265,13 +314,18 @@ local function q(v)
   return tostring(v)
 end
 
-local INS_FIELDS = { "name", "wave", "sample", "loop", "root", "multi", "preset", "vol", "a", "d", "s", "r", "sweep", "sweepMs", "detune", "pan" }
+local INS_FIELDS = { "name", "wave", "sample", "loop", "root", "multi", "preset", "vol", "a", "d", "s", "r", "sweep", "sweepMs", "detune", "pan",
+  "loopStart", "loopEnd",
+  "on", "keyLo", "keyHi", "velLo", "velHi", "transpose" }
+local LAYER_FIELDS = {}
+for _, f in ipairs(Song.SOUND_FIELDS) do LAYER_FIELDS[#LAYER_FIELDS + 1] = f end
+for _, f in ipairs(Song.ZONE_FIELDS) do LAYER_FIELDS[#LAYER_FIELDS + 1] = f end
 local TRACK_FIELDS = { "vol", "pan", "cut", "res", "send" }
 
 function Song.serialize(s)
   local o = {}
   local function add(x) o[#o + 1] = x end
-  add("-- Dragon Synth song v2\nreturn {\n")
+  add("-- DraconSynth song v2\nreturn {\n")
   add(string.format("name=%s, bpm=%d, speed=%d, step=%d,\n", q(s.name), s.bpm, s.speed, s.step or 1))
   add("order={")
   for _, p in ipairs(s.order) do add(tostring(p) .. ",") end
@@ -281,6 +335,18 @@ function Song.serialize(s)
     add(" {")
     for _, k in ipairs(INS_FIELDS) do
       if it[k] ~= nil then add(k .. "=" .. q(it[k]) .. ",") end
+    end
+    if it.layers and next(it.layers) then
+      add("layers={")
+      for k = 2, Song.MAX_LAYERS do
+        local ly = it.layers[k]
+        if ly then
+          add("[" .. k .. "]={")
+          for _, f in ipairs(LAYER_FIELDS) do if ly[f] ~= nil then add(f .. "=" .. q(ly[f]) .. ",") end end
+          add("},")
+        end
+      end
+      add("},")
     end
     add("},\n")
   end
@@ -323,6 +389,34 @@ for _, f in ipairs(Song.FX) do FXSET[f] = true end
 local WAVESET = {}
 for _, w in ipairs(Song.WAVES) do WAVESET[w] = true end
 
+-- sound and zone fields of one layer, checked and clamped (old songs have no zone fields: full range, on)
+local function readLayer(src, it)
+  it.wave    = WAVESET[src.wave] and src.wave or "square"
+  it.sample  = type(src.sample) == "string" and src.sample or nil
+  it.loop    = src.loop == true
+  it.root    = clamp(src.root, 0, Song.MAX_NOTE, 48)
+  it.multi   = type(src.multi) == "string" and src.multi or nil
+  it.preset  = clamp(src.preset, 1, 999, 1)
+  it.vol     = clamp(src.vol, 0, 64, 48)
+  it.a       = clamp(src.a, 0, 5000, 2)
+  it.d       = clamp(src.d, 0, 5000, 200)
+  it.s       = clamp(src.s, 0, 100, 70)
+  it.r       = clamp(src.r, 0, 5000, 120)
+  it.sweep   = clamp(src.sweep, -48, 48, 0)
+  it.sweepMs = clamp(src.sweepMs, 1, 2000, 100)
+  it.detune  = clamp(src.detune, -100, 100, 0)
+  it.pan     = clamp(src.pan, -32, 32, 0)
+  -- sample loop in frames (1-based, inclusive); nil = the whole sample when loop is on
+  it.loopStart = type(src.loopStart) == "number" and clamp(src.loopStart, 1, 1e9, 1) or nil
+  it.loopEnd   = type(src.loopEnd) == "number" and clamp(src.loopEnd, 1, 1e9, 1) or nil
+  it.on        = src.on ~= false
+  it.keyLo     = clamp(src.keyLo, 0, Song.MAX_NOTE, 0)
+  it.keyHi     = clamp(src.keyHi, 0, Song.MAX_NOTE, Song.MAX_NOTE)
+  it.velLo     = clamp(src.velLo, 0, 127, 0)
+  it.velHi     = clamp(src.velHi, 0, 127, 127)
+  it.transpose = clamp(src.transpose, -48, 48, 0)
+end
+
 function Song.deserialize(str)
   local chunk, err
   if setfenv and loadstring then
@@ -354,21 +448,18 @@ function Song.deserialize(str)
       if type(src) == "table" then
         local it = Song.newInstrument("square", "Empty")
         it.name    = type(src.name) == "string" and src.name or it.name
-        it.wave    = WAVESET[src.wave] and src.wave or "square"
-        it.sample  = type(src.sample) == "string" and src.sample or nil
-        it.loop    = src.loop == true
-        it.root    = clamp(src.root, 0, Song.MAX_NOTE, 48)
-        it.multi   = type(src.multi) == "string" and src.multi or nil
-        it.preset  = clamp(src.preset, 1, 999, 1)
-        it.vol     = clamp(src.vol, 0, 64, 48)
-        it.a       = clamp(src.a, 0, 5000, 2)
-        it.d       = clamp(src.d, 0, 5000, 200)
-        it.s       = clamp(src.s, 0, 100, 70)
-        it.r       = clamp(src.r, 0, 5000, 120)
-        it.sweep   = clamp(src.sweep, -48, 48, 0)
-        it.sweepMs = clamp(src.sweepMs, 1, 2000, 100)
-        it.detune  = clamp(src.detune, -100, 100, 0)
-        it.pan     = clamp(src.pan, -32, 32, 0)
+        readLayer(src, it)
+        if type(src.layers) == "table" then
+          for k = 2, Song.MAX_LAYERS do
+            local ls = src.layers[k]
+            if type(ls) == "table" then
+              local ly = { }
+              readLayer(ls, ly)
+              it.layers = it.layers or {}
+              it.layers[k] = ly
+            end
+          end
+        end
         s.instruments[i] = it
       end
     end

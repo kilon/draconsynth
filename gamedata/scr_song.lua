@@ -1,11 +1,13 @@
 -- scr_song.lua : order list with Renoise-style pattern matrix, song settings
 local A = require("app")
 local Song = require("song")
+local W = require("widgets")
 
 local S = {}
 local floor, min, max = math.floor, math.min, math.max
 local clamp = Song.clamp
 local NUM_CH = Song.NUM_CH
+local MW = floor(320 / NUM_CH)   -- width of one track column in the pattern matrix
 
 S.col, S.sel = 1, 1
 
@@ -123,83 +125,190 @@ function S.dir(d)
   end
 end
 
+local function openPattern(ord, ch)
+  A.ordIdx = ord
+  A.patIdx = A.song.order[ord]
+  A.row = 0
+  if ch then A.ch, A.col = ch, 1 end
+  A.goScreen("pattern")
+end
+
+local function orderMenu()
+  S.col = 1
+  A.openMenu(string.format("ORDER %02d  -  PATTERN %02d", A.ordIdx - 1, A.song.order[A.ordIdx] - 1), {
+    { label = "Edit this pattern", fn = function() openPattern(A.ordIdx) end },
+    { label = "Play song from here", fn = function() if A.engine.playing then A.engine:stop() end; A.toggleSong(A.ordIdx) end },
+    { label = "Add new empty pattern after", fn = function() S.press("y") end },
+    { label = "Clone pattern after", fn = function() S.press("x") end },
+    { label = "Move entry up", fn = function() S.press("l2") end },
+    { label = "Move entry down", fn = function() S.press("r2") end },
+    { label = "Delete entry", fn = function() S.press("b") end },
+  })
+end
+
+local function changePatNum(d, big)
+  local order = A.song.order
+  A.edit()
+  order[A.ordIdx] = clamp(order[A.ordIdx] + d * (big and 10 or 1), 1, Song.MAX_PAT, 1)
+  Song.getPattern(A.song, order[A.ordIdx])
+end
+
+local function changeSetting(i, d, big)
+  local it = SETTINGS[i]
+  if it.toggle then it.toggle() else it.set(it.get() + d * (big and it.big or it.step)) end
+end
+
+S.mouseHelp = "Mouse: click entry  double-click / block: edit pattern  right-click: order menu  wheel: scroll  < >, Ctrl+wheel: change"
+
 S.help = {
   "Order: D-pad move   hold A+D-pad: pattern number   tap A: edit pattern   Y: new   X: clone   B: delete   L2/R2: move entry",
   "L1/R1: order list / settings   Settings: left/right change (hold A = bigger steps)   START: play from the selected entry",
 }
 
-function S.draw()
+-- knob ranges and panel labels for SETTINGS 1..6 (7 is the swap switch)
+local RANGE = { { 32, 255 }, { 1, 31 }, { 0, 16 }, { 1, Song.MAX_ROWS }, { 2, 16 }, { 5, 100 } }
+local SHORT = { "BPM", "SPEED", "STEP", "LENGTH", "BEAT", "MASTER" }
+
+local grab = nil
+local function knobHit(i, x, y, w, h)
+  local it = SETTINGS[i]
+  local lo, hi = RANGE[i][1], RANGE[i][2]
+  A.hit(x, y, w, h, {
+    click = function(b, mx, my)
+      S.col, S.sel = 2, i
+      if b == 1 then grab = { y = my, f = (it.get() - lo) / (hi - lo) } end
+    end,
+    drag = function(mx, my)
+      if not grab then return end
+      local f = max(0, min(1, grab.f + (grab.y - my) / (A.shiftDown() and 900 or 200)))
+      local v = floor(lo + (hi - lo) * f + 0.5)
+      if v ~= it.get() then it.set(v) end
+    end,
+    up = function() grab = nil end,
+    wheel = function(dy) S.col, S.sel = 2, i; changeSetting(i, dy, A.shiftDown()) end,
+  })
+end
+
+local function drawOrder()
   local lg = love.graphics
   local C = A.COL
   local s, e = A.song, A.engine
   local order = s.order
   local LH = 22
-  A.box(20, 76, 560, A.H - 136, "SEQUENCER  +  PATTERN MATRIX", S.col == 1)
+  W.panel(20, 76, 560, A.H - 136, "SEQUENCER  +  PATTERN MATRIX")
+  if S.col == 1 then lg.setColor(C.accent[1], C.accent[2], C.accent[3], 0.7); lg.rectangle("line", 18.5, 74.5, 563, A.H - 133, 5, 5) end
   lg.setFont(A.small); lg.setColor(C.dim)
-  lg.print("POS  PATTERN", 36, 102)
-  for c = 1, NUM_CH do lg.print(tostring(c), 236 + (c - 1) * 40 + 14, 102) end
+  lg.print("POS  PATTERN", 44, 102)
+  for c = 1, NUM_CH do
+    local t = tostring(c)
+    lg.print(t, 236 + (c - 1) * MW + (MW - 4 - A.small:getWidth(t)) / 2, 102)
+  end
+  W.screenBack(28, 120, 544, A.H - 230)
+  W.watermark(300, A.H - 300, 170, 0.06)
   lg.setFont(A.font)
   local nVis = floor((A.H - 250) / LH)
   local first = max(1, min(A.ordIdx - floor(nVis / 2), #order - nVis + 1))
   for i = first, min(#order, first + nVis - 1) do
     local y = 124 + (i - first) * LH
     local playing = e.playing and e.mode == "song" and e.curOrd == i
-    if i == A.ordIdx then
-      lg.setColor(S.col == 1 and C.cursor or C.cur)
-      lg.rectangle("fill", 28, y - 2, 196, LH - 2)
+    local cur = i == A.ordIdx
+    if cur then
+      lg.setColor(C.cursor[1], C.cursor[2], C.cursor[3], S.col == 1 and 0.22 or 0.1); lg.rectangle("fill", 30, y - 2, 196, LH - 2, 3, 3)
+      if S.col == 1 then lg.setColor(C.cursor); lg.rectangle("line", 30.5, y - 1.5, 195, LH - 3, 3, 3) end
     elseif playing then
-      lg.setColor(C.play); lg.rectangle("fill", 28, y - 2, 196, LH - 2)
+      lg.setColor(C.play); lg.rectangle("fill", 30, y - 2, 196, LH - 2, 3, 3)
     end
-    local dark = i == A.ordIdx and S.col == 1
-    lg.setColor(dark and C.dark or (playing and C.cursor or C.text))
-    lg.print(string.format("%s%02d   PAT %02d", playing and ">" or " ", i - 1, order[i] - 1), 32, y)
+    -- position LED: lit while this entry plays
+    lg.setColor(playing and { 1, 0.45, 0.15 } or { 0.25, 0.08, 0.04 }); lg.circle("fill", 40, y + 8, 3)
+    lg.setColor(cur and C.cursor or (playing and C.cursor or C.text))
+    lg.print(string.format("%02d   PAT %02d", i - 1, order[i] - 1), 50, y)
+    A.hit(30, y - 2, 196, LH - 2, {
+      click = function(b, _, _, double)
+        S.col, A.ordIdx = 1, i
+        if b == 1 and double then openPattern(i) elseif b == 2 then orderMenu() end
+      end,
+      wheel = function(dy)
+        if A.ctrlDown() then S.col, A.ordIdx = 1, i; changePatNum(dy, A.shiftDown())
+        else A.ordIdx = clamp(A.ordIdx - dy, 1, #order, 1) end
+      end,
+    })
+    if cur and S.col == 1 then A.arrows(160, 182, y - 1, changePatNum) end
     local use = trackUse(order[i])
     for c = 1, NUM_CH do
-      local x = 236 + (c - 1) * 40
+      local x = 236 + (c - 1) * MW
       local n = use[c] or 0
-      if n > 0 then
+      if n > 0 and not e.mute[c] then
         local a = min(1, 0.35 + n / 32)
-        lg.setColor(C.accent[1], C.accent[2], C.accent[3], a)
-        if e.mute[c] then lg.setColor(C.dim2) end
+        lg.setColor(C.accent[1], C.accent[2], C.accent[3], a * 0.3); lg.rectangle("fill", x - 2, y - 2, MW - 2, LH - 2, 4, 4)
+        lg.setColor(C.accent[1], C.accent[2], C.accent[3], a); lg.rectangle("fill", x, y, MW - 6, LH - 6, 3, 3)
+        lg.setColor(1, 1, 1, 0.18 * a); lg.rectangle("fill", x + 2, y + 1, MW - 10, 4, 2, 2)
       else
-        lg.setColor(C.dim2)
+        lg.setColor(n > 0 and C.dim2 or { 0.13, 0.08, 0.05 }); lg.rectangle("fill", x, y, MW - 6, LH - 6, 3, 3)
       end
-      lg.rectangle("fill", x, y, 34, LH - 6)
+      A.hit(x, y - 2, MW, LH, {
+        click = function(b) S.col, A.ordIdx = 1, i; if b == 1 then openPattern(i, c) elseif b == 2 then orderMenu() end end,
+        wheel = function(dy) A.ordIdx = clamp(A.ordIdx - dy, 1, #order, 1) end,
+      })
     end
   end
+  W.screenFront(28, 120, 544, A.H - 230)
   lg.setFont(A.small); lg.setColor(C.dim)
-  lg.print("Each block shows how busy a track is in that pattern.", 36, A.H - 84)
+  lg.print("Each block shows how busy a track is in that pattern.", 36, A.H - 92)
+end
 
-  A.box(600, 76, 404, 262, "SONG SETTINGS", S.col == 2)
-  lg.setFont(A.font)
-  for i, it in ipairs(SETTINGS) do
-    local y = 106 + (i - 1) * 32
-    if i == S.sel then
-      lg.setColor(S.col == 2 and C.cursor or C.cur)
-      lg.rectangle("fill", 608, y - 5, 388, 28)
-    end
-    local dark = i == S.sel and S.col == 2
-    lg.setColor(dark and C.dark or C.text)
-    lg.print(it.name, 618, y)
-    lg.print(tostring(it.get()), 920, y)
+local function drawSettings()
+  local lg = love.graphics
+  local C = A.COL
+  W.panel(600, 76, 404, 340, "SONG SETTINGS")
+  if S.col == 2 then lg.setColor(C.accent[1], C.accent[2], C.accent[3], 0.7); lg.rectangle("line", 598.5, 74.5, 407, 343, 5, 5) end
+  local it = SETTINGS[S.sel]
+  local val = tostring(it.get())
+  local name = it.name:upper():gsub(" %(.*%)", ""):sub(1, 20 - #val - 1)
+  local line1 = string.format("BPM %3d  SPEED %2d", A.song.bpm, A.song.speed)
+  W.lcd(610, 98, 384, 66, { line1, name .. string.rep(" ", max(1, 20 - #name - #val)) .. val }, 20)
+  for i = 1, 6 do
+    local col, row = (i - 1) % 3, floor((i - 1) / 3)
+    local cx, cy = 667 + col * 135, 204 + row * 96
+    local lo, hi = RANGE[i][1], RANGE[i][2]
+    local v = SETTINGS[i].get()
+    W.knob(cx, cy, 17, (v - lo) / (hi - lo), { label = SHORT[i], value = tostring(v), selected = S.col == 2 and S.sel == i })
+    knobHit(i, cx - 40, cy - 30, 80, 86)
   end
+  local sw = SETTINGS[7]
+  W.ledButton(612, 372, 180, 34, "SWAP A/B + X/Y", A.settings.swap, { selected = S.col == 2 and S.sel == 7 })
+  A.hit(612, 372, 180, 34, { click = function(b) S.col, S.sel = 2, 7; if b == 1 then sw.toggle() end end })
+  lg.setFont(A.small); lg.setColor(C.dim)
+  lg.print("drag knobs up/down", 820, 376); lg.print("Shift: fine", 820, 390)
+end
 
-  A.box(600, 352, 404, A.H - 412, "INFO", false)
-  lg.setFont(A.font); lg.setColor(C.text)
+local function drawInfo()
+  local s = A.song
+  local order = s.order
   local secs = A.songSeconds()
   local used, nUsed = {}, 0
   for _, p in ipairs(order) do if not used[p] then used[p] = true; nUsed = nUsed + 1 end end
-  local lines = {
-    "File: " .. (A.fileName or "(not saved yet)") .. (A.dirty and " *" or ""),
-    string.format("Order entries: %d", #order),
-    string.format("Different patterns: %d", nUsed),
-    string.format("Length: about %d:%02d", floor(secs / 60), floor(secs) % 60),
-    "",
-    "A row lasts speed x 2.5 / BPM seconds.",
-    "Speed 6 at 125 BPM = 4 rows per beat.",
-    "Undo history: " .. #A.undo .. " steps",
-  }
-  for i, l in ipairs(lines) do lg.print(l, 616, 384 + (i - 1) * 26) end
+  local col = W.AMBER
+  W.crt(600, 424, 404, 300, "SONG INFO", col, function(w, h)
+    local lines = {
+      "FILE    " .. (A.fileName or "(NOT SAVED YET)"):upper() .. (A.dirty and " *" or ""),
+      string.format("ORDER   %d ENTRIES", #order),
+      string.format("PATTERNS %d DIFFERENT", nUsed),
+      string.format("LENGTH  %d:%02d", floor(secs / 60), floor(secs) % 60),
+      string.format("UNDO    %d STEPS", #A.undo),
+      "",
+      "ONE ROW = SPEED x 2.5 / BPM SEC",
+      "SPEED 6 @ 125 BPM = 4 ROWS/BEAT",
+    }
+    for i, l in ipairs(lines) do W.crtText(l, 14, 10 + (i - 1) * 22, col) end
+    local blink = floor(love.timer.getTime() * 2) % 2 == 0
+    if blink then W.crtText("_", 14, 10 + #lines * 22, col) end
+  end, { curve = 0.04, scan = 0.16, bloom = 0.08 })
+end
+
+function S.draw()
+  drawOrder()
+  drawSettings()
+  drawInfo()
 end
 
 return S

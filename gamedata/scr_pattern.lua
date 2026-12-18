@@ -1,11 +1,28 @@
 -- scr_pattern.lua : pattern editor (Renoise-style block editing, undo, context menu)
 local A = require("app")
 local Song = require("song")
+local W = require("widgets")
 
 local P = {}
 local floor, min, max = math.floor, math.min, math.max
 local clamp = Song.clamp
 local NUM_CH = Song.NUM_CH
+local VIS = 8          -- tracks on screen at once; the view scrolls to follow the cursor
+A.chOff = 0            -- tracks scrolled off to the left
+
+-- keep the cursor's track inside the view
+local function followTrack()
+  if A.ch <= A.chOff then A.chOff = A.ch - 1
+  elseif A.ch > A.chOff + VIS then A.chOff = A.ch - VIS end
+  A.chOff = max(0, min(NUM_CH - VIS, A.chOff))
+end
+
+-- scroll the view by d tracks; the cursor stays in view
+local function scrollTracks(d)
+  A.chOff = max(0, min(NUM_CH - VIS, A.chOff + d))
+  if A.ch <= A.chOff then A.ch = A.chOff + 1 elseif A.ch > A.chOff + VIS then A.ch = A.chOff + VIS end
+end
+P.scrollTracks = scrollTracks
 local OFF = Song.NOTE_OFF
 local COL_OFF = { 0, 4, 7, 10, 11 }
 local COL_W = { 3, 2, 2, 1, 2 }
@@ -192,7 +209,14 @@ end
 
 function P.openMenu()
   local selTxt = A.sel and "selection" or ("track " .. A.ch)
+  local T = require("transport")
   A.openMenu("PATTERN  -  " .. selTxt, {
+    { label = (A.engine.playing and "Pause" or (A.paused and "Resume" or "Play song")), fn = function()
+      if A.engine.playing or A.paused then T.pause() else T.play() end end },
+    { label = "Stop (twice: back to the start)", fn = T.stop },
+    { label = "Rewind (previous order entry)", fn = T.rewind },
+    { label = "Forward (next order entry)", fn = T.forward },
+    { label = A.record and "Record OFF" or "Record ON (A enters notes on the playing row)", fn = T.toggleRecord },
     { label = "Copy", fn = function() copyBlock(false) end },
     { label = "Cut", fn = function() copyBlock(true) end },
     { label = "Paste at cursor", fn = function() pasteBlock(false) end },
@@ -211,8 +235,13 @@ function P.openMenu()
     { label = "Shrink pattern /2", fn = function() resizePattern(0.5) end },
     { label = "Mute / unmute track", fn = function() toggleMute(A.ch) end },
     { label = "Solo / unsolo track", fn = function() toggleSolo(A.ch) end },
+    { label = "Show tracks 1-8", fn = function() A.ch = 1; A.chOff = 0 end },
+    { label = "Show tracks 9-16", fn = function() A.ch = 9; A.chOff = 8 end },
     { label = "Undo", fn = A.doUndo },
     { label = "Redo", fn = A.doRedo },
+    { label = "Note off at cursor", fn = function()
+      A.edit(); local c = A.curCell(); c.note, c.ins, c.vol = OFF, nil, nil end },
+    { label = "Clear field at cursor", fn = function() P.clearField() end },
   })
 end
 
@@ -278,6 +307,77 @@ local function clearField()
   elseif A.col == 2 then c.ins = nil
   elseif A.col == 3 then c.vol = nil
   else c.fx, c.fxp = nil, nil end
+end
+
+P.clearField = clearField
+
+------------------------------------------------------------------ mouse
+
+-- character offset inside a track (0..13) -> field: note, instrument, volume, effect, parameter
+local FIELD_AT = { [0] = 1, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 5, 5, 5 }
+
+local grab = nil   -- left-drag state: { r, c } where the drag started
+
+local function mouseCell(mx, my, g)
+  local pat = A.curPat()
+  local r = clamp(g.first + floor((my - g.rowsTop) / A.LH), 0, pat.rows - 1, 0)
+  local rel = mx - g.GX
+  local vc = clamp(floor(rel / g.CHW) + 1, 1, VIS, 1)
+  local k = clamp(floor((rel - (vc - 1) * g.CHW) / A.CW), 0, 13, 0)
+  return r, A.chOff + vc, FIELD_AT[k]
+end
+
+local function gridHandlers(g)
+  return {
+    click = function(b, mx, my, double)
+      local r, c, col = mouseCell(mx, my, g)
+      if b == 1 then
+        A.row, A.ch, A.col, A.follow = r, c, col, false
+        A.sel = nil
+        grab = { r = r, c = c }
+        if double then
+          -- like tapping A on the Brick: enter the last note / value, preview it
+          local stamped = stamp()
+          local cell = A.curCell()
+          if A.col == 1 and cell.note and cell.note >= 0 then A.engine:previewOn(cell.ins or A.ins, cell.note, cell.vol) end
+          if stamped and A.col == 1 then moveRow(A.song.step) end
+        end
+      elseif b == 2 then
+        local inSel = false
+        if A.sel then
+          local r1, r2, c1, c2 = block()
+          inSel = r >= r1 and r <= r2 and c >= c1 and c <= c2
+        end
+        if not inSel then A.row, A.ch, A.col, A.sel = r, c, col, nil end
+        P.openMenu()
+      elseif b == 3 then
+        A.row = r
+        A.engine:play("pattern", nil, A.patIdx, r); A.follow = true
+      end
+    end,
+    drag = function(mx, my)
+      if not grab then return end
+      local r, c = mouseCell(mx, my, g)
+      if r ~= grab.r or c ~= grab.c or A.sel then
+        A.sel = { r1 = grab.r, r2 = r, c1 = grab.c, c2 = c }
+        A.row, A.ch = r, c
+      end
+    end,
+    up = function() grab = nil; A.engine:previewOff() end,
+    wheel = function(dy, mx, my)
+      if A.shiftDown() and not A.ctrlDown() then scrollTracks(dy > 0 and -1 or 1); return end
+      if A.ctrlDown() then
+        -- Ctrl+wheel edits the field under the mouse (Shift: octave / bigger steps)
+        local r, c, col = mouseCell(mx, my, g)
+        A.row, A.ch, A.col, A.follow = r, c, col, false
+        if A.shiftDown() then adjust(dy > 0 and "right" or "left") else adjust(dy > 0 and "up" or "down") end
+        A.engine:previewOff()
+      else
+        A.follow = false
+        A.row = clamp(A.row - dy * 2, 0, A.curPat().rows - 1, 0)
+      end
+    end,
+  }
 end
 
 ------------------------------------------------------------------ input
@@ -346,8 +446,8 @@ function P.dir(d)
   if h.x then A.xUsed = true end
   if h.a then adjust(d); A.aUsed = true; return end
   A.follow = false
-  if h.b then
-    -- Renoise style: hold B and move to mark a block (whole cells, by track)
+  if h.b or (A.record and A.shiftDown()) then
+    -- Renoise style: hold B (or Shift while recording) and move to mark a block (whole cells, by track)
     if not A.bMoved or not A.sel then
       A.sel = { r1 = A.row, r2 = A.row, c1 = A.ch, c2 = A.ch }
     end
@@ -369,10 +469,53 @@ end
 
 P.help = {
   "A: stamp   hold A+D-pad: edit value   A+B: note off   B: clear   hold B+D-pad: select block   tap X: block menu",
-  "Y: play pattern   START: play song   L1/R1: track   L2/R2: instrument   X+L2/R2: undo/redo   X+D-pad: page / pattern",
+  "Y: play pattern   START: play song   L1/R1: track 1-16 (view scrolls)   L2/R2: instrument   X+L2/R2: undo/redo   X+D-pad: page / pattern",
+  "MENU / tap X: block menu, transport (pause, rewind, forward, stop, record), show tracks 1-8 / 9-16",
 }
+P.mouseHelp = "Mouse: click field  drag: select  dbl-click: enter note  Ctrl+wheel: change  Shift+wheel / strip below: tracks  right: menu  middle: play row"
 
 ------------------------------------------------------------------ drawing
+
+-- track bank strip under the grid: 16 track cells, the 8 on screen lit; "<" ">" scroll
+local function drawTrackBank(y, off)
+  local lg = love.graphics
+  local C = A.COL
+  local e = A.engine
+  lg.setFont(A.small)
+  lg.setColor(C.dim)
+  lg.print(string.format("TRACKS %d-%d / %d", off + 1, off + VIS, NUM_CH), 8, y + 2)
+  local x0, cw = 150, 46
+  W.stepButton(x0 - 26, y, 22, 18, -1, off == 0)
+  A.hit(x0 - 26, y, 22, 18, { click = function(b) if b == 1 then scrollTracks(-1) end end,
+    repeatFn = function() scrollTracks(-1) end })
+  for c = 1, NUM_CH do
+    local x = x0 + (c - 1) * cw
+    local inView = c > off and c <= off + VIS
+    local lvl = min(1, A.vu[c] or 0)
+    lg.setColor(0, 0, 0, 0.55); lg.rectangle("fill", x, y, cw - 4, 18, 3, 3)
+    if inView then lg.setColor(0.32, 0.18, 0.08); lg.rectangle("fill", x, y, cw - 4, 18, 3, 3) end
+    -- level glow
+    if lvl > 0.01 and not e.mute[c] then
+      lg.setColor(1, 0.5, 0.12, 0.25 + 0.5 * lvl); lg.rectangle("fill", x + 2, y + 14, (cw - 8) * lvl, 2)
+    end
+    lg.setColor(c == A.ch and C.cursor or (e.mute[c] and C.red or (inView and C.text or C.dim2)))
+    lg.print(tostring(c), x + (cw - 4) / 2 - (c >= 10 and 7 or 3), y + 2)
+    if c == A.ch then lg.rectangle("line", x + 0.5, y + 0.5, cw - 5, 17, 3, 3) end
+    A.hit(x, y, cw - 4, 18, {
+      click = function(b)
+        if b == 1 then A.ch = c; A.col = 1 elseif b == 2 then toggleMute(c) elseif b == 3 then toggleSolo(c) end
+      end,
+      wheel = function(dy) scrollTracks(dy > 0 and -1 or 1) end,
+    })
+  end
+  -- frame around the tracks on screen
+  lg.setColor(C.cursor[1], C.cursor[2], C.cursor[3], 0.8)
+  lg.rectangle("line", x0 + off * cw - 2.5, y - 2.5, VIS * cw + 1, 23, 4, 4)
+  local xr = x0 + NUM_CH * cw
+  W.stepButton(xr, y, 22, 18, 1, off >= NUM_CH - VIS)
+  A.hit(xr, y, 22, 18, { click = function(b) if b == 1 then scrollTracks(1) end end,
+    repeatFn = function() scrollTracks(1) end })
+end
 
 function P.draw()
   local lg = love.graphics
@@ -384,27 +527,60 @@ function P.draw()
   local CHW = 14 * CW
   local top = 70
   local rowsTop = top + 28
-  local rowsBottom = A.H - 52
+  local rowsBottom = A.H - 52 - 22    -- the track bank strip sits below the grid
   local nVis = floor((rowsBottom - rowsTop) / LH)
   local first = max(0, min(A.row - floor(nVis / 2), pat.rows - nVis))
   local playingHere = e.playing and e.curPat == A.patIdx
   local rpb = A.settings.rpb
   local solo = e:anySolo()
 
-  for c = 1, NUM_CH do
-    local x = GX + (c - 1) * CHW
-    lg.setColor(c == A.ch and C.panel2 or C.panel)
-    lg.rectangle("fill", x, top, CHW - 4, 24)
+  -- the view follows the cursor (D-pad, L1/R1) through all 16 tracks
+  followTrack()
+  local off = A.chOff
+
+  -- hardware track headers: status LED, name, LED level meter
+  for vc = 1, VIS do
+    local c = off + vc
+    local x = GX + (vc - 1) * CHW
     local muted = e.mute[c] or (solo and not e.solo[c])
-    local v = muted and 0 or min(1, A.vu[c] or 0)
-    lg.setColor(C.accent[1], C.accent[2], C.accent[3], 0.8)
-    lg.rectangle("fill", x + 2, top + 19, (CHW - 8) * v, 3)
+    lg.setColor(0, 0, 0, 0.5); lg.rectangle("fill", x + 1, top + 2, CHW - 4, 24, 3, 3)
+    lg.setColor(c == A.ch and { 0.30, 0.20, 0.12 } or { 0.20, 0.17, 0.15 }); lg.rectangle("fill", x, top, CHW - 4, 24, 3, 3)
+    lg.setColor(1, 1, 1, 0.06); lg.rectangle("fill", x + 2, top + 2, CHW - 8, 9, 2, 2)
+    if c == A.ch then
+      lg.setColor(C.cursor); lg.rectangle("line", x + 0.5, top + 0.5, CHW - 5, 23, 3, 3)
+      W.horn(x + 2, top + 1, 1, -1, 5); W.horn(x + CHW - 6, top + 1, -1, -1, 5)
+    end
+    local led = e.solo[c] and { 1, 0.72, 0.2 } or (muted and { 1, 0.2, 0.1 } or nil)
+    if led then lg.setColor(led[1], led[2], led[3], 0.35); lg.circle("fill", x + 9, top + 9, 5); lg.setColor(led)
+    else lg.setColor(0.25, 0.08, 0.04) end
+    lg.circle("fill", x + 9, top + 9, 2.5)
     lg.setFont(A.small)
     local label = "TRACK " .. c
-    if e.solo[c] then label = label .. "  SOLO" elseif e.mute[c] then label = label .. "  MUTE" end
-    lg.setColor(muted and C.red or (c == A.ch and C.accent or C.dim))
-    lg.print(label, x + 4, top + 3)
+    if e.solo[c] then label = label .. " SOLO" elseif e.mute[c] then label = label .. " MUTE" end
+    lg.setColor(muted and C.red or (c == A.ch and C.cursor or C.text))
+    lg.print(label, x + 17, top + 2)
+    -- 16-segment level meter
+    local v = muted and 0 or min(1, A.vu[c] or 0)
+    local segs = 16
+    local sw = (CHW - 14) / segs
+    for k = 1, segs do
+      local t = k / segs
+      local on = t <= v + 0.001 and v > 0
+      local colr = t > 0.85 and { 1, 0.2, 0.1 } or (t > 0.65 and { 1, 0.62, 0.12 } or { 0.95, 0.42, 0.1 })
+      lg.setColor(colr[1], colr[2], colr[3], on and 1 or 0.14)
+      lg.rectangle("fill", x + 5 + (k - 1) * sw, top + 18, sw - 1.5, 3)
+    end
+    A.hit(x, top, CHW - 4, 24, { click = function(b)
+      if b == 1 then A.ch = c; A.col = 1 elseif b == 2 then toggleMute(c) elseif b == 3 then toggleSolo(c) end
+    end })
   end
+  -- pattern number: wheel or click on the left/right part of the row-number column header
+  W.lcdStrip(0, top, GX - 4, 24, string.format("P%02d", A.patIdx - 1), false)
+  A.hit(0, top, GX - 4, 24, {
+    click = function(b) if b == 1 then setPattern(A.patIdx + 1) elseif b == 2 then setPattern(A.patIdx - 1) end end,
+    wheel = function(dy) setPattern(A.patIdx + dy) end,
+  })
+  A.hit(0, rowsTop, A.W, nVis * LH, gridHandlers({ GX = GX, CHW = CHW, rowsTop = rowsTop, first = first }))
 
   local s1, s2, sc1, sc2
   if A.sel then
@@ -412,6 +588,7 @@ function P.draw()
     sc1, sc2 = min(A.sel.c1, A.sel.c2), max(A.sel.c1, A.sel.c2)
   end
 
+  W.screenBack(4, rowsTop - 2, A.W - 8, nVis * LH + 4)
   lg.setFont(A.font)
   for i = 0, nVis - 1 do
     local r = first + i
@@ -421,13 +598,16 @@ function P.draw()
       if r % (rpb * 4) == 0 then bg = C.bar elseif r % rpb == 0 then bg = C.beat end
       if playingHere and r == e.curRow then bg = C.play end
       if r == A.row then bg = C.cur end
-      if bg then lg.setColor(bg); lg.rectangle("fill", 0, y, A.W, LH) end
+      if bg then lg.setColor(bg); lg.rectangle("fill", 4, y, A.W - 8, LH) end
       if s1 and r >= s1 and r <= s2 then
-        lg.setColor(C.sel)
-        lg.rectangle("fill", GX + (sc1 - 1) * CHW - 3, y, (sc2 - sc1 + 1) * CHW - 2, LH)
+        local v1, v2 = max(sc1, off + 1) - off, min(sc2, off + VIS) - off
+        if v2 >= v1 then
+          lg.setColor(C.sel)
+          lg.rectangle("fill", GX + (v1 - 1) * CHW - 3, y, (v2 - v1 + 1) * CHW - 2, LH)
+        end
       end
       if r == A.row then
-        local cx = GX + (A.ch - 1) * CHW + COL_OFF[A.col] * CW
+        local cx = GX + (A.ch - off - 1) * CHW + COL_OFF[A.col] * CW
         lg.setColor(C.cursor)
         lg.rectangle("fill", cx - 2, y, COL_W[A.col] * CW + 4, LH)
       end
@@ -437,7 +617,8 @@ function P.draw()
       local row = pat.data[r + 1]
       local parts = {}
       local function add(color, str) parts[#parts + 1] = color; parts[#parts + 1] = str end
-      for c = 1, NUM_CH do
+      for vc = 1, VIS do
+        local c = off + vc
         local cell = row[c]
         local muted = e.mute[c] or (solo and not e.solo[c])
         local cur = (r == A.row and c == A.ch)
@@ -456,16 +637,24 @@ function P.draw()
         add(C.dim2, " ")
         add(colr(C.fx, 4, cell.fx == nil), cell.fx or ".")
         add(colr(C.prm, 5, cell.fxp == nil), cell.fxp and string.format("%02X", cell.fxp) or "..")
-        add(C.dim2, c < NUM_CH and " " or "")
+        add(C.dim2, vc < VIS and " " or "")
       end
       lg.setColor(1, 1, 1)
       lg.print(parts, GX, y)
     end
   end
-  lg.setColor(C.line)
-  for c = 1, NUM_CH - 1 do
-    local x = GX + c * CHW - CW * 0.5 - 1
-    lg.line(x, top, x, rowsBottom)
+  -- column borders: dragon tail scales
+  for vc = 1, VIS - 1 do
+    local x = GX + vc * CHW - CW * 0.5 - 1
+    W.tail(x, rowsTop, rowsBottom, 0.55)
+  end
+  W.screenFront(4, rowsTop - 2, A.W - 8, nVis * LH + 4)
+  drawTrackBank(rowsBottom + 4, off)
+  if A.record then
+    -- red frame while recording, like Renoise's edit mode
+    lg.setColor(C.red); lg.setLineWidth(2)
+    lg.rectangle("line", 1, top - 2, A.W - 2, rowsBottom - top + 4)
+    lg.setLineWidth(1)
   end
 end
 

@@ -1,4 +1,4 @@
--- app.lua : shared state and helpers for Dragon Synth
+-- app.lua : shared state and helpers for DraconSynth
 local Song = require("song")
 local MS = require("multisample")
 
@@ -304,6 +304,21 @@ function A.loadSong(file)
   A.say("Loaded " .. file)
 end
 
+-- open a module from another tracker (MOD, S3M, XM, IT, MPTM); its samples go to samples/<module name>/
+function A.importModule(file)
+  local Import = require("modimport")
+  local data = love.filesystem.read("songs/" .. file)
+  if not data then A.say("Could not read " .. file); return end
+  local folder = (file:gsub("^.*/", ""):gsub("%.%w+$", ""):gsub("[^%w%-_ ]", "_"))
+  A.mkdirs("samples/" .. folder)
+  local s, rep = Import.load(data, file, { writeFile = A.writeFile })
+  if not s then A.say("Import failed: " .. tostring(rep)); return end
+  A.setSong(s, nil)
+  A.dirty = true
+  A.say("Imported " .. file .. ": " .. Import.summary(rep) .. "  (Save keeps it as a DraconSynth song)")
+  return s, rep
+end
+
 function A.songSeconds()
   local s, t = A.song, 0
   for _, p in ipairs(s.order) do
@@ -342,15 +357,71 @@ end
 
 ------------------------------------------------------------------ drawing helpers
 
+-- framed box (menus, export dialog) in the dragon panel style
 function A.box(x, y, w, h, title, focus)
   local lg = love.graphics
   local C = A.COL
-  lg.setColor(C.panel); lg.rectangle("fill", x, y, w, h)
-  lg.setColor(focus and C.accent or C.line); lg.rectangle("line", x + 0.5, y + 0.5, w - 1, h - 1)
+  local Wd = require("widgets")
+  lg.setColor(0, 0, 0, 0.5); lg.rectangle("fill", x + 3, y + 4, w, h, 5, 5)
+  Wd.panel(x, y, w, h, nil)
+  lg.setColor(focus and C.accent or C.line); lg.rectangle("line", x + 0.5, y + 0.5, w - 1, h - 1, 4, 4)
   if title then
-    lg.setColor(focus and C.accent or C.panel2); lg.rectangle("fill", x + 1, y + 1, w - 2, 20)
-    lg.setFont(A.small); lg.setColor(focus and C.dark or C.dim)
-    lg.print(title, x + 10, y + 4)
+    local t = title
+    if A.gothSmall then
+      -- keep the menu title on one line
+      t = Wd.titleCase(title)
+      while #t > 1 and A.gothSmall:getWidth(t) > w - 30 do t = t:sub(1, -2) end
+      Wd.fireText(t, x + 12, y + 1, A.gothSmall)
+    else
+      lg.setFont(A.small); lg.setColor(focus and C.accent or C.dim); lg.print(title, x + 10, y + 4)
+    end
+  end
+end
+
+------------------------------------------------------------------ mouse
+-- Screens register clickable regions while they draw: A.hit(x, y, w, h, handlers).
+-- handlers: click(button, mx, my, double)  wheel(dy, mx, my)  drag(mx, my)  up(mx, my)
+-- button is 1 (left), 2 (right) or 3 (middle). The region drawn last wins.
+A.hits = {}
+A.mouseUsed = false   -- becomes true at the first mouse action: mouse-only hints are drawn from then on
+
+function A.hit(x, y, w, h, t)
+  t.x, t.y, t.w, t.h = x, y, w, h
+  A.hits[#A.hits + 1] = t
+  return t
+end
+
+function A.hitAt(mx, my)
+  for i = #A.hits, 1, -1 do
+    local h = A.hits[i]
+    if mx >= h.x and mx < h.x + h.w and my >= h.y and my < h.y + h.h then return h end
+  end
+end
+
+local function keyDown(...)
+  return love.keyboard and love.keyboard.isDown and love.keyboard.isDown(...) or false
+end
+function A.shiftDown() return keyDown("lshift", "rshift") end
+function A.ctrlDown() return keyDown("lctrl", "rctrl") end
+
+-- "<" and ">" buttons around a value (mouse mode only). fn(direction, big) is called on click
+-- and repeats while the button is held. Shift = bigger steps.
+function A.arrows(xl, xr, y, fn)
+  if not A.mouseUsed then return end
+  local lg = love.graphics
+  local C = A.COL
+  lg.setFont(A.font)
+  for k = 1, 2 do
+    local x = k == 1 and xl or xr
+    local d = k == 1 and -1 or 1
+    lg.setColor(C.dark); lg.rectangle("fill", x, y, 18, 20)
+    lg.setColor(C.accent); lg.rectangle("line", x + 0.5, y + 0.5, 17, 19)
+    lg.print(k == 1 and "<" or ">", x + 5, y + 1)
+    A.hit(x, y, 18, 20, {
+      click = function(b) if b == 1 then fn(d, A.shiftDown()) end end,
+      repeatFn = function() fn(d, A.shiftDown()) end,
+      wheel = function(dy) fn(dy > 0 and 1 or -1, A.shiftDown()) end,
+    })
   end
 end
 
@@ -377,18 +448,55 @@ function A.menuDir(d)
   elseif d == "down" then m.sel = m.sel % n + 1 end
 end
 
+-- long menus scroll: at most MENU_ROWS items show, the window follows the selection
+local MENU_ROWS = 24
+function A.menuLayout()
+  local m = A.menu
+  local n = #m.items
+  local vis = math.min(n, MENU_ROWS)
+  m.first = m.first or 1
+  if m.sel < m.first then m.first = m.sel elseif m.sel > m.first + vis - 1 then m.first = m.sel - vis + 1 end
+  m.first = math.max(1, math.min(m.first, n - vis + 1))
+  local w = 470
+  local h = 34 + vis * 26 + (n > vis and 14 or 0)
+  local x, y = floor((A.W - w) / 2), floor((A.H - h) / 2)
+  return x, y, w, h, vis
+end
+-- screen y of item i (scrolling it into view), for tests
+function A.menuItemY(i)
+  A.menu.sel = i
+  local _, y = A.menuLayout()
+  return y + 28 + (i - A.menu.first) * 26 + (#A.menu.items > MENU_ROWS and 7 or 0)
+end
+
 function A.drawMenu()
   local m = A.menu
   local lg = love.graphics
   local C = A.COL
-  local w = 380
-  local h = 34 + #m.items * 26
-  local x, y = floor((A.W - w) / 2), floor((A.H - h) / 2)
+  local x, y, w, h, vis = A.menuLayout()
+  local scroll = #m.items > vis
   lg.setColor(0, 0, 0, 0.45); lg.rectangle("fill", 0, 0, A.W, A.H)
+  -- the menu is modal: a click anywhere outside it closes it
+  A.hits = {}
+  A.hit(0, 0, A.W, A.H, { click = function() A.menu = nil end, wheel = function() end })
+  A.hit(x, y, w, h, { click = function() end, wheel = function(dy) A.menuDir(dy > 0 and "up" or "down") end })
   A.box(x, y, w, h, m.title, true)
   lg.setFont(A.font)
-  for i, it in ipairs(m.items) do
-    local yy = y + 28 + (i - 1) * 26
+  local top = y + 28 + (scroll and 7 or 0)
+  if scroll then
+    lg.setColor(m.first > 1 and C.cursor or C.dim2)
+    lg.polygon("fill", x + w / 2 - 6, y + 31, x + w / 2 + 6, y + 31, x + w / 2, y + 25)
+    lg.setColor(m.first + vis - 1 < #m.items and C.cursor or C.dim2)
+    lg.polygon("fill", x + w / 2 - 6, y + h - 9, x + w / 2 + 6, y + h - 9, x + w / 2, y + h - 3)
+  end
+  for i = m.first, m.first + vis - 1 do
+    local it = m.items[i]
+    local yy = top + (i - m.first) * 26
+    A.hit(x + 6, yy - 2, w - 12, 24, {
+      hover = function() m.sel = i end,
+      click = function(b) if b == 1 then m.sel = i; A.menuPress("a") end end,
+      wheel = function(dy) A.menuDir(dy > 0 and "up" or "down") end,
+    })
     if i == m.sel then lg.setColor(C.cursor); lg.rectangle("fill", x + 6, yy - 2, w - 12, 24) end
     lg.setColor(i == m.sel and C.dark or (it.dim and C.dim or C.text))
     lg.print(it.label, x + 18, yy + 2)

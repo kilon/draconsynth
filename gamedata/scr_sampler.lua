@@ -3,6 +3,7 @@
 local A = require("app")
 local Song = require("song")
 local json = require("json")
+local W = require("widgets")
 
 local S = {}
 local floor, min, max = math.floor, math.min, math.max
@@ -448,6 +449,8 @@ function S.dir(d)
   end
 end
 
+S.mouseHelp = "Mouse: click a button to run it   < > or wheel: change (Shift: bigger)   IP: click a number, wheel changes it   library: double-click downloads"
+
 S.help = {
   "Up/down: choose   left/right: change (hold A = bigger)   A: connect / test / start   L1/R1: settings / library",
   "Manual address: left/right picks a number, hold A + up/down changes it, tap A connects   Library: A download, Y refresh",
@@ -455,111 +458,195 @@ S.help = {
 
 ------------------------------------------------------------------ draw
 
-function S.draw()
+local function rowHandlers(i, row)
+  return {
+    click = function(b, _, _, double)
+      S.col, S.sel = 1, i
+      if b == 1 and row.action and (row.button or double) then row.action() end
+    end,
+    wheel = function(dy)
+      S.col, S.sel = 1, i
+      if row.adjust then row.adjust(dy * (A.shiftDown() and 10 or 1))
+      elseif row.change then row.change(dy, A.shiftDown()) end
+    end,
+  }
+end
+
+local function drawSettings()
   local lg = love.graphics
   local C = A.COL
-  A.box(14, 76, 556, A.H - 136, "AUTOSAMPLER  -  hardware synth -> multi-sample", S.col == 1)
-  lg.setFont(A.small)
+  W.panel(14, 76, 556, A.H - 136, "AUTOSAMPLER  -  hardware synth -> multi-sample")
+  if S.col == 1 then lg.setColor(C.accent[1], C.accent[2], C.accent[3], 0.7); lg.rectangle("line", 12.5, 74.5, 559, A.H - 133, 5, 5) end
   local rh = 29
+  local n = 0
+  local buttons = {}
   for i, row in ipairs(ROWS) do
-    local y = 102 + (i - 1) * rh
-    local sel = S.col == 1 and i == S.sel
     if row.button then
-      lg.setColor(sel and C.cursor or C.accent2)
-      lg.rectangle("fill", 22, y - 3, 170, rh - 4)
-      lg.setColor(sel and C.dark or C.text)
-      lg.print(row.label, 32, y + 4)
+      buttons[#buttons + 1] = i
     else
-      if sel then lg.setColor(C.cursor); lg.rectangle("fill", 22, y - 3, 540, rh - 4) end
-      lg.setColor(sel and C.dark or C.dim)
+      local y = 102 + n * rh
+      n = n + 1
+      local sel = S.col == 1 and i == S.sel
+      A.hit(22, y - 3, 540, rh - 4, rowHandlers(i, row))
+      lg.setFont(A.small)
+      lg.setColor(sel and C.cursor or C.text)
       lg.print(row.label, 32, y + 4)
-    end
-    local v = tostring(row.value())
-    if row.kind == "ip" then
-      local parts = {}
-      for n in v:gmatch("%d+") do parts[#parts + 1] = n end
-      local x = 220
-      for k = 1, #parts do
-        local txt = parts[k] .. (k < #parts and "." or "")
-        lg.setColor(sel and (k == S.octet and C.accent2 or C.dark) or (k == S.octet and C.accent or C.text))
+      if sel then lg.setColor(C.cursor); lg.polygon("fill", 22, y + 4, 22, y + 14, 28, y + 9) end
+      local v = tostring(row.value())
+      if row.kind == "ip" then
+        -- address: the selected number is shown inverted, click a number to pick it
+        W.lcdStrip(222, y - 2, 300, 26, "", false)
         lg.setFont(A.font)
-        lg.print(txt, x, y + 2)
-        x = x + A.font:getWidth(txt)
+        local x = 230
+        local k = 0
+        for part in v:gmatch("%d+") do
+          k = k + 1
+          local kk = k
+          local txt = part .. (k < 4 and "." or "")
+          local tw = A.font:getWidth(part)
+          if k == S.octet then
+            lg.setColor(0.06, 0.11, 0.03); lg.rectangle("fill", x - 2, y + 1, tw + 4, 20)
+            lg.setColor(0.55, 0.68, 0.20)
+          else
+            lg.setColor(0.06, 0.11, 0.03)
+          end
+          lg.print(part, x, y + 2)
+          lg.setColor(0.06, 0.11, 0.03); lg.print(k < 4 and "." or "", x + tw, y + 2)
+          A.hit(x - 2, y - 3, A.font:getWidth(txt) + 2, rh - 4, {
+            click = function(b, _, _, double)
+              S.col, S.sel, S.octet = 1, i, kk
+              if b == 1 and double then row.action() end
+            end,
+            wheel = function(dy) S.col, S.sel, S.octet = 1, i, kk; row.adjust(dy * (A.shiftDown() and 10 or 1)) end,
+          })
+          x = x + A.font:getWidth(txt)
+        end
+      else
+        W.lcdStrip(222, y - 2, 300, 26, v, false)
       end
-      lg.setFont(A.small)
-    else
-      lg.setColor((sel and not row.button) and C.dark or C.text)
-      lg.setFont(A.font)
-      lg.print(v:sub(1, 36), row.button and 206 or 220, y + 2)
-      lg.setFont(A.small)
+      -- hardware step buttons (manual address: change the selected number)
+      for d = -1, 1, 2 do
+        local bx = d < 0 and 196 or 526
+        W.stepButton(bx, y - 1, 22, 24, d, false)
+        local fn = function()
+          S.col, S.sel = 1, i
+          if row.adjust then row.adjust(d * (A.shiftDown() and 10 or 1)) elseif row.change then row.change(d, A.shiftDown()) end
+        end
+        A.hit(bx, y - 1, 22, 24, { click = function(b) if b == 1 then fn() end end, repeatFn = fn })
+      end
     end
   end
+  -- big action buttons
+  local by = 102 + n * rh + 14
+  for k, i in ipairs(buttons) do
+    local row = ROWS[i]
+    local bx, bw = 26 + (k - 1) * 272, 260
+    local running = S.st and S.st.state == "running"
+    local on = (k == 2 and running) or (k == 1 and S.test == "playing...")
+    W.ledButton(bx, by, bw, 40, row.label, on, { selected = S.col == 1 and S.sel == i })
+    A.hit(bx, by, bw, 40, rowHandlers(i, row))
+    lg.setFont(A.small); lg.setColor(C.dim)
+    local v = tostring(row.value())
+    while #v > 1 and A.small:getWidth(v) > bw do v = v:sub(1, -2) end
+    lg.print(v, bx + 4, by + 46)
+  end
+end
 
-  -- status panel
-  A.box(582, 76, 422, 286, "STATUS", false)
+local function drawStatus()
+  local col = W.AMBER
   local st = S.st
-  lg.setFont(A.font)
-  local stateTxt = not S.connected and "not connected" or (st and st.state or "...")
-  lg.setColor(S.connected and C.cursor or C.red)
-  lg.print(string.upper(stateTxt), 598, 106)
-  lg.setColor(C.text)
-  if st then
-    lg.print(st.note ~= "" and ("Note: " .. st.note) or "", 790, 106)
-    lg.setColor(C.dark); lg.rectangle("fill", 598, 134, 390, 16)
-    lg.setColor(C.accent); lg.rectangle("fill", 598, 134, 390 * (st.progress or 0), 16)
-    -- input level meter
-    local db = st.peak_db or -120
-    local f = max(0, min(1, (db + 60) / 60))
-    lg.setColor(C.dark); lg.rectangle("fill", 598, 158, 390, 10)
-    lg.setColor(db > -1 and C.red or C.good); lg.rectangle("fill", 598, 158, 390 * f, 10)
-    lg.setFont(A.small); lg.setColor(C.dim)
-    lg.print(string.format("last peak %.1f dB", db), 598, 172)
-    local log = st.log or {}
-    for k = max(1, #log - 7), #log do
-      lg.setColor(k == #log and C.text or C.dim)
-      lg.print(tostring(log[k]):sub(1, 60), 598, 192 + (k - max(1, #log - 7)) * 19)
+  W.crt(582, 76, 422, 290, "STATUS", col, function(w, h)
+    local lg = love.graphics
+    local stateTxt = not S.connected and "NOT CONNECTED" or string.upper(st and st.state or "...")
+    W.crtText(stateTxt, 12, 10, col, S.connected and 1 or (0.55 + 0.45 * math.abs(math.sin(love.timer.getTime() * 3))))
+    if st then
+      if st.note ~= "" then W.crtText("NOTE " .. st.note, 220, 10, col) end
+      -- progress bar
+      lg.setColor(col[1], col[2], col[3], 0.4); lg.rectangle("line", 12.5, 34.5, w - 25, 14)
+      lg.setColor(col[1], col[2], col[3], 0.9); lg.rectangle("fill", 14, 36, (w - 28) * (st.progress or 0), 11)
+      -- input level
+      local db = st.peak_db or -120
+      local f = max(0, min(1, (db + 60) / 60))
+      local segs = 30
+      for k = 1, segs do
+        local on = k / segs <= f
+        local hot = k > segs * 0.9
+        lg.setColor(col[1], hot and col[2] * 0.4 or col[2], col[3], on and 0.95 or 0.12)
+        lg.rectangle("fill", 14 + (k - 1) * (w - 28) / segs, 56, (w - 28) / segs - 2, 8)
+      end
+      W.crtText(string.format("LAST PEAK %.1f DB", db), 12, 70, col, 0.8)
+      local log = st.log or {}
+      for k = max(1, #log - 7), #log do
+        W.crtText(tostring(log[k]):sub(1, 52), 12, 92 + (k - max(1, #log - 7)) * 19, col, k == #log and 1 or 0.6)
+      end
+    else
+      local help = {
+        "1. ON YOUR COMPUTER RUN:",
+        "   python3 dragon_sampler.py",
+        "2. BRICK AND COMPUTER ON THE SAME WI-FI.",
+        "3. SYNTH MIDI (USB) -> COMPUTER,",
+        "   SYNTH AUDIO OUT -> AUDIO INTERFACE.",
+        "FOUND AUTOMATICALLY. IF NOT, SET",
+        "'MANUAL ADDRESS' AND PRESS A.",
+      }
+      for k, l in ipairs(help) do W.crtText(l, 12, 36 + (k - 1) * 20, col, 0.85) end
     end
-  else
-    lg.setFont(A.small); lg.setColor(C.dim)
-    local help = {
-      "1. On your computer run:  python3 dragon_sampler.py",
-      "2. Brick and computer on the same Wi-Fi network.",
-      "3. Synth MIDI (USB) -> computer, synth audio out ->",
-      "   your audio interface inputs.",
-      "The computer is found automatically; if not, type",
-      "its address in 'Manual address' and press A.",
-    }
-    for k, l in ipairs(help) do lg.print(l, 598, 134 + (k - 1) * 20) end
-  end
+  end, { curve = 0.04, scan = 0.16, bloom = 0.08 })
+end
 
-  -- library
-  A.box(582, 374, 422, A.H - 434, "LIBRARY ON COMPUTER  (A: download)", S.col == 2)
-  lg.setFont(A.font)
-  if S.download then
-    local d = S.download
-    lg.setColor(C.cursor)
-    lg.print(string.format("Downloading %s  %d/%d", d.item.name, d.idx, #d.item.files), 598, 402)
-    lg.setColor(C.dark); lg.rectangle("fill", 598, 426, 390, 12)
-    lg.setColor(C.accent); lg.rectangle("fill", 598, 426, 390 * (d.idx - 1) / max(1, #d.item.files), 12)
-  end
-  local top = S.download and 448 or 402
-  local nVis = floor((A.H - 70 - top) / 24)
+local function drawLibrary()
+  local lg = love.graphics
+  local col = W.GREEN
+  local x, y, w, h = 582, 376, 422, A.H - 436
+  local sx, sy = x + 14, y + 12
+  local top = S.download and 64 or 30
+  local rowH = 22
+  local nVis = floor((h - 42 - top - 6) / rowH)
   local first = max(1, min(S.libSel - floor(nVis / 2), #S.library - nVis + 1))
+  W.crt(x, y, w, h, "LIBRARY ON COMPUTER", col, function(cw, ch)
+    W.crtText(S.col == 2 and "A: DOWNLOAD   Y: REFRESH" or "LIBRARY", 10, 6, col, 0.8)
+    if S.download then
+      local d = S.download
+      W.crtText(string.format("LOADING %s  %d/%d", d.item.name:upper(), d.idx, #d.item.files), 10, 26, col)
+      lg.setColor(col[1], col[2], col[3], 0.4); lg.rectangle("line", 10.5, 46.5, cw - 21, 10)
+      lg.setColor(col); lg.rectangle("fill", 12, 48, (cw - 24) * (d.idx - 1) / max(1, #d.item.files), 7)
+    end
+    for i = first, min(#S.library, first + nVis - 1) do
+      local it = S.library[i]
+      local ry = top + (i - first) * rowH
+      local sel = S.col == 2 and i == S.libSel
+      if sel then lg.setColor(col[1], col[2], col[3], 0.85); lg.rectangle("fill", 6, ry - 1, cw - 12, rowH - 2) end
+      if sel then
+        lg.setFont(A.small); lg.setColor(0.02, 0.06, 0.03)
+        lg.print(it.name:upper():sub(1, 34), 12, ry + 3)
+        lg.print(string.format("%5.1f MB", (it.bytes or 0) / 1048576), cw - 70, ry + 3)
+      else
+        W.crtText(it.name:upper():sub(1, 34), 12, ry + 3, col, 0.9)
+        W.crtText(string.format("%5.1f MB", (it.bytes or 0) / 1048576), cw - 70, ry + 3, col, 0.6)
+      end
+    end
+    if #S.library == 0 then
+      W.crtText(S.connected and "EMPTY. SAMPLE SOMETHING, OR COPY .SF2 /" or "CONNECT TO SEE THE INSTRUMENTS", 10, top, col, 0.8)
+      W.crtText(S.connected and ".SFZ FOLDERS INTO DRAGONLIBRARY." or "ON YOUR COMPUTER.", 10, top + 18, col, 0.8)
+    end
+  end, { curve = 0.04, scan = 0.16, bloom = 0.08 })
   for i = first, min(#S.library, first + nVis - 1) do
     local it = S.library[i]
-    local y = top + (i - first) * 24
-    local sel = S.col == 2 and i == S.libSel
-    if sel then lg.setColor(C.cursor); lg.rectangle("fill", 590, y - 2, 406, 22) end
-    lg.setColor(sel and C.dark or C.text)
-    lg.print(it.name:sub(1, 30), 600, y)
-    lg.setColor(sel and C.dark or C.dim)
-    lg.print(string.format("%5.1f MB", (it.bytes or 0) / 1048576), 900, y)
+    local ry = sy + top + (i - first) * rowH
+    A.hit(sx + 6, ry - 1, w - 40, rowH - 2, {
+      click = function(b, _, _, double)
+        S.col, S.libSel = 2, i
+        if b == 1 and double and not S.download then S.startDownload(it) end
+      end,
+      wheel = function(dy) S.col = 2; S.libSel = clamp(S.libSel - dy, 1, max(1, #S.library), 1) end,
+    })
   end
-  if #S.library == 0 then
-    lg.setFont(A.small); lg.setColor(C.dim)
-    lg.print(S.connected and "Empty. Sample something, or copy .sf2 / .sfz folders" or "Connect to see instruments on your computer", 598, top)
-    if S.connected then lg.print("into the DragonLibrary folder on your computer.", 598, top + 18) end
-  end
+end
+
+function S.draw()
+  drawSettings()
+  drawStatus()
+  drawLibrary()
 end
 
 return S

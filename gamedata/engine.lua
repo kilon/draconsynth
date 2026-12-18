@@ -1,4 +1,4 @@
--- engine.lua : Dragon Synth audio engine
+-- engine.lua : DraconSynth audio engine
 -- synth + sample + multi-sample voices, ST3/Renoise style sequencer,
 -- per-track mixer (volume, pan, resonant low-pass filter, delay send), master ping-pong delay.
 -- Pure Lua. The host can provide:
@@ -27,8 +27,23 @@ local function newVoice()
     root = 48, tune = 0, rgain = 1, loopOn = false, ls = 1, le = 1,
     vol = 64, env = 0, stage = 0, relStep = 0, sweepT = 0,
     pan = 0.5, fx = nil, fxp = 0, mem = {}, level = 0, pending = nil,
+    tr = 0,                      -- layer transpose (semitones)
+    sub = {}, nsub = 0,          -- extra layer voices that follow this voice (instrument layers 2..16)
+    panOff = 0,                  -- a layer voice's pan relative to its main voice
   }
 end
+Engine.newVoice = newVoice
+
+-- most extra layer voices sounding at once over all tracks (CPU limit for the Brick)
+Engine.MAX_LAYER_VOICES = 24
+
+-- true while the voice or any of its layer voices still sounds
+local function alive(v)
+  if v.active then return true end
+  for j = 1, v.nsub do if v.sub[j].active then return true end end
+  return false
+end
+Engine.alive = alive
 
 function Engine.new(song, rate)
   local self = setmetatable({}, Engine)
@@ -89,12 +104,16 @@ end
 
 function Engine:stop(hard)
   self.playing = false
-  for c = 1, NUM_CH do
-    local v = self.voices[c]
+  local function halt(v)
     if v.active then
       if hard then v.active = false; v.stage = 0
       else v.stage = 4; v.relStep = v.env / max(1, 0.015 * self.rate) end
     end
+  end
+  for c = 1, NUM_CH do
+    local v = self.voices[c]
+    halt(v)
+    for j = 1, v.nsub do halt(v.sub[j]) end
     v.fx = nil; v.arpOff = 0; v.vibOff = 0; v.pending = nil
   end
   self.tcut = {}
@@ -149,42 +168,119 @@ local function pickRegion(regions, key, vel)
 end
 Engine.pickRegion = pickRegion
 
-function Engine:trigger(v, insIdx, note, vol)
-  local ins = self.song.instruments[insIdx]
-  if not ins then return end
-  v.ins, v.insIdx = ins, insIdx
+-- set up one voice to play one layer (the sound fields of an instrument or of one of its layers)
+function Engine:setupVoice(v, L, note, vol, vel)
+  local tnote = note + (L.transpose or 0)
+  v.ins = L
   v.note, v.pitch, v.target = note, note, note
+  v.tr = L.transpose or 0
   v.phase, v.pos = 0, 1
-  v.vol = vol or ins.vol
-  v.pan = (ins.pan + 32) / 64
+  v.vol = vol or L.vol
+  v.pan = (L.pan + 32) / 64
   v.sweepT, v.vibPos, v.arpOff, v.vibOff = 0, 0, 0, 0
   v.noise = random() * 2 - 1
   v.smp, v.root, v.tune, v.rgain, v.loopOn = nil, 48, 0, 1, false
-  if ins.wave == "sample" then
-    local smp = self:getSample(ins.sample)
-    if not smp then v.active = false; return end
-    v.smp, v.root, v.loopOn, v.ls, v.le = smp, ins.root or 48, ins.loop, 1, smp.len
-  elseif ins.wave == "multi" then
-    local m = self:getMulti(ins.multi, ins.preset)
-    if not m or #m.regions == 0 then v.active = false; return end
-    local vel = vol and min(127, floor(vol * 127 / 64 + 0.5)) or 100
-    local r = pickRegion(m.regions, note + 12, vel)
-    if not r then v.active = false; return end
+  v.active = false
+  if L.wave == "sample" then
+    local smp = self:getSample(L.sample)
+    if not smp then return false end
+    v.smp, v.root, v.loopOn, v.ls, v.le = smp, L.root or 48, L.loop, 1, smp.len
+    if L.loop and L.loopStart and L.loopEnd then
+      -- loop points from an imported module (frames, 1-based)
+      v.ls, v.le = L.loopStart, min(L.loopEnd, smp.len)
+      if v.le <= v.ls then v.loopOn = false end
+    end
+  elseif L.wave == "multi" then
+    local m = self:getMulti(L.multi, L.preset)
+    if not m or #m.regions == 0 then return false end
+    local r = pickRegion(m.regions, tnote + 12, vel)
+    if not r then return false end
     v.smp, v.root, v.tune, v.rgain = r.smp, r.root, r.tune, r.gain
-    v.loopOn = r.loop or ins.loop
+    v.loopOn = r.loop or L.loop
     v.ls, v.le = r.ls or 1, r.le or r.smp.len
     if v.le <= v.ls then v.loopOn = false end
     v.pan = min(1, max(0, v.pan + r.pan))
   end
-  if ins.a <= 0 then v.env, v.stage = 1, 2 else v.env, v.stage = 0, 1 end
+  if L.a <= 0 then v.env, v.stage = 1, 2 else v.env, v.stage = 0, 1 end
   v.active = true
+  return true
 end
 
-function Engine:release(v, ms)
+-- does layer L answer this note and velocity?
+local function layerPlays(L, note, vel)
+  return L and L.on ~= false
+    and note >= (L.keyLo or 0) and note <= (L.keyHi or 127)
+    and vel >= (L.velLo or 0) and vel <= (L.velHi or 127)
+end
+Engine.layerPlays = layerPlays
+
+-- extra layer voices sounding now, not counting voice `except`
+function Engine:layerVoices(except)
+  local n = 0
+  for c = 1, #self.voices do
+    local v = self.voices[c]
+    if v ~= except then
+      for j = 1, v.nsub do if v.sub[j].active then n = n + 1 end end
+    end
+  end
+  return n
+end
+
+-- start a note: every layer whose key range and velocity range contain it plays. The first one is the
+-- voice itself, the others become its layer voices and follow its pitch, volume and pan effects.
+function Engine:trigger(v, insIdx, note, vol)
+  local ins = self.song.instruments[insIdx]
+  if not ins then return end
+  v.insIdx = insIdx
+  local vel = vol and min(127, floor(vol * 127 / 64 + 0.5)) or 100
+  local main, nsub = false, 0
+  local room = nil
+  local layers = ins.layers
+  for k = 1, Song.MAX_LAYERS do
+    local L = (k == 1 and ins) or (layers and layers[k])
+    if layerPlays(L, note, vel) then
+      if not main then
+        main = self:setupVoice(v, L, note, vol, vel)
+      else
+        room = room or (Engine.MAX_LAYER_VOICES - self:layerVoices(v))
+        if nsub < room then
+          local sv = v.sub[nsub + 1]
+          if not sv then sv = newVoice(); v.sub[nsub + 1] = sv end
+          if self:setupVoice(sv, L, note, vol, vel) then
+            nsub = nsub + 1
+            sv.insIdx = insIdx
+            sv.panOff = sv.pan - 0.5
+          end
+        end
+      end
+    end
+  end
+  for j = nsub + 1, v.nsub do v.sub[j].active = false end
+  v.nsub = nsub
+  if not main then
+    -- no layer of its own sounded: the voice stays silent but carries its layer voices
+    v.active = false
+    v.ins = ins
+    v.note, v.pitch, v.target = note, note, note
+    v.vol = vol or ins.vol
+    v.pan = 0.5
+    v.arpOff, v.vibOff, v.vibPos = 0, 0, 0
+    if nsub == 0 then v.nsub = 0 end
+  end
+  -- layer voices keep their own pan as an offset from the main voice
+  for j = 1, nsub do local sv = v.sub[j]; sv.panOff = sv.pan - v.pan end
+end
+
+local function releaseOne(self, v, ms)
   if not v.active then return end
   local r = ms or (v.ins and v.ins.r) or 50
   v.stage = 4
   v.relStep = v.env / max(1, r * self.rate / 1000)
+end
+
+function Engine:release(v, ms)
+  releaseOne(self, v, ms)
+  for j = 1, v.nsub do releaseOne(self, v.sub[j], ms) end
 end
 
 function Engine:previewOn(insIdx, note, vol)
@@ -224,11 +320,17 @@ function Engine:rowStart(c, cell)
   elseif note then
     if fx == "Q" and p > 0 then
       v.pending = { note = note, ins = v.lastIns, vol = cell.vol, tick = p }
-    elseif fx == "G" and v.active then
+    elseif fx == "G" and alive(v) then
       v.target = note
     else
       self:trigger(v, v.lastIns, note, cell.vol)
-      if fx == "S" and v.smp then v.pos = 1 + floor(p / 256 * v.smp.len) end
+      if fx == "S" then
+        if v.smp then v.pos = 1 + floor(p / 256 * v.smp.len) end
+        for j = 1, v.nsub do
+          local sv = v.sub[j]
+          if sv.smp then sv.pos = 1 + floor(p / 256 * sv.smp.len) end
+        end
+      end
     end
   elseif cell.ins then
     local ins = self.song.instruments[cell.ins]
@@ -248,7 +350,7 @@ function Engine:tickFx(v)
     self:trigger(v, pd.ins, pd.note, pd.vol)
     if pd.vol then v.vol = pd.vol end
   end
-  if not fx or not v.active then return end
+  if not fx or not alive(v) then return end
   if fx == "J" then
     local k = t % 3
     v.arpOff = (k == 1 and floor(p / 16)) or (k == 2 and p % 16) or 0
@@ -363,7 +465,7 @@ function Engine:renderVoice(v, L, R, i0, n)
     if k % 16 == 0 then
       local sw = 0
       if sweep ~= 0 and v.sweepT < sweepSamples then sw = sweep * (1 - v.sweepT / sweepSamples) end
-      local p = v.pitch + v.arpOff + v.vibOff + sw + ins.detune / 100
+      local p = v.pitch + v.tr + v.arpOff + v.vibOff + sw + ins.detune / 100
       if smp then
         inc = 2 ^ ((p - v.root + v.tune / 100) / 12) * smp.rate / rate
       else
@@ -427,6 +529,24 @@ function Engine:renderVoice(v, L, R, i0, n)
   v.level = max(v.level, peak * (v.vol / 64) * v.rgain)
 end
 
+-- render a voice and its layer voices; layer voices follow the main voice's pitch, volume and pan
+function Engine:renderAll(v, L, R, i0, n)
+  local any = false
+  if v.active and v.ins then self:renderVoice(v, L, R, i0, n); any = true end
+  for j = 1, v.nsub do
+    local sv = v.sub[j]
+    if sv.active then
+      sv.pitch, sv.arpOff, sv.vibOff, sv.vol = v.pitch, v.arpOff, v.vibOff, v.vol
+      sv.pan = min(1, max(0, v.pan + sv.panOff))
+      sv.level = 0
+      self:renderVoice(sv, L, R, i0, n)
+      if sv.level > v.level then v.level = sv.level end
+      any = true
+    end
+  end
+  return any
+end
+
 -- RBJ low-pass biquad coefficients for a track
 local function filterCoefs(f, cut, res, rate)
   local key = cut * 1000 + res
@@ -474,14 +594,9 @@ function Engine:mix(L, R, n)
       chunk = min(chunk, max(1, ceil(self.tickLeft)))
     end
     for c = 1, NUM_CH do
-      local v = voices[c]
-      if v.active and v.ins then
-        self:renderVoice(v, CL[c], CR[c], i, chunk)
-        used[c] = true
-      end
+      if self:renderAll(voices[c], CL[c], CR[c], i, chunk) then used[c] = true end
     end
-    local pv = voices[PREVIEW]
-    if pv.active and pv.ins then self:renderVoice(pv, L, R, i, chunk) end
+    self:renderAll(voices[PREVIEW], L, R, i, chunk)
     if self.playing then self.tickLeft = self.tickLeft - chunk end
     i = i + chunk
   end
