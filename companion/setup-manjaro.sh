@@ -16,4 +16,4 @@ python -m venv "$HERE/.venv"
 echo
 echo "Done. Connect the synth (USB MIDI) and your audio interface, then run:"
 echo "  $HERE/run-sampler.sh --list      (shows MIDI outputs and audio inputs)"
-echo "  $HERE/run-sampler.sh             (waits for the Brick / desktop Dragon Synth)"
+echo "  $HERE/run-sampler.sh             (waits for the Brick / desktop DraconSynth)"

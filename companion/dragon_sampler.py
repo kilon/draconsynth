@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-Dragon Sampler - the computer side of Dragon Synth.
+Dragon Sampler - the computer side of DraconSynth.
 
 It plays notes on a hardware synth over MIDI, records the synth through your audio
 interface, cuts every note into its own WAV file and writes a multi-sample
 instrument (SFZ + WAVs, and optionally a SoundFont .sf2).
 
-Dragon Synth on the TrimUI Brick finds this program over Wi-Fi, lets you set it up
+DraconSynth on the TrimUI Brick finds this program over Wi-Fi, lets you set it up
 and start it from the Brick, and downloads the finished instrument.
 
   pip install numpy mido python-rtmidi sounddevice
@@ -871,7 +871,7 @@ def cli_sample(args):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Dragon Sampler - autosampler for Dragon Synth")
+    ap = argparse.ArgumentParser(description="Dragon Sampler - autosampler for DraconSynth")
     ap.add_argument("--list", action="store_true", help="list MIDI outputs and audio inputs")
     ap.add_argument("--port", type=int, default=HTTP_PORT)
     ap.add_argument("--library", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "DragonLibrary"),
