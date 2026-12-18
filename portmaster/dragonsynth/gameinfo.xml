@@ -1,9 +1,9 @@
 <?xml version="1.0"?>
 <gameList>
   <game>
-    <path>./Dragon Synth.sh</path>
-    <name>Dragon Synth</name>
-    <desc>An 8-track tracker in the style of Scream Tracker 3 and Renoise, with multi-samples and autosampling.</desc>
+    <path>./DraconSynth.sh</path>
+    <name>DraconSynth</name>
+    <desc>A 16-track tracker in the style of Scream Tracker 3 and Renoise, with 16-layer instruments, multi-samples, MOD/S3M/XM/IT import and autosampling.</desc>
     <developer>Claude</developer>
     <publisher>Homebrew</publisher>
     <genre>Music</genre>

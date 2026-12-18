@@ -1,5 +1,5 @@
 #!/bin/bash
-# Dragon Synth - tracker for the TrimUI Brick (PortMaster port, LOVE 11.5)
+# DraconSynth - tracker for the TrimUI Brick (PortMaster port, LOVE 11.5)
 
 XDG_DATA_HOME=${XDG_DATA_HOME:-$HOME/.local/share}
 
@@ -33,7 +33,7 @@ export SDL_GAMECONTROLLERCONFIG="$sdl_controllerconfig"
 export DRAGONSYNTH_FULLSCREEN=1
 
 if [ ! -f "$controlfolder/runtimes/love_11.5/love.txt" ]; then
-  echo "Dragon Synth: the LOVE 11.5 runtime was not found in $controlfolder/runtimes."
+  echo "DraconSynth: the LOVE 11.5 runtime was not found in $controlfolder/runtimes."
   echo "Update PortMaster (or install any LOVE-based port from it once) and try again."
   pm_finish
   exit 1
