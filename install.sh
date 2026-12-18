@@ -7,12 +7,14 @@ DEST="$HOME/.local/share/dragonsynth"
 
 mkdir -p "$DEST"
 # keep songs, samples and exports that are already there
-cp -r "$HERE/gamedata" "$HERE/companion" "$HERE/licenses" "$HERE/run-dragonsynth.sh" "$HERE/README.md" "$DEST/"
+cp -r "$HERE/gamedata" "$HERE/companion" "$HERE/licenses" "$HERE/run-dragonsynth.sh" "$HERE/README.md" "$HERE/dragonsynth.png" "$DEST/"
 [ -d "$HERE/lib" ] && cp -r "$HERE/lib" "$DEST/"
 chmod +x "$DEST/run-dragonsynth.sh" "$DEST/companion/"*.sh "$DEST"/lib/*.AppImage 2>/dev/null || true
 
 mkdir -p "$HOME/.local/share/applications" "$HOME/.local/share/icons/hicolor/256x256/apps"
 cp "$HERE/dragonsynth.png" "$HOME/.local/share/icons/hicolor/256x256/apps/dragonsynth.png"
+# a stale icon cache hides new icons: refresh it (the menu entries also use the icon's full path)
+gtk-update-icon-cache -f -t -q "$HOME/.local/share/icons/hicolor" >/dev/null 2>&1 || true
 cat > "$HOME/.local/share/applications/dragonsynth.desktop" <<DESK
 [Desktop Entry]
 Type=Application
@@ -20,7 +22,7 @@ Name=DraconSynth
 GenericName=Music Tracker
 Comment=Tracker and multi-sampler (same as the TrimUI Brick version)
 Exec=$DEST/run-dragonsynth.sh
-Icon=dragonsynth
+Icon=$DEST/dragonsynth.png
 Terminal=false
 Categories=AudioVideo;Audio;Music;
 DESK
@@ -30,7 +32,7 @@ Type=Application
 Name=Dragon Sampler
 Comment=Autosample hardware synths for DraconSynth
 Exec=$DEST/companion/run-sampler.sh
-Icon=dragonsynth
+Icon=$DEST/dragonsynth.png
 Terminal=true
 Categories=AudioVideo;Audio;Music;
 DESK
