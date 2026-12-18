@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<gameList>
+  <game>
+    <path>./Dragon Synth.sh</path>
+    <name>Dragon Synth</name>
+    <desc>An 8-track tracker in the style of Scream Tracker 3 and Renoise, with multi-samples and autosampling.</desc>
+    <developer>Claude</developer>
+    <publisher>Homebrew</publisher>
+    <genre>Music</genre>
+    <image>./dragonsynth/screenshot.png</image>
+  </game>
+</gameList>

@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "name": "dragonsynth.zip",
+  "items": ["Dragon Synth.sh", "dragonsynth"],
+  "items_opt": [],
+  "attr": {
+    "title": "Dragon Synth",
+    "porter": ["Claude"],
+    "desc": "Dragon Synth: an 8-track tracker in the style of Scream Tracker 3 and Renoise, with SFZ/SF2 multi-samples, a mixer with filters and delay, and Wi-Fi autosampling of hardware synths.",
+    "desc_md": null,
+    "inst": "Ready to run. Put samples, SFZ folders and SF2 files in ports/dragonsynth/gamedata/samples.",
+    "inst_md": null,
+    "genres": ["other"],
+    "image": null,
+    "rtr": true,
+    "exp": false,
+    "runtime": null,
+    "store": [],
+    "availability": "full",
+    "reqs": [],
+    "arch": ["aarch64", "armhf", "x86_64"]
+  }
+}

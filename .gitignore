@@ -1,0 +1,6 @@
+gamedata/songs/*
+!gamedata/songs/README.txt
+gamedata/exports/*
+!gamedata/exports/README.txt
+__pycache__/
+*.zip
