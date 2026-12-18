@@ -67,6 +67,7 @@ function Engine.new(song, rate)
     self.flt[c] = { lx1 = 0, lx2 = 0, ly1 = 0, ly2 = 0, rx1 = 0, rx2 = 0, ry1 = 0, ry2 = 0, key = nil }
   end
   self.SL, self.SR = {}, {}
+  self.fxctx = {}
   self.dlen = floor(self.rate * 3)
   self.DL, self.DR = {}, {}
   for i = 0, self.dlen - 1 do self.DL[i] = 0; self.DR[i] = 0 end
@@ -115,7 +116,9 @@ function Engine:stop(hard)
     halt(v)
     for j = 1, v.nsub do halt(v.sub[j]) end
     v.fx = nil; v.arpOff = 0; v.vibOff = 0; v.pending = nil
+    if hard then v.units = nil end
   end
+  if hard then self.voices[PREVIEW].units = nil end
   self.tcut = {}
 end
 
@@ -176,34 +179,117 @@ function Engine:setupVoice(v, L, note, vol, vel)
   v.tr = L.transpose or 0
   v.phase, v.pos = 0, 1
   v.vol = vol or L.vol
+  v.rel = v.rel or 1
   v.pan = (L.pan + 32) / 64
   v.sweepT, v.vibPos, v.arpOff, v.vibOff = 0, 0, 0, 0
   v.noise = random() * 2 - 1
   v.smp, v.root, v.tune, v.rgain, v.loopOn = nil, 48, 0, 1, false
   v.active = false
-  if L.wave == "sample" then
-    local smp = self:getSample(L.sample)
-    if not smp then return false end
-    v.smp, v.root, v.loopOn, v.ls, v.le = smp, L.root or 48, L.loop, 1, smp.len
-    if L.loop and L.loopStart and L.loopEnd then
-      -- loop points from an imported module (frames, 1-based)
-      v.ls, v.le = L.loopStart, min(L.loopEnd, smp.len)
+  -- module state
+  local ph, nz = v.ph, v.nz
+  if not ph then ph, nz = {}, {}; v.ph, v.nz = ph, nz end
+  for j = 1, Song.NUM_VA do ph[j] = 0; nz[j] = random() * 2 - 1 end
+  v.fb1, v.fb2 = 0, 0
+  v.ic1, v.ic2 = 0, 0
+  -- filter, pitch and modulation envelopes (block rate)
+  v.fe, v.fst, v.frs = 0, 1, 0
+  v.pe, v.pst, v.prs = 0, 1, 0
+  v.me, v.mst, v.mrs = 0, 1, 0
+  v.ic3, v.ic4, v.lz = 0, 0, 0
+  self:setupMod(v, L, tnote, vel)
+  if L.osc == "sample" then
+    if L.wave == "multi" then
+      local m = self:getMulti(L.multi, L.preset)
+      if not m or #m.regions == 0 then return false end
+      local r = pickRegion(m.regions, tnote + 12, vel)
+      if not r then return false end
+      v.smp, v.root, v.tune, v.rgain = r.smp, r.root, r.tune, r.gain
+      v.loopOn = r.loop or L.loop
+      v.ls, v.le = r.ls or 1, r.le or r.smp.len
       if v.le <= v.ls then v.loopOn = false end
+      v.pan = min(1, max(0, v.pan + r.pan))
+    else
+      local smp = self:getSample(L.sample)
+      if not smp then return false end
+      v.smp, v.root, v.loopOn, v.ls, v.le = smp, L.root or 48, L.loop, 1, smp.len
+      if L.loop and L.loopStart and L.loopEnd then
+        -- loop points from an imported module (frames, 1-based)
+        v.ls, v.le = L.loopStart, min(L.loopEnd, smp.len)
+        if v.le <= v.ls then v.loopOn = false end
+      end
     end
-  elseif L.wave == "multi" then
-    local m = self:getMulti(L.multi, L.preset)
-    if not m or #m.regions == 0 then return false end
-    local r = pickRegion(m.regions, tnote + 12, vel)
-    if not r then return false end
-    v.smp, v.root, v.tune, v.rgain = r.smp, r.root, r.tune, r.gain
-    v.loopOn = r.loop or L.loop
-    v.ls, v.le = r.ls or 1, r.le or r.smp.len
-    if v.le <= v.ls then v.loopOn = false end
-    v.pan = min(1, max(0, v.pan + r.pan))
   end
   if L.a <= 0 then v.env, v.stage = 1, 2 else v.env, v.stage = 0, 1 end
   v.active = true
   return true
+end
+
+-- modulation matrix: sources and destinations by number (see Song.MX_SOURCES / MX_DESTS)
+local SRC_ID = { lfo1 = 1, lfo2 = 2, lfo3 = 3, lfo4 = 4, lfo5 = 5, lfo6 = 6, aenv = 7, fenv = 8, penv = 9, menv = 10,
+  vel = 11, key = 12, rand = 13 }
+local DST_ID = { pitch = 1, fine = 2, cut = 3, res = 4, drive = 5, level = 6, pan = 7, wtpos = 8, fmfb = 9,
+  lfo1rate = 10, lfo2rate = 11, lfo3rate = 12, lfo4rate = 13, lfo5rate = 14, lfo6rate = 15,
+  fx1 = 16, fx2 = 17, fx3 = 18, fx4 = 19, fx5 = 20, fx6 = 21 }
+Engine.NUM_DST = 21
+Engine.SRC_ID, Engine.DST_ID = SRC_ID, DST_ID
+
+-- the LFO frequency in Hz (tempo sync: 4 rows per beat at speed 6)
+function Engine:lfoHz(o)
+  local beats = Song.LFO_SYNC_BEATS[o.sync]
+  if beats then return self.bpm * 6 / max(1, self.speed) / 60 / beats end
+  return Song.lfoHz(o.rate)
+end
+
+-- the matrix cells that do something become a route list; LFOs start at their phase
+function Engine:setupMod(v, L, note, vel)
+  local routes = v.routes or {}
+  v.routes = routes
+  local use = v.luse or {}
+  v.luse = use
+  for k = 1, 6 do use[k] = false end
+  local n = 0
+  local mx = L.mx
+  if mx then
+    for i = 1, Song.MX_SIZE do
+      local si = SRC_ID[mx.src[i]]
+      local row = mx.amt[i]
+      if si and row then
+        for j = 1, Song.MX_SIZE do
+          local di = DST_ID[mx.dst[j]]
+          local a = row[j] or 0
+          if di and a ~= 0 then
+            n = n + 1
+            local e = routes[n]
+            if not e then e = {}; routes[n] = e end
+            e.s, e.d, e.a = si, di, a / 100
+            if si <= 6 then use[si] = true end
+          end
+        end
+      end
+    end
+  end
+  v.nroutes = n
+  local dv = v.dv
+  if not dv then dv = {}; v.dv = dv end
+  for j = 1, Engine.NUM_DST do dv[j] = 0 end
+  if n == 0 then return end
+  local sv = v.srcv
+  if not sv then sv = {}; v.srcv = sv end
+  for k = 1, 13 do sv[k] = 0 end
+  sv[11] = (vel or 100) / 127
+  sv[12] = max(-1, min(1, (note - 48) / 48))
+  sv[13] = random() * 2 - 1
+  local lph, l0, l1, ldone = v.lph or {}, v.lsh0 or {}, v.lsh1 or {}, v.ldone or {}
+  v.lph, v.lsh0, v.lsh1, v.ldone = lph, l0, l1, ldone
+  for k = 1, Song.NUM_LFO do
+    local o = L.lfos and L.lfos[k]
+    if o and use[k] then
+      local ph0 = (o.phase or 0) / 100
+      if o.mode == "free" then ph0 = ph0 + (self.clock or 0) * self:lfoHz(o) end
+      lph[k] = ph0 - floor(ph0)
+      l0[k], l1[k], ldone[k] = random() * 2 - 1, random() * 2 - 1, false
+    end
+  end
 end
 
 -- does layer L answer this note and velocity?
@@ -226,13 +312,59 @@ function Engine:layerVoices(except)
   return n
 end
 
+-- FM routing inside one note: an FM layer whose TARGET is another sounding layer of the same note
+-- modulates that layer's phase instead of playing out loud. Modulators render before their targets.
+local CAN_TAKE_FM = { fm = true, wt = true, add = true }
+local function depthOf(x)
+  local d, guard = 0, 0
+  while x.modTo and guard < Song.MAX_LAYERS do d = d + 1; x = x.modTo; guard = guard + 1 end
+  return d
+end
+function Engine:route(v, main, nsub)
+  local grp = v.order or {}
+  v.order = grp
+  for i = #grp, 1, -1 do grp[i] = nil end
+  if main then grp[1] = v end
+  for j = 1, nsub do grp[#grp + 1] = v.sub[j] end
+  local any = false
+  for _, x in ipairs(grp) do x.modTo = nil; x.hasModIn = false end
+  for _, x in ipairs(grp) do
+    local t = x.ins.osc == "fm" and (x.ins.fmTarget or 0) or 0
+    if t > 0 then
+      for _, y in ipairs(grp) do
+        if y ~= x and y.layerK == t and CAN_TAKE_FM[y.ins.osc] then
+          x.modTo = y; y.hasModIn = true; y.modIn = y.modIn or {}
+          any = true
+          break
+        end
+      end
+    end
+  end
+  if not any then v.norder = 0; return end
+  -- a loop (A modulates B modulates A) is cut at the second link
+  for _, x in ipairs(grp) do
+    local seen, y = {}, x
+    while y.modTo do
+      seen[y] = true
+      if seen[y.modTo] then y.modTo = nil; break end
+      y = y.modTo
+    end
+  end
+  for _, x in ipairs(grp) do x.depth = depthOf(x) end
+  table.sort(grp, function(p, q) if p.depth ~= q.depth then return p.depth > q.depth end return (p.layerK or 0) < (q.layerK or 0) end)
+  v.norder = #grp
+end
+
 -- start a note: every layer whose key range and velocity range contain it plays. The first one is the
 -- voice itself, the others become its layer voices and follow its pitch, volume and pan effects.
+-- Every layer keeps its own volume as a ratio to layer 1's (v.rel), so volume effects move them together.
 function Engine:trigger(v, insIdx, note, vol)
   local ins = self.song.instruments[insIdx]
   if not ins then return end
   v.insIdx = insIdx
   local vel = vol and min(127, floor(vol * 127 / 64 + 0.5)) or 100
+  local nvol = vol or ins.vol
+  local base = max(1, ins.vol)
   local main, nsub = false, 0
   local room = nil
   local layers = ins.layers
@@ -240,15 +372,19 @@ function Engine:trigger(v, insIdx, note, vol)
     local L = (k == 1 and ins) or (layers and layers[k])
     if layerPlays(L, note, vel) then
       if not main then
-        main = self:setupVoice(v, L, note, vol, vel)
+        v.rel = L.vol / base
+        main = self:setupVoice(v, L, note, nvol, vel)
+        v.layerK = k
       else
         room = room or (Engine.MAX_LAYER_VOICES - self:layerVoices(v))
         if nsub < room then
           local sv = v.sub[nsub + 1]
           if not sv then sv = newVoice(); v.sub[nsub + 1] = sv end
-          if self:setupVoice(sv, L, note, vol, vel) then
+          sv.rel = L.vol / base
+          if self:setupVoice(sv, L, note, nvol, vel) then
             nsub = nsub + 1
             sv.insIdx = insIdx
+            sv.layerK = k
             sv.panOff = sv.pan - 0.5
           end
         end
@@ -262,20 +398,26 @@ function Engine:trigger(v, insIdx, note, vol)
     v.active = false
     v.ins = ins
     v.note, v.pitch, v.target = note, note, note
-    v.vol = vol or ins.vol
+    v.vol = nvol
     v.pan = 0.5
     v.arpOff, v.vibOff, v.vibPos = 0, 0, 0
-    if nsub == 0 then v.nsub = 0 end
   end
   -- layer voices keep their own pan as an offset from the main voice
   for j = 1, nsub do local sv = v.sub[j]; sv.panOff = sv.pan - v.pan end
+  self:route(v, main, nsub)
 end
 
 local function releaseOne(self, v, ms)
   if not v.active then return end
-  local r = ms or (v.ins and v.ins.r) or 50
+  local L = v.ins
+  local r = ms or (L and L.r) or 50
   v.stage = 4
   v.relStep = v.env / max(1, r * self.rate / 1000)
+  -- the other envelopes fall from where they are
+  local bm = 16000 / self.rate
+  v.fst, v.frs = 4, v.fe / max(1, (ms or L.fr or 200) / bm)
+  v.pst, v.prs = 4, v.pe / max(1, (ms or L.pr or 100) / bm)
+  v.mst, v.mrs = 4, v.me / max(1, (ms or L.mr or 200) / bm)
 end
 
 function Engine:release(v, ms)
@@ -438,110 +580,512 @@ end
 
 ------------------------------------------------------------------ rendering
 
-function Engine:renderVoice(v, L, R, i0, n)
-  local ins = v.ins
-  local rate = self.rate
-  local att = 1 / max(1, ins.a * rate / 1000)
-  local sus = ins.s / 100
-  local dec = (1 - sus) / max(1, ins.d * rate / 1000)
-  local wave = ins.wave
-  local volMul = (v.vol / 64) * self.master * v.rgain
-  local lg = min(1, 2 * (1 - v.pan)) * volMul
-  local rg = min(1, 2 * v.pan) * volMul
-  local env, stage, phase = v.env, v.stage, v.phase
-  local relStep = v.relStep
-  local sweepSamples = max(1, ins.sweepMs * rate / 1000)
-  local sweep = ins.sweep
-  local smp = v.smp
-  local data, len, pos = nil, 0, v.pos
-  local loopOn, ls, le = v.loopOn, v.ls, v.le
-  if smp then data, len = smp.data, smp.len end
-  local noise = v.noise
-  local inc = 0
-  local peak = 0
-  local s = 0
-
-  for k = 0, n - 1 do
-    if k % 16 == 0 then
-      local sw = 0
-      if sweep ~= 0 and v.sweepT < sweepSamples then sw = sweep * (1 - v.sweepT / sweepSamples) end
-      local p = v.pitch + v.tr + v.arpOff + v.vibOff + sw + ins.detune / 100
-      if smp then
-        inc = 2 ^ ((p - v.root + v.tune / 100) / 12) * smp.rate / rate
-      else
-        local f = BASE_FREQ * 2 ^ ((p - 48) / 12)
-        if wave == "noise" then inc = min(1, f * 16 / rate) else inc = f / rate end
-      end
-      v.sweepT = v.sweepT + 16
-    end
-
-    if stage == 1 then
-      env = env + att
-      if env >= 1 then env = 1; stage = 2 end
-    elseif stage == 2 then
-      env = env - dec
-      if env <= sus then env = sus; stage = 3 end
-    elseif stage == 4 then
-      env = env - relStep
-      if env <= 0 then env = 0; stage = 0 end
-    end
-    if stage == 3 and sus <= 0 then stage = 0 end
-    if stage == 0 then break end
-
-    if smp then
-      local ip = floor(pos)
-      if loopOn then
-        if ip > le then
-          local span = le - ls + 1
-          while ip > le do pos = pos - span; ip = floor(pos) end
-        end
-      elseif ip > len then
-        stage = 0
-        break
-      end
-      local a = data[ip]
-      s = a + (data[ip + 1] - a) * (pos - ip)
-      pos = pos + inc
-    else
-      phase = phase + inc
-      if phase >= 1 then
-        phase = phase - floor(phase)
-        if wave == "noise" then noise = random() * 2 - 1 end
-      end
-      if wave == "square" then s = phase < 0.5 and 0.5 or -0.5
-      elseif wave == "pulse25" then s = phase < 0.25 and 0.5 or -0.5
-      elseif wave == "pulse12" then s = phase < 0.125 and 0.5 or -0.5
-      elseif wave == "saw" then s = (2 * phase - 1) * 0.6
-      elseif wave == "tri" then s = (phase < 0.5) and (4 * phase - 1) or (3 - 4 * phase)
-      elseif wave == "sine" then s = sin(phase * TWO_PI)
-      else s = noise * 0.6 end
-    end
-
-    s = s * env
-    local idx = i0 + k
-    L[idx] = L[idx] + s * lg
-    R[idx] = R[idx] + s * rg
-    if s > peak then peak = s elseif -s > peak then peak = -s end
+-- block-rate ADSR used by the filter, pitch and modulation envelopes; bm = block length in ms
+local function envStep(e, st, rs, a, d, s, bm)
+  if st == 1 then
+    if a <= 0 then e = 1; st = 2 else e = e + bm / a; if e >= 1 then e = 1; st = 2 end end
   end
+  if st == 2 then
+    if d <= 0 then e = s; st = 3 else e = e - (1 - s) * bm / d; if e <= s then e = s; st = 3 end end
+  elseif st == 4 then
+    e = e - rs
+    if e <= 0 then e = 0; st = 0 end
+  end
+  return e, st
+end
+Engine.envStep = envStep
 
-  v.env, v.stage, v.phase, v.pos, v.noise = env, stage, phase, pos, noise
-  if stage == 0 then v.active = false end
-  v.level = max(v.level, peak * (v.vol / 64) * v.rgain)
+-- sine lookup (1024 points, linear interpolation)
+local SN = 1024
+local SINT = {}
+for i = 0, SN do SINT[i] = sin(TWO_PI * i / SN) end
+
+local S = {}        -- one block of raw oscillator output
+for i = 1, 16 do S[i] = 0 end
+local sqrt, tan, PI = math.sqrt, math.tan, math.pi
+local Synth = require("synth")
+
+-- naive VA waveforms (same levels as the original single oscillator)
+local function vaPass(w, m, phase, inc, g, noise, add)
+  if w == "noise" then
+    for k = 1, m do
+      phase = phase + inc
+      if phase >= 1 then phase = phase - floor(phase); noise = random() * 2 - 1 end
+      S[k] = (add and S[k] or 0) + noise * 0.6 * g
+    end
+    return phase, noise
+  end
+  local pw = (w == "pulse25" and 0.25) or (w == "pulse12" and 0.125) or 0.5
+  for k = 1, m do
+    phase = phase + inc
+    if phase >= 1 then phase = phase - floor(phase) end
+    local s
+    if w == "saw" then s = (2 * phase - 1) * 0.6
+    elseif w == "tri" then s = (phase < 0.5) and (4 * phase - 1) or (3 - 4 * phase)
+    elseif w == "sine" then
+      local x = phase * SN; local i = floor(x); local a = SINT[i]
+      s = a + (SINT[i + 1] - a) * (x - i)
+    else s = phase < pw and 0.5 or -0.5 end
+    S[k] = (add and S[k] or 0) + s * g
+  end
+  return phase, noise
 end
 
--- render a voice and its layer voices; layer voices follow the main voice's pitch, volume and pan
+local function fmWave(w, x)
+  x = x - floor(x)
+  if w == "sine" then
+    local y = x * SN; local i = floor(y); local a = SINT[i]
+    return a + (SINT[i + 1] - a) * (y - i)
+  elseif w == "tri" then return (x < 0.5) and (4 * x - 1) or (3 - 4 * x)
+  elseif w == "saw" then return 2 * x - 1
+  else return x < 0.5 and 0.7 or -0.7 end
+end
+
+-- FM depth: a modulator at full volume moves its target's phase by this many cycles
+Engine.FM_DEPTH = 1.6
+
+-- soft saturation (tanh-like, exact at 0, limits to +-1)
+local function sat(x)
+  if x > 3 then return 1 elseif x < -3 then return -1 end
+  local x2 = x * x
+  return x * (27 + x2) / (27 + 9 * x2)
+end
+Engine.sat = sat
+
+-- one block (bm ms) of LFO k of voice v; rm = rate modulation in octaves / 3
+local function lfoStep(self, v, o, k, bm, rm, tms)
+  local hz = self:lfoHz(o)
+  if rm ~= 0 then hz = hz * 2 ^ (max(-1, min(1, rm)) * 3) end
+  local ph = v.lph[k]
+  if o.mode == "once" and v.ldone[k] then
+    ph = 0.99999
+  else
+    ph = ph + hz * bm / 1000
+    if ph >= 1 then
+      if o.mode == "once" then ph = 0.99999; v.ldone[k] = true
+      else ph = ph - floor(ph); v.lsh0[k] = v.lsh1[k]; v.lsh1[k] = random() * 2 - 1 end
+    end
+  end
+  v.lph[k] = ph
+  local w = o.wave
+  local y
+  if w == "sine" then y = sin(ph * TWO_PI)
+  elseif w == "tri" then y = (ph < 0.25 and 4 * ph) or (ph < 0.75 and 2 - 4 * ph) or (4 * ph - 4)
+  elseif w == "saw" then y = 2 * ph - 1
+  elseif w == "ramp" then y = 1 - 2 * ph
+  elseif w == "square" then y = ph < 0.5 and 1 or -1
+  elseif w == "sh" then y = v.lsh1[k]
+  else local a, b = v.lsh0[k], v.lsh1[k]; y = a + (b - a) * (0.5 - 0.5 * cos(math.pi * ph)) end
+  local d, f = o.delay or 0, o.fade or 0
+  if tms < d then y = 0 elseif f > 0 and tms < d + f then y = y * (tms - d) / f end
+  return y
+end
+Engine.lfoStep = lfoStep
+
+local FTYPE = { lp = 1, hp = 2, bp = 3, notch = 4 }
+local FMODEL = { svf = 1, svf24 = 2, ladder = 3, ms20 = 4 }
+
+-- render one voice. Output goes to L/R, or into the phase-modulation input of the voice it modulates.
+function Engine:renderVoice(v, outL, outR, i0, n)
+  local L = v.ins
+  local rate = self.rate
+  local osc = L.osc
+  local att = 1 / max(1, L.a * rate / 1000)
+  local sus = L.s / 100
+  local dec = (1 - sus) / max(1, L.d * rate / 1000)
+  local env, stage, relStep = v.env, v.stage, v.relStep
+  local bm = 16000 / rate
+  local baseVol = (v.vol / 64) * v.rgain * (v.rel or 1)
+  local master = self.master
+  local modTo = v.modTo
+  local modBuf = modTo and modTo.active and modTo.modIn or nil
+  local silentMod = modTo and not modBuf    -- target already stopped: the modulator is not heard either
+  local modIn = v.hasModIn and v.modIn or nil
+  local mdest, menv = L.mdest, (L.menv or 0) / 100
+  local cut0, fenvAmt = L.cut or 100, L.fenv or 0
+  local res0, drive0, ktrack = L.res or 0, L.drive or 0, (L.ktrack or 0) / 100
+  local ftype, fmodel = FTYPE[L.ftype] or 1, FMODEL[L.fmodel] or 1
+  local ic1, ic2, ic3, ic4, lz = v.ic1 or 0, v.ic2 or 0, v.ic3 or 0, v.ic4 or 0, v.lz or 0
+  local fa, fd, fs = L.fa or 0, L.fd or 300, (L.fs or 0) / 100
+  local pa, pd, ps, penv = L.pa or 0, L.pd or 200, (L.ps or 0) / 100, L.penv or 0
+  local ma, md, ms = L.ma or 0, L.md or 500, (L.ms or 0) / 100
+  local sweepSamples = max(1, (L.sweepMs or 100) * rate / 1000)
+  local sweep = L.sweep or 0
+  local detune = (L.detune or 0) / 100
+  -- modulation matrix
+  local nroutes, routes, dv, srcv, luse, lfos = v.nroutes or 0, v.routes, v.dv, v.srcv, v.luse, L.lfos
+  local modCutRes = false
+  for i = 1, nroutes do local d = routes[i].d; if d >= 3 and d <= 5 then modCutRes = true end end
+  local filterOn = L.fon ~= false and (ftype ~= 1 or fmodel ~= 1 or cut0 < 100 or fenvAmt ~= 0 or drive0 > 0 or modCutRes
+    or (menv ~= 0 and mdest == "cut"))
+
+  -- module setup
+  local smp, data, len, pos, loopOn, ls, le = v.smp, nil, 0, v.pos, v.loopOn, v.ls, v.le
+  local tbl, atbl, nva, oscs
+  if osc == "sample" then
+    if not smp then v.active = false; return end
+    data, len = smp.data, smp.len
+  elseif osc == "wt" then
+    tbl = Synth.getTable(L.wt or "BASIC", self.loadSample)
+  elseif osc == "add" then
+    atbl = Synth.additiveTable(L)
+  elseif osc ~= "fm" then
+    oscs = L.oscs
+    nva = 0
+    for j = 1, #oscs do local o = oscs[j]; if o.on and o.level > 0 then nva = nva + 1 end end
+  end
+  local phase = v.phase
+  local fb1, fb2 = v.fb1 or 0, v.fb2 or 0
+  local peak = 0
+  local k0 = 0
+
+  while k0 < n do
+    local m = min(16, n - k0)
+    -- envelopes and pitch for this block
+    local fe, pe, me
+    fe, v.fst = envStep(v.fe, v.fst, v.frs, fa, fd, fs, bm); v.fe = fe
+    pe, v.pst = envStep(v.pe, v.pst, v.prs, pa, pd, ps, bm); v.pe = pe
+    me, v.mst = envStep(v.me, v.mst, v.mrs, ma, md, ms, bm); v.me = me
+    local age = v.sweepT
+    -- LFOs and the modulation matrix (dv[d] = sum of source x amount for destination d)
+    if nroutes > 0 then
+      local tms = age * 1000 / rate
+      for k = 1, 6 do
+        if luse[k] then srcv[k] = lfoStep(self, v, lfos[k], k, bm, dv[9 + k], tms) end
+      end
+      srcv[7], srcv[8], srcv[9], srcv[10] = env, fe, pe, me
+      for j = 1, 21 do dv[j] = 0 end
+      for i = 1, nroutes do
+        local e = routes[i]
+        dv[e.d] = dv[e.d] + srcv[e.s] * e.a
+      end
+    end
+    local mod = menv * me
+    local sw = 0
+    if sweep ~= 0 and age < sweepSamples then sw = sweep * (1 - age / sweepSamples) end
+    local p = v.pitch + v.tr + v.arpOff + v.vibOff + sw + detune + penv * pe
+    if mdest == "fine" then p = p + mod end
+    if nroutes > 0 then p = p + dv[1] * 12 + dv[2] end
+    local lvl = baseVol
+    if mdest == "level" then lvl = lvl * max(0, 1 + mod) end
+    local pan = v.pan
+    if mdest == "pan" then pan = pan + mod * 0.5 end
+    if nroutes > 0 then
+      if dv[6] ~= 0 then lvl = lvl * max(0, 1 + dv[6]) end
+      pan = pan + dv[7] * 0.5
+    end
+    pan = min(1, max(0, pan))
+    local lg = min(1, 2 * (1 - pan)) * lvl * master
+    local rg = min(1, 2 * pan) * lvl * master
+    v.sweepT = age + m
+    local ended = false
+    local base = i0 + k0 - 1     -- output index of S[1] is base + 1
+
+    -- oscillator block into S[1..m]
+    if osc == "sample" then
+      local inc = 2 ^ ((p - v.root + v.tune / 100) / 12) * smp.rate / rate
+      for k = 1, m do
+        local ip = floor(pos)
+        if loopOn then
+          if ip > le then
+            local span = le - ls + 1
+            while ip > le do pos = pos - span; ip = floor(pos) end
+          end
+        elseif ip > len then
+          ended = true
+          for j = k, m do S[j] = 0 end
+          break
+        end
+        local a = data[ip]
+        S[k] = a + (data[ip + 1] - a) * (pos - ip)
+        pos = pos + inc
+      end
+    elseif osc == "fm" or osc == "wt" or osc == "add" then
+      local f = BASE_FREQ * 2 ^ ((p - 48) / 12)
+      if osc == "fm" then
+        local inc = f * (L.fmRatio or 1) / rate
+        local fbv = (L.fmFb or 0) / 100
+        if mdest == "fb" then fbv = fbv + mod end
+        if nroutes > 0 then fbv = fbv + dv[9] end
+        fbv = min(1, max(0, fbv)) * 0.3
+        local w = L.fmWave or "sine"
+        for k = 1, m do
+          phase = phase + inc
+          if phase >= 1 then phase = phase - floor(phase) end
+          local x = phase + fbv * (fb1 + fb2)
+          if modIn then x = x + modIn[base + k] end
+          local s = fmWave(w, x)
+          fb2, fb1 = fb1, s
+          S[k] = s
+        end
+      else
+        local inc = f / rate
+        local A, B, ff
+        if atbl then
+          A, B, ff = atbl, atbl, 0
+        else
+          local nf = tbl.n
+          local wp = (L.wtPos or 0) + (L.wtScan or 0) * min(1, age / max(1, (L.wtScanMs or 1000) * rate / 1000))
+          if mdest == "wtpos" then wp = wp + mod * 100 end
+          if nroutes > 0 then wp = wp + dv[8] * 100 end
+          wp = min(100, max(0, wp))
+          local fp = wp / 100 * (nf - 1)
+          local fi = floor(fp)
+          ff = fp - fi
+          A, B = tbl[fi], tbl[min(nf - 1, fi + 1)]
+        end
+        local NT = Synth.N
+        for k = 1, m do
+          phase = phase + inc
+          if phase >= 1 then phase = phase - floor(phase) end
+          local x = phase
+          if modIn then x = x + modIn[base + k]; x = x - floor(x) end
+          x = x * NT
+          local i = floor(x)
+          local fr = x - i
+          local a = A[i] + (A[i + 1] - A[i]) * fr
+          if ff > 0 then
+            local b = B[i] + (B[i + 1] - B[i]) * fr
+            a = a + (b - a) * ff
+          end
+          S[k] = a * 0.7
+        end
+      end
+    else
+      -- VA: up to 6 oscillators, mixed so one oscillator at level 100 plays at the original level
+      local f = BASE_FREQ * 2 ^ ((p - 48) / 12)
+      local ph, nz = v.ph, v.nz
+      local scale = nva > 0 and 1 / sqrt(nva) or 0
+      local first = true
+      for j = 1, #oscs do
+        local o = oscs[j]
+        if o.on and o.level > 0 then
+          local fj = f * 2 ^ ((o.coarse + o.fine / 100) / 12)
+          local inc = (o.wave == "noise") and min(1, fj * 16 / rate) or fj / rate
+          ph[j], nz[j] = vaPass(o.wave, m, ph[j], inc, o.level / 100 * scale, nz[j], not first)
+          first = false
+        end
+      end
+      if first then for k = 1, m do S[k] = 0 end end
+    end
+
+    -- per-voice filter: models 1 clean 12 dB SVF, 2 clean 24 dB (two SVFs), 3 ladder 24 dB, 4 MS-20 style 12 dB
+    local fmode = 0
+    local a1, a2, a3, kq, G, lk, dg, dn, b1, b2, b3
+    if filterOn then
+      local c = cut0 + fenvAmt * fe + ktrack * (p - 48) * 12.5 / 12
+      local r, dr = res0, drive0
+      if mdest == "cut" then c = c + mod * 100 end
+      if nroutes > 0 then c = c + dv[3] * 100; r = r + dv[4] * 100; dr = dr + dv[5] * 100 end
+      c = min(100, max(0, c)); r = min(100, max(0, r)) / 100; dr = min(100, max(0, dr)) / 100
+      if dr > 0 then dg, dn = 1 + dr * 7, 1 / (1 + dr * 1.2) end
+      if c < 100 or ftype ~= 1 or fmodel ~= 1 then
+        fmode = fmodel
+        local fc = min(rate * 0.45, 40 * 2 ^ (c / 100 * 8))
+        local g = tan(PI * fc / rate)
+        if fmodel == 3 then
+          G = g / (1 + g)
+          lk = 3.9 * r
+        else
+          kq = fmodel == 4 and (2 - 1.96 * r) or (2 - 1.9 * r)
+          a1 = 1 / (1 + g * (g + kq))
+          a2 = g * a1
+          a3 = g * a2
+          -- 24 dB: the second stage is a plain Butterworth (resonance comes from the first)
+          b1 = 1 / (1 + g * (g + 1.414))
+          b2 = g * b1
+          b3 = g * b2
+        end
+      end
+    end
+
+    for k = 1, m do
+      if stage == 1 then
+        env = env + att
+        if env >= 1 then env = 1; stage = 2 end
+      elseif stage == 2 then
+        env = env - dec
+        if env <= sus then env = sus; stage = 3 end
+      elseif stage == 4 then
+        env = env - relStep
+        if env <= 0 then env = 0; stage = 0 end
+      end
+      if stage == 3 and sus <= 0 then stage = 0 end
+      if stage == 0 then break end
+      local s = S[k]
+      if dg then s = sat(s * dg) * dn end
+      if fmode == 1 or fmode == 2 or fmode == 4 then
+        local v3 = s - ic2
+        local v1 = a1 * ic1 + a2 * v3
+        local v2 = ic2 + a2 * ic1 + a3 * v3
+        ic1 = 2 * v1 - ic1
+        ic2 = 2 * v2 - ic2
+        if fmode == 4 then ic1 = sat(ic1) end
+        local x = s
+        if ftype == 1 then s = v2 elseif ftype == 2 then s = x - kq * v1 - v2
+        elseif ftype == 3 then s = v1 else s = x - kq * v1 end
+        if fmode == 2 then
+          v3 = s - ic4
+          v1 = b1 * ic3 + b2 * v3
+          v2 = ic4 + b2 * ic3 + b3 * v3
+          ic3 = 2 * v1 - ic3
+          ic4 = 2 * v2 - ic4
+          x = s
+          if ftype == 1 then s = v2 elseif ftype == 2 then s = x - 1.414 * v1 - v2
+          elseif ftype == 3 then s = v1 * 1.414 else s = x - 1.414 * v1 end
+        end
+      elseif fmode == 3 then
+        -- 4 one-pole stages with global feedback; the stages mix into HP / BP / notch
+        local u = sat((s - lk * lz) * (1 + lk * 0.25))
+        local t = (u - ic1) * G; local y1 = t + ic1; ic1 = y1 + t
+        t = (y1 - ic2) * G; local y2 = t + ic2; ic2 = y2 + t
+        t = (y2 - ic3) * G; local y3 = t + ic3; ic3 = y3 + t
+        t = (y3 - ic4) * G; local y4 = t + ic4; ic4 = y4 + t
+        lz = y4
+        if ftype == 1 then s = y4
+        elseif ftype == 2 then s = u - 4 * y1 + 6 * y2 - 4 * y3 + y4
+        elseif ftype == 3 then s = 4 * (y2 - 2 * y3 + y4)
+        else s = u - 2 * (y1 - y2) end
+      end
+      s = s * env
+      local idx = base + k
+      if modBuf then
+        modBuf[idx] = modBuf[idx] + s * lvl * Engine.FM_DEPTH
+      elseif not silentMod then
+        outL[idx] = outL[idx] + s * lg
+        outR[idx] = outR[idx] + s * rg
+        if s > peak then peak = s elseif -s > peak then peak = -s end
+      end
+    end
+    if ended then stage = 0 end
+    if stage == 0 then break end
+    k0 = k0 + m
+  end
+
+  v.env, v.stage, v.phase, v.pos = env, stage, phase, pos
+  v.fb1, v.fb2 = fb1, fb2
+  if ic1 ~= ic1 or ic2 ~= ic2 or ic3 ~= ic3 or ic4 ~= ic4 or lz ~= lz then ic1, ic2, ic3, ic4, lz = 0, 0, 0, 0, 0 end
+  v.ic1, v.ic2, v.ic3, v.ic4, v.lz = ic1, ic2, ic3, ic4, lz
+  if stage == 0 then v.active = false end
+  v.level = max(v.level, peak * (v.vol / 64) * v.rgain * (v.rel or 1))
+end
+
+-- per-layer effects: a voice whose layer has effects renders into an FX unit (one per track and layer),
+-- the unit runs the chain and adds the result to the track. Units keep sounding after the note (tails).
+local AFX = require("afx")
+local function unitFor(self, v, x)
+  local units = v.units
+  if not units then units = {}; v.units = units end
+  local k = x.layerK or 1
+  local u = units[k]
+  if not u then
+    u = { bl = {}, br = {}, st = {}, live = false, quiet = 0 }
+    units[k] = u
+  end
+  if u.L ~= x.ins then u.L = x.ins; u.st = {} end
+  u.voice = x
+  return u
+end
+
+local function runUnit(self, u, L, R, i0, n, fresh)
+  local bl, br = u.bl, u.br
+  local i1 = i0 + n - 1
+  if not fresh then for i = i0, i1 do bl[i] = 0; br[i] = 0 end end
+  local fx = u.L.afx
+  local x = u.voice
+  local ctx = self.fxctx
+  ctx.rate = self.rate
+  ctx.bpm = self.bpm * 6 / max(1, self.speed)
+  ctx.freq = BASE_FREQ * 2 ^ (((x.pitch or 48) + (x.tr or 0) - 48) / 12)
+  local tail = 0.05
+  for j = 1, #fx do
+    local f = fx[j]
+    if f.type ~= "off" then
+      local st = u.st[j]
+      if not st or st.type ~= f.type then st = AFX.newState(f.type, self.rate); u.st[j] = st end
+      ctx.mixMod = (x.nroutes or 0) > 0 and x.dv[15 + j] or 0
+      AFX.process(f, st, bl, br, i0, n, ctx)
+      tail = max(tail, AFX.tail(f))
+    end
+  end
+  local pk = 0
+  for i = i0, i1 do
+    local l, r = bl[i], br[i]
+    if l ~= l or r ~= r then l, r = 0, 0; u.st = {} end
+    L[i] = L[i] + l
+    R[i] = R[i] + r
+    if l > pk then pk = l elseif -l > pk then pk = -l end
+  end
+  if fresh and x.active then u.quiet = 0
+  elseif pk < 2e-4 then u.quiet = u.quiet + n else u.quiet = 0 end
+  if u.quiet > tail * self.rate then u.live = false; u.st = {} end
+  return pk
+end
+
+-- render voice x (of channel voice v) straight to L/R, or into its FX unit
+function Engine:renderOne(v, x, L, R, i0, n)
+  if Song.hasAfx(x.ins) and not x.modTo then
+    local u = unitFor(self, v, x)
+    if not u.fresh then
+      local bl, br = u.bl, u.br
+      for i = i0, i0 + n - 1 do bl[i] = 0; br[i] = 0 end
+      u.fresh, u.live = true, true
+    end
+    self:renderVoice(x, u.bl, u.br, i0, n)
+  else
+    self:renderVoice(x, L, R, i0, n)
+  end
+end
+
+-- render a voice and its layer voices; layer voices follow the main voice's pitch, volume and pan.
+-- With FM routing the voices render in v.order (modulators first).
 function Engine:renderAll(v, L, R, i0, n)
   local any = false
-  if v.active and v.ins then self:renderVoice(v, L, R, i0, n); any = true end
   for j = 1, v.nsub do
     local sv = v.sub[j]
     if sv.active then
       sv.pitch, sv.arpOff, sv.vibOff, sv.vol = v.pitch, v.arpOff, v.vibOff, v.vol
       sv.pan = min(1, max(0, v.pan + sv.panOff))
       sv.level = 0
-      self:renderVoice(sv, L, R, i0, n)
-      if sv.level > v.level then v.level = sv.level end
-      any = true
+    end
+  end
+  local units = v.units
+  if units then for _, u in pairs(units) do u.fresh = false end end
+  local one = self.renderOne
+  if (v.norder or 0) > 0 then
+    local grp = v.order
+    for g = 1, v.norder do
+      local x = grp[g]
+      if x.hasModIn then local mi = x.modIn; for i = i0, i0 + n - 1 do mi[i] = 0 end end
+    end
+    for g = 1, v.norder do
+      local x = grp[g]
+      if x.active and x.ins then
+        one(self, v, x, L, R, i0, n)
+        any = true
+        if x ~= v and x.level > v.level then v.level = x.level end
+      end
+    end
+  else
+    if v.active and v.ins then one(self, v, v, L, R, i0, n); any = true end
+    for j = 1, v.nsub do
+      local sv = v.sub[j]
+      if sv.active then
+        one(self, v, sv, L, R, i0, n)
+        if sv.level > v.level then v.level = sv.level end
+        any = true
+      end
+    end
+  end
+  units = v.units
+  if units then
+    for _, u in pairs(units) do
+      if u.live and Song.hasAfx(u.L) then
+        runUnit(self, u, L, R, i0, n, u.fresh)
+        any = true
+      else
+        u.live = false
+      end
     end
   end
   return any
@@ -583,6 +1127,7 @@ function Engine:mix(L, R, n)
   end
   for c = 1, #voices do voices[c].level = 0 end
 
+  self.clock = (self.clock or 0) + n / self.rate
   local i = 1
   while i <= n do
     local chunk = n - i + 1

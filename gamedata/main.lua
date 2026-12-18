@@ -16,7 +16,9 @@ A.screens.mixer      = require("scr_mixer")
 A.screens.sampler    = require("scr_sampler")
 A.screens.file       = require("scr_file")
 
-local RATE, BUF, W, H = A.RATE, A.BUF, A.W, A.H
+local RATE, BUF = A.RATE, A.BUF
+local BW, BH = A.BASE_W, A.BASE_H     -- standard layout size (the Brick's screen)
+local W, H = BW, BH                   -- current layout size: grows with wide or tall desktop windows
 local NUM_CH = Song.NUM_CH
 local clamp = Song.clamp
 local floor, min, max = math.floor, math.min, math.max
@@ -155,7 +157,9 @@ local function press(btn)
     return
   end
   if btn == "menu" then
-    if A.screen == "pattern" then A.screens.pattern.openMenu() else A.goScreen("file") end
+    -- screens with a menu of their own open it; the others go to the File screen
+    local scr = A.screens[A.screen]
+    if scr and scr.openMenu then scr.openMenu() else A.goScreen("file") end
     return
   end
   dispatch("press", btn)
@@ -276,6 +280,7 @@ function A.makeGraphics(sc)
     A.gothSmall = font("PirataOne-Regular.ttf", 17)
   end
   canvas = lg.newCanvas(W, H, { dpiscale = sc })
+  A.canvasW, A.canvasH = W, H
   Widgets.setScale(sc)
 end
 
@@ -285,7 +290,7 @@ local DESKTOP = os.getenv("DRAGONSYNTH_FULLSCREEN") ~= "1"
 function A.resetWindow()
   if not DESKTOP then return end
   if love.window.getFullscreen and love.window.getFullscreen() then love.window.setFullscreen(false) end
-  love.window.updateMode(W, H)
+  love.window.updateMode(BW, BH)
   A.say("Window reset to 1024 x 768 (100%)")
 end
 
@@ -314,8 +319,11 @@ function love.load()
     if ok2 then A.ptr = p end
   end
 
-  A.setSong(Song.demo(), nil)
-  A.say("Welcome to DraconSynth - START plays the demo, SELECT switches screens, tap X for the block menu")
+  -- start with the first demo song (an empty song if the demos are missing)
+  local demos = A.listDemos()
+  if not (demos[1] and A.loadDemo(demos[1])) then A.newSong() end
+  if A.floppy then A.floppy:stop() end
+  A.say("Welcome to DraconSynth - START plays the demo, SELECT switches screens, FILE has 12 demo songs")
 end
 
 function love.update(dt)
@@ -435,13 +443,14 @@ local function drawHeader()
   local sx, sy, sw, sh = W - 186, 6, 178, 52
   -- window size reset button (desktop only)
   if DESKTOP then
-    local bx, by = 806, 6
-    local scaled = math.abs((A.uiScale or 1) - 1) > 0.004
+    local bx, by = W - 218, 6
+    local scaled = math.abs((A.uiScale or 1) - 1) > 0.004 or W ~= BW or H ~= BH
     lg.setColor(scaled and { 0.36, 0.14, 0.04 } or C.panel2); lg.rectangle("fill", bx, by, 28, 22, 3, 3)
     lg.setColor(scaled and C.accent or C.line); lg.rectangle("line", bx + 0.5, by + 0.5, 27, 21, 3, 3)
     lg.setFont(A.small); lg.setColor(scaled and C.cursor or C.dim); lg.print("1:1", bx + 4, by + 4)
     A.hit(bx, by, 28, 22, {
-      hover = function() A.tip = string.format("Reset the window to 1024 x 768 (now %d%%)   Ctrl+0", floor((A.uiScale or 1) * 100 + 0.5)) end,
+      hover = function() A.tip = string.format("Reset the window to 1024 x 768 (now %d%%, layout %d x %d)   Ctrl+0",
+        floor((A.uiScale or 1) * 100 + 0.5), W, H) end,
       click = function(b) if b == 1 then A.resetWindow() end end,
     })
   end
@@ -512,8 +521,11 @@ end
 
 function love.draw()
   local ww, wh = lg.getDimensions()
-  local sc = max(0.25, min(ww / W, wh / H))
-  if math.abs(sc - (A.uiScale or 1)) > 0.004 then A.makeGraphics(sc) end
+  -- the scale follows the narrower side; the layout grows to fill the rest, so there are no black bars
+  local sc = max(0.25, min(ww / BW, wh / BH))
+  W, H = max(BW, floor(ww / sc + 0.001)), max(BH, floor(wh / sc + 0.001))
+  A.W, A.H = W, H
+  if math.abs(sc - (A.uiScale or 1)) > 0.004 or A.canvasW ~= W or A.canvasH ~= H then A.makeGraphics(sc) end
   A.hits = {}
   lg.setCanvas(canvas)
   lg.clear(C.bg)

@@ -13,7 +13,7 @@ local ITEMS = {
   { id = "save", label = "Save" },
   { id = "saveas", label = "Save as new file" },
   { id = "new", label = "New empty song", confirm = true },
-  { id = "demo", label = "Load demo song", confirm = true },
+  { id = "demo", label = "Demo songs (12)..." },
   { id = "export", label = "Export song to WAV" },
   { id = "quit", label = "Quit DraconSynth", confirm = true },
 }
@@ -21,6 +21,9 @@ local ITEMS = {
 local function entries()
   local list = {}
   for _, it in ipairs(ITEMS) do list[#list + 1] = it end
+  for _, f in ipairs(F.demos or {}) do
+    list[#list + 1] = { id = "loaddemo", file = f, label = "Demo  " .. A.demoTitle(f), confirm = true }
+  end
   for _, f in ipairs(F.files) do
     local ext = (f:match("%.(%w+)$") or ""):lower()
     if ext == "dsy" or ext == "btk" then
@@ -39,8 +42,9 @@ function F.enter()
   local exts = { dsy = true, btk = true }
   for k in pairs(require("modimport").EXT) do exts[k] = true end
   F.files = A.listFiles("songs", exts, 2)
+  F.demos = A.listDemos()
   F.confirm = nil
-  F.sel = min(F.sel, #ITEMS + #F.files)
+  F.sel = min(F.sel, #ITEMS + #F.demos + #F.files)
 end
 
 local function activate(e)
@@ -55,12 +59,32 @@ local function activate(e)
   if e.id ~= "quit" then F.busyUntil = love.timer.getTime() + 0.9 end
   if e.id == "save" then A.saveSong(false); F.enter()
   elseif e.id == "saveas" then A.saveSong(true); F.enter()
-  elseif e.id == "new" then A.setSong(Song.new(), nil); A.say("New song")
-  elseif e.id == "demo" then A.setSong(Song.demo(), nil); A.say("Demo song loaded")
+  elseif e.id == "new" then A.newSong()
+  elseif e.id == "demo" then F.demoMenu()
+  elseif e.id == "loaddemo" then A.loadDemo(e.file)
   elseif e.id == "export" then A.startExport()
   elseif e.id == "quit" then love.event.quit()
   elseif e.id == "load" then A.loadSong(e.file)
   elseif e.id == "import" then A.importModule(e.file) end
+end
+
+-- the demo songs as a list (A on the DEMO SONGS button)
+function F.demoMenu()
+  local items = {}
+  for _, f in ipairs(A.listDemos()) do
+    items[#items + 1] = { label = A.demoTitle(f), fn = function()
+      if A.dirty then
+        A.openMenu("UNSAVED CHANGES - LOAD " .. A.demoTitle(f):upper() .. "?", {
+          { label = "Load the demo (changes are lost)", fn = function() A.loadDemo(f) end },
+          { label = "Cancel", fn = function() end },
+        })
+      else
+        A.loadDemo(f)
+      end
+    end }
+  end
+  if #items == 0 then A.say("No demo songs found (gamedata/demos)"); return end
+  A.openMenu("DEMO SONGS  -  each about 6 minutes", items)
 end
 
 function F.press(b)
@@ -88,7 +112,7 @@ F.help = {
   "Songs + MOD/S3M/XM/IT modules: gamedata/songs   WAV exports: gamedata/exports   samples, SFZ and SF2: gamedata/samples",
 }
 
-local BUTTON_LABEL = { save = "SAVE", saveas = "SAVE AS NEW FILE", new = "NEW SONG", demo = "LOAD DEMO SONG",
+local BUTTON_LABEL = { save = "SAVE", saveas = "SAVE AS NEW FILE", new = "NEW SONG", demo = "DEMO SONGS (12)",
   export = "EXPORT TO WAV", quit = "QUIT" }
 
 local function clickEntry(i, list, single)
@@ -133,7 +157,11 @@ function F.draw()
   -- left: drive, LCD and the action buttons
   W.panel(20, 76, 404, A.H - 136, "DISK")
   drawDrive(40, 100, 364)
-  local files = #F.files
+  -- the directory: demo songs first, then the user's songs and modules
+  local dir = {}
+  for _, f in ipairs(F.demos or {}) do dir[#dir + 1] = { path = "demos/" .. f, name = f, demo = true } end
+  for _, f in ipairs(F.files) do dir[#dir + 1] = { path = "songs/" .. f, name = f } end
+  local files = #dir
   local name = (A.fileName or "untitled"):upper():gsub("%.DSY$", "")
   W.lcd(40, 206, 364, 66, { ("SONG " .. name):sub(1, 18), (A.dirty and "MODIFIED" or "SAVED") ..
     string.rep(" ", 18 - #(A.dirty and "MODIFIED" or "SAVED") - #tostring(files) - 6) .. files .. " FILES" }, 18)
@@ -148,7 +176,7 @@ function F.draw()
   W.watermark(168, 650, 54, 0.35)
   -- right: directory listing on an amber CRT, in the style of an 80s home computer
   local col = W.AMBER
-  local x, y, w, h = 440, 76, 564, A.H - 136
+  local x, y, w, h = 440, 76, 564 + A.extraW(), A.H - 136
   local sx, sy = x + 14, y + 12
   local rowH = 22
   local top = 40
@@ -161,12 +189,14 @@ function F.draw()
     lg.setFont(A.font); lg.setColor(0.08, 0.04, 0.0)
     lg.print('0 "DRACONSYNTH SONGS" DS 2A', 16, 10)
     for k = first, min(files, first + nVis - 1) do
-      local f = F.files[k]
+      local d = dir[k]
+      local f = d.name
       local ry = top + (k - first) * rowH
-      local info = love.filesystem.getInfo("songs/" .. f)
+      local info = love.filesystem.getInfo(d.path)
       local blocks = info and info.size and math.ceil(info.size / 254) or 0
       local base, ext = f:match("^(.*)%.(%w+)$")
-      local line = string.format("%-5d%-24s%s", blocks, '"' .. (base or f):upper():sub(1, 20) .. '"', (ext or ""):upper())
+      local line = string.format("%-5d%-24s%s", blocks, '"' .. (base or f):upper():sub(1, 20) .. '"',
+        d.demo and "DEMO" or (ext or ""):upper())
       if k == fsel then
         lg.setColor(col[1], col[2], col[3], 0.9); lg.rectangle("fill", 10, ry, cw - 20, rowH - 2)
         lg.setFont(A.font); lg.setColor(0.08, 0.04, 0.0); lg.print(line, 16, ry + 2)
@@ -178,7 +208,7 @@ function F.draw()
     local by = top + max(1, min(files, nVis)) * rowH + 8
     if files == 0 then W.crtText("NO SAVED SONGS YET.", 16, top + 4, col); by = top + 30 end
     lg.setFont(A.font); lg.setColor(col[1] * 0.7 + 0.3, col[2] * 0.7 + 0.3, col[3] * 0.7 + 0.3)
-    lg.print(string.format("%d SONGS.", files), 16, by)
+    lg.print(string.format("%d SONGS (%d DEMOS).", files, #(F.demos or {})), 16, by)
     lg.print("READY.", 16, by + 24)
     if floor(love.timer.getTime() * 2) % 2 == 0 then lg.rectangle("fill", 16, by + 48, 10, 16) end
   end, { curve = 0.04, scan = 0.16, bloom = 0.08 })

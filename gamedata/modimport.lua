@@ -879,7 +879,7 @@ function Import.convert(m, opts)
         if sd and #sd.data > 1 and k < Song.MAX_LAYERS then
           k = k + 1
           local L = Song.getLayer(it, k)
-          L.wave = "sample"
+          L.osc, L.wave = "sample", "sample"
           L.sample = opts.samplePath and opts.samplePath(z.sample, sd) or nil
           L.root = max(0, min(Song.MAX_NOTE, sd.root or 48))
           L.vol = sd.vol or 64

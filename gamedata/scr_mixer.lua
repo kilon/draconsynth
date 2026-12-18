@@ -9,8 +9,35 @@ local clamp = Song.clamp
 local NUM_CH = Song.NUM_CH
 
 M.strip, M.param = 1, 1
-M.bank = 0          -- 0: tracks 1-8 on screen, 1: tracks 9-16 (the strip under the cursor decides)
-local VIS = 8
+M.off = 0           -- tracks scrolled off to the left; the MASTER strip always stays on screen
+local VIS = 8        -- track strips on screen: 8 on the Brick, more in a wide window (all 16 once they fit)
+local function updateVis()
+  VIS = math.max(8, math.min(NUM_CH, math.floor((A.W - 14 - 112) / 112)))
+  M.off = max(0, min(NUM_CH - VIS, M.off))
+  return VIS
+end
+M.visibleStrips = updateVis
+
+-- keep the selected track's strip on screen
+local function follow()
+  updateVis()
+  if M.strip <= NUM_CH then
+    if M.strip <= M.off then M.off = M.strip - 1
+    elseif M.strip > M.off + VIS then M.off = M.strip - VIS end
+  end
+  M.off = max(0, min(NUM_CH - VIS, M.off))
+  M.lastStrip = M.strip
+end
+
+-- scroll the strips by d tracks; the selection moves along if it would leave the screen
+function M.scroll(d)
+  updateVis()
+  M.off = max(0, min(NUM_CH - VIS, M.off + d))
+  if M.strip <= NUM_CH then
+    if M.strip <= M.off then M.strip = M.off + 1 elseif M.strip > M.off + VIS then M.strip = M.off + VIS end
+  end
+  M.lastStrip = M.strip
+end
 
 local TRACK_PARAMS = {
   { key = "vol", label = "VOL", lo = 0, hi = 64, step = 1, big = 8 },
@@ -75,8 +102,9 @@ end
 local function select(s, i) M.strip = s; if i then M.param = i end end
 
 function M.press(b)
-  if b == "l1" then M.strip = (M.strip - 2) % (NUM_CH + 1) + 1
-  elseif b == "r1" then M.strip = M.strip % (NUM_CH + 1) + 1
+  if b == "l1" then M.strip = (M.strip - 2) % (NUM_CH + 1) + 1; follow()
+  elseif b == "r1" then M.strip = M.strip % (NUM_CH + 1) + 1; follow()
+  elseif (b == "l2" or b == "r2") then M.scroll(b == "l2" and -1 or 1)
   elseif b == "y" then
     if A.held.x then
       if M.strip <= NUM_CH then A.engine.solo[M.strip] = not A.engine.solo[M.strip] end
@@ -106,10 +134,10 @@ function M.dir(d)
   else change(d); if A.held.a then A.aUsed = true end end
 end
 
-M.mouseHelp = "Mouse: drag knobs up/down (Shift: fine) and faders   wheel: change   click MUTE/SOLO   right/double-click: reset value"
+M.mouseHelp = "Mouse: drag knobs and faders   wheel: change   track bar below: click a track, wheel or < > scrolls   right/double-click: reset"
 
 M.help = {
-  "L1/R1: choose track 1-16 (or MASTER; the bank of 8 follows)   up/down: control   left/right: change (hold A = bigger)   B: reset",
+  "L1/R1: choose track 1-16 or MASTER (the strips scroll along)   L2/R2: scroll the strips   up/down: control   left/right: change   B: reset",
   "X: mute track   X+Y: solo   Y: play pattern   START: play song   Effect Zxx in a pattern sweeps the track filter",
 }
 
@@ -167,17 +195,22 @@ function M.draw()
   local sw = 102
   local x0 = 14
   local solo = e:anySolo()
-  if M.strip <= NUM_CH then M.bank = floor((M.strip - 1) / VIS) end
+  updateVis()
+  if M.strip ~= M.lastStrip then follow() end
+  local off = M.off
+  local PH = A.H - 162                 -- strip height; the track bar sits below
+  local bot = 76 + PH
   for slot = 1, VIS + 1 do
-    local s = slot > VIS and NUM_CH + 1 or M.bank * VIS + slot
+    local s = slot > VIS and NUM_CH + 1 or off + slot
     local x = x0 + (slot - 1) * (sw + 10)
     local master = s > NUM_CH
     local focus = s == M.strip
-    W.panel(x, 76, sw, A.H - 136, master and "MASTER" or ("TRACK " .. s))
+    W.panel(x, 76, sw, PH, master and "MASTER" or ("TRACK " .. s))
     if focus then
-      lg.setColor(C.accent[1], C.accent[2], C.accent[3], 0.7); lg.rectangle("line", x - 1.5, 74.5, sw + 3, A.H - 133, 5, 5)
+      lg.setColor(C.accent[1], C.accent[2], C.accent[3], 0.7); lg.rectangle("line", x - 1.5, 74.5, sw + 3, PH + 3, 5, 5)
     end
-    A.hit(x, 76, sw, A.H - 136, { click = function() select(s) end })
+    A.hit(x, 76, sw, PH, { click = function() select(s) end, wheel = function(dy)
+      if A.shiftDown() then M.scroll(dy > 0 and -1 or 1) end end })
     local ps = master and MASTER_PARAMS or TRACK_PARAMS
     local selIdx = focus and min(M.param, #ps) or nil
 
@@ -201,7 +234,7 @@ function M.draw()
     local vi = master and 4 or 1
     local vp = ps[vi]
     local vol = valueOf(s, vp)
-    local fy, fh = 318, 270
+    local fy, fh = 318, bot - 120 - 318
     local hi = master and 100 or vp.hi
     W.fader(x + 34, fy, fh, vol / hi, { label = master and "MASTER" or "VOL", value = fmt(vp, vol), selected = selIdx == vi })
     controlHit(s, vi, vp, x + 4, fy - 12, 58, fh + 24, fy, fh, hi)
@@ -223,27 +256,60 @@ function M.draw()
         local i = k == 1 and 6 or 7
         local on = e[key][s] and true or false
         local bx = x + (k == 1 and 6 or 52)
-        W.ledButton(bx, 628, 44, 36, key == "mute" and "MUTE" or "SOLO", on, { selected = selIdx == i })
-        A.hit(bx, 628, 44, 36, { click = function(b)
+        W.ledButton(bx, bot - 80, 44, 36, key == "mute" and "MUTE" or "SOLO", on, { selected = selIdx == i })
+        A.hit(bx, bot - 80, 44, 36, { click = function(b)
           select(s, i)
           if b == 1 then e[key][s] = not e[key][s] elseif b == 2 then e[key][s] = false end
         end })
       end
     else
-      -- track bank buttons (the Brick changes banks with L1/R1)
-      for k = 0, 1 do
-        local bx = x + 6 + k * 46
-        W.ledButton(bx, 628, 44, 36, k == 0 and "1-8" or "9-16", M.bank == k, {})
-        A.hit(bx, 628, 44, 36, { click = function(b)
-          if b ~= 1 then return end
-          M.bank = k
-          if M.strip <= NUM_CH then M.strip = k * VIS + 1 + (M.strip - 1) % VIS end
-        end })
+      -- scroll buttons (L2/R2 on the Brick); not needed once all 16 fit
+      if VIS < NUM_CH then
+        for k = -1, 1, 2 do
+          local bx = x + (k < 0 and 6 or 52)
+          W.stepButton(bx, bot - 80, 44, 36, k, (k < 0 and off == 0) or (k > 0 and off >= NUM_CH - VIS))
+          A.hit(bx, bot - 80, 44, 36, { click = function(b) if b == 1 then M.scroll(k) end end,
+            repeatFn = function() M.scroll(k) end })
+        end
       end
     end
     -- peak readout
-    W.lcdStrip(x + 6, 676, sw - 12, 30, db > -48 and string.format("%3ddB", floor(db + 0.5)) or " -inf", db <= -48)
+    W.lcdStrip(x + 6, bot - 32, sw - 12, 30, db > -48 and string.format("%3ddB", floor(db + 0.5)) or " -inf", db <= -48)
   end
+
+  -- track bar: all 16 tracks and MASTER; the ones on screen are lit; click jumps, wheel / < > scroll
+  local y = bot + 6
+  local n = NUM_CH + 1
+  local cw = floor((A.W - 28 - 60) / n)
+  local bx0 = 14 + 30
+  W.stepButton(14, y, 26, 20, -1, off == 0)
+  A.hit(14, y, 26, 20, { click = function(b) if b == 1 then M.scroll(-1) end end, repeatFn = function() M.scroll(-1) end })
+  for k = 1, n do
+    local x = bx0 + (k - 1) * cw
+    local master = k > NUM_CH
+    local inView = master or (k > off and k <= off + VIS)
+    local muted = not master and e.mute[k]
+    lg.setColor(0, 0, 0, 0.55); lg.rectangle("fill", x, y, cw - 4, 20, 3, 3)
+    if inView then lg.setColor(0.32, 0.18, 0.08); lg.rectangle("fill", x, y, cw - 4, 20, 3, 3) end
+    local lvl = master and 0 or min(1, A.vu[k] or 0)
+    if lvl > 0.01 and not muted then
+      lg.setColor(1, 0.5, 0.12, 0.25 + 0.5 * lvl); lg.rectangle("fill", x + 2, y + 16, (cw - 8) * lvl, 2)
+    end
+    local label = master and "M" or tostring(k)
+    lg.setFont(A.small)
+    lg.setColor(k == M.strip and C.cursor or (muted and C.red or (inView and C.text or C.dim2)))
+    lg.print(label, x + (cw - 4) / 2 - A.small:getWidth(label) / 2, y + 3)
+    if k == M.strip then lg.rectangle("line", x + 0.5, y + 0.5, cw - 5, 19, 3, 3) end
+    A.hit(x, y, cw - 4, 20, {
+      click = function(b) if b == 1 then M.strip = k; follow() elseif b == 2 and not master then e.mute[k] = not e.mute[k] end end,
+      wheel = function(dy) M.scroll(dy > 0 and -1 or 1) end,
+    })
+  end
+  lg.setColor(C.cursor[1], C.cursor[2], C.cursor[3], 0.8)
+  lg.rectangle("line", bx0 + off * cw - 2.5, y - 2.5, VIS * cw + 1, 25, 4, 4)
+  local xr = bx0 + n * cw
+  W.stepButton(xr, y, 26, 20, 1, off >= NUM_CH - VIS)
+  A.hit(xr, y, 26, 20, { click = function(b) if b == 1 then M.scroll(1) end end, repeatFn = function() M.scroll(1) end })
 end
 
 return M

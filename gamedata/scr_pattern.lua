@@ -7,11 +7,19 @@ local P = {}
 local floor, min, max = math.floor, math.min, math.max
 local clamp = Song.clamp
 local NUM_CH = Song.NUM_CH
-local VIS = 8          -- tracks on screen at once; the view scrolls to follow the cursor
+local VIS = 8          -- tracks on screen at once (8 on the Brick, up to 16 in a wide window); the view scrolls
 A.chOff = 0            -- tracks scrolled off to the left
+
+-- how many tracks fit across the window
+local function updateVis()
+  VIS = max(8, min(NUM_CH, floor((A.W - 52 - 8) / (14 * (A.CW or 8.4)))))
+  return VIS
+end
+P.visibleTracks = updateVis
 
 -- keep the cursor's track inside the view
 local function followTrack()
+  updateVis()
   if A.ch <= A.chOff then A.chOff = A.ch - 1
   elseif A.ch > A.chOff + VIS then A.chOff = A.ch - VIS end
   A.chOff = max(0, min(NUM_CH - VIS, A.chOff))
@@ -19,6 +27,7 @@ end
 
 -- scroll the view by d tracks; the cursor stays in view
 local function scrollTracks(d)
+  updateVis()
   A.chOff = max(0, min(NUM_CH - VIS, A.chOff + d))
   if A.ch <= A.chOff then A.ch = A.chOff + 1 elseif A.ch > A.chOff + VIS then A.ch = A.chOff + VIS end
 end
@@ -525,6 +534,8 @@ function P.draw()
   local CW, LH = A.CW, A.LH
   local GX = 52
   local CHW = 14 * CW
+  updateVis()
+  A.chOff = max(0, min(NUM_CH - VIS, A.chOff))
   local top = 70
   local rowsTop = top + 28
   local rowsBottom = A.H - 52 - 22    -- the track bank strip sits below the grid

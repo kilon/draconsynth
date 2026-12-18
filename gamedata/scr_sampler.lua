@@ -206,7 +206,7 @@ function S.finishDownload()
     require("scr_instr").assignMulti(it, pick)
     it.vol, it.a, it.d, it.s, it.r, it.sweep = 56, 0, 200, 100, 300, 0
   else
-    it.wave, it.sample, it.name = "sample", pick, (pick:match("([^/]+)$"):gsub("%.%w+$", "")):sub(1, 16)
+    it.osc, it.wave, it.sample, it.name = "sample", "sample", pick, (pick:match("([^/]+)$"):gsub("%.%w+$", "")):sub(1, 16)
     it.vol, it.a, it.d, it.s, it.r, it.sweep = 56, 0, 200, 100, 300, 0
   end
   A.ins = slot
@@ -555,7 +555,7 @@ end
 local function drawStatus()
   local col = W.AMBER
   local st = S.st
-  W.crt(582, 76, 422, 290, "STATUS", col, function(w, h)
+  W.crt(582, 76, 422 + A.extraW(), 290, "STATUS", col, function(w, h)
     local lg = love.graphics
     local stateTxt = not S.connected and "NOT CONNECTED" or string.upper(st and st.state or "...")
     W.crtText(stateTxt, 12, 10, col, S.connected and 1 or (0.55 + 0.45 * math.abs(math.sin(love.timer.getTime() * 3))))
@@ -597,7 +597,7 @@ end
 local function drawLibrary()
   local lg = love.graphics
   local col = W.GREEN
-  local x, y, w, h = 582, 376, 422, A.H - 436
+  local x, y, w, h = 582, 376, 422 + A.extraW(), A.H - 436
   local sx, sy = x + 14, y + 12
   local top = S.download and 64 or 30
   local rowH = 22

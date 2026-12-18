@@ -3,7 +3,7 @@ local Song = require("song")
 local MS = require("multisample")
 
 local A = {
-  RATE = 22050, BUF = 512, W = 1024, H = 768,
+  RATE = 22050, BUF = 512, W = 1024, H = 768, BASE_W = 1024, BASE_H = 768,
   screen = "pattern",
   song = nil, engine = nil, fileName = nil, dirty = false,
   patIdx = 1, ordIdx = 1, row = 0, ch = 1, col = 1, ins = 1,
@@ -252,8 +252,8 @@ end
 function A.preloadInstruments()
   local n = 0
   for _, it in ipairs(A.song.instruments) do
-    if it.wave == "sample" and it.sample then A.engine:getSample(it.sample); n = n + 1
-    elseif it.wave == "multi" and it.multi then A.engine:getMulti(it.multi, it.preset); n = n + 1 end
+    if it.osc == "sample" and it.wave ~= "multi" and it.sample then A.engine:getSample(it.sample); n = n + 1
+    elseif it.osc == "sample" and it.wave == "multi" and it.multi then A.engine:getMulti(it.multi, it.preset); n = n + 1 end
   end
   return n
 end
@@ -295,12 +295,57 @@ function A.saveSong(asNew)
   end
 end
 
+-- floppy drive sound when a song or module is loaded (desktop and Brick)
+function A.playFloppy()
+  if A.floppy == nil then
+    local ok, src = pcall(love.audio.newSource, "floppy.ogg", "static")
+    A.floppy = (ok and src) or false
+  end
+  if not A.floppy then return end
+  pcall(function()
+    A.floppy:stop()
+    A.floppy:setVolume(math.min(1, (A.settings and A.settings.master or 45) / 45 * 0.8))
+    A.floppy:play()
+  end)
+  A.floppyPlayed = (A.floppyPlayed or 0) + 1
+end
+
+-- the 12 demo songs that come with DraconSynth (gamedata/demos, read-only)
+function A.listDemos()
+  return A.listFiles("demos", { dsy = true }, 1)
+end
+function A.demoTitle(f) return (f:gsub("%.dsy$", "")) end
+
+function A.loadDemo(file)
+  local data = love.filesystem.read("demos/" .. file)
+  local s = data and Song.deserialize(data)
+  if not s then A.say("Could not read demo " .. file); return false end
+  A.setSong(s, nil)
+  A.playFloppy()
+  A.say(string.format("Demo: %s  (%d:%02d)  START plays it - Save keeps your own copy", s.name,
+    math.floor(A.songSeconds() / 60), math.floor(A.songSeconds()) % 60))
+  return true
+end
+
+-- a new song starts with a kit of factory presets on instruments 1-12
+A.NEW_KIT = { "Kick", "Snare", "Closed Hat", "Open Hat", "Clap", "Sub Bass", "Saw Bass", "Warm Pad", "E.Piano",
+  "Saw Lead", "Saw Pluck", "Strings" }
+function A.newSong()
+  local Presets = require("presets")
+  local s = Song.new()
+  for i = 1, Song.MAX_INS do s.instruments[i] = Song.newInstrument("square", "Empty") end
+  for i, name in ipairs(A.NEW_KIT) do s.instruments[i] = Presets.make(Presets.find(name)) end
+  A.setSong(s, nil)
+  A.say("New song: instruments 1-12 are factory presets (MENU on the INSTR screen for all 120)")
+end
+
 function A.loadSong(file)
   local data = love.filesystem.read("songs/" .. file)
   if not data then A.say("Could not read " .. file); return end
   local s, err = Song.deserialize(data)
   if not s then A.say("Load failed: " .. tostring(err)); return end
   A.setSong(s, file)
+  A.playFloppy()
   A.say("Loaded " .. file)
 end
 
@@ -315,6 +360,7 @@ function A.importModule(file)
   if not s then A.say("Import failed: " .. tostring(rep)); return end
   A.setSong(s, nil)
   A.dirty = true
+  A.playFloppy()
   A.say("Imported " .. file .. ": " .. Import.summary(rep) .. "  (Save keeps it as a DraconSynth song)")
   return s, rep
 end
@@ -386,10 +432,28 @@ A.hits = {}
 A.mouseUsed = false   -- becomes true at the first mouse action: mouse-only hints are drawn from then on
 
 function A.hit(x, y, w, h, t)
-  t.x, t.y, t.w, t.h = x, y, w, h
+  t.x, t.y, t.w, t.h = x + (A.hitDX or 0), y + (A.hitDY or 0), w, h
   A.hits[#A.hits + 1] = t
   return t
 end
+
+-- draw a group of panels moved by dx, dy (wide or tall windows): graphics and click areas move together
+local shiftStack = {}
+function A.shift(dx, dy)
+  love.graphics.push()
+  love.graphics.translate(dx, dy or 0)
+  shiftStack[#shiftStack + 1] = { A.hitDX or 0, A.hitDY or 0 }
+  A.hitDX, A.hitDY = (A.hitDX or 0) + dx, (A.hitDY or 0) + (dy or 0)
+end
+function A.unshift()
+  love.graphics.pop()
+  local t = table.remove(shiftStack)
+  A.hitDX, A.hitDY = t[1], t[2]
+end
+
+-- extra room beyond the standard 1024 x 768 (desktop windows wider or taller than 4:3)
+function A.extraW() return A.W - A.BASE_W end
+function A.extraH() return A.H - A.BASE_H end
 
 function A.hitAt(mx, my)
   for i = #A.hits, 1, -1 do

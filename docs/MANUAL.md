@@ -1,0 +1,294 @@
+<p align="center"><img src="logo.png" alt="DraconSynth" width="640"></p>
+
+# DraconSynth manual
+
+**DraconSynth** is a 16-track music tracker for the TrimUI Brick.
+It looks like Scream Tracker 3 and borrows features from Renoise.
+It runs the same files on the Brick (through PortMaster), on any Linux desktop and on Windows,
+in a 1024×768 window (exactly the Brick's screen) that you can resize on a computer.
+
+**Everything works with the Brick's own buttons.** The mouse and the computer keyboard are extras.
+Every action has a d-pad/button route, a button combo, or a menu entry.
+
+* **Tracker:** 16 tracks (8 on screen at a time, the view follows the cursor), patterns up to 128 rows, 99 patterns, an order list with a pattern matrix, and undo/redo
+* **Opens other trackers' modules:** ProTracker/NoiseTracker **MOD**, Scream Tracker 3 **S3M**, FastTracker 2 / MilkyTracker **XM**, Impulse Tracker / Schism / OpenMPT **IT** and **MPTM**, with their samples
+* **Renoise-style editing:** block select, copy, cut, paste, mix-paste, transpose, interpolate, humanize, expand and shrink pattern
+* **Instrument:** this screen is laid out like an 80s synth: an LCD display, knobs, a modular **RACK** and two CRT monitors. Drag knobs up or down (hold Shift for fine control), and right-click or double-click a knob to reset it. Hold the mouse on the waveform CRT or on HOLD: PREVIEW to hear the instrument; while it plays, the envelope CRT follows the note and the waveform CRT becomes a live oscilloscope.
+* **Modular rack (per layer):** the RACK panel holds the layer's modules in slots. AUDIO row, in signal order: **OSC > FILTER > FX1 … FX6**. MOD row: **LFO1 … LFO6** and the **MATRIX**. Click a slot (or pick it with left/right on the RACK control) to open its editor below; an empty slot (`+`) asks what to load. Tap A (or right-click) on a slot to load, change or unload its module, MENU unloads it, and FX slots can be moved left/right (or dragged onto each other) to re-order the chain.
+* **Filter module:** LP, HP, BP and NOTCH, with four models: CLEAN 12 dB, CLEAN 24 dB, LADDER 24 dB and MS-20 style 12 dB. Cutoff, resonance, drive, envelope amount and key tracking, with a frequency response display. An unloaded filter is bypassed.
+* **Effects (6 per layer, in series):** distortion (soft / hard / fold), ring modulator (fixed Hz or following the key), bitcrusher, chorus, flanger, phaser, ping-pong delay (free or tempo-synced), reverb, compressor, 3-band EQ and tremolo / auto-pan. Every effect has a MIX and up to 4 parameters. Reverb and delay tails keep ringing after the note.
+* **LFOs (6 per layer):** sine, triangle, saw, ramp, square, sample & hold and smooth random; rate in Hz or synced to the tempo (4/1 … 1/32, triplets, dotted), delay, fade in, start phase, and RETRIG / FREE / ONE SHOT modes. The editor draws the shape.
+* **Modulation matrix (6 x 6 per layer):** 6 sources (LFO 1-6, AMP / FILTER / PITCH / MOD envelopes, velocity, key, random) as rows, 6 destinations (pitch, fine tune, cutoff, resonance, drive, level, pan, wavetable position, FM feedback, LFO rates, FX mixes) as columns, and an amount from -100 to +100 in every cell. On the Brick: ROW and COLUMN pick the cell, SOURCE / DEST change the row / column, AMOUNT sets it.
+* **Mixer:** each track has volume, pan, a resonant low-pass filter, a delay send, mute and solo. The master has a ping-pong delay and volume
+* **Oscillator modules:** each layer picks its oscillator from the MODULE drop-down: **VA** (6 oscillators, each with wave, level, coarse and fine tune, switched with tabs 1-6), **WAVETABLE** (10 built-in tables with position and scan, or your own WAVs in `samples/wavetables/`), **ADDITIVE** (32 partials you draw on the CRT), **FM** (a layer modulates another layer: pick a ready-made algorithm from 1 to 6 operators, the CRT draws the graph) and **SAMPLE** (single sample or SFZ/SF2 multi-sample).
+* **Envelopes on the CRT:** the envelope CRT has its own AMP / FILTER / PITCH / MOD tabs; drag the points (attack, decay + sustain level, release) with the mouse, or use ATTACK DECAY SUSTAIN RELEASE and AMOUNT on the D-pad. PITCH has an amount in semitones, MOD a destination (table position, level/FM depth, pan, fine tune, cutoff or FM feedback).
+* **120 factory presets** (using the filters, LFOs, matrix and effects) in 12 categories (bass, lead, pad, keys, bell, brass, strings, pluck, organ, chip, FX, drums), always there and read-only, plus **user presets** that are saved inside each song (and can be imported from another song). MENU on the Instrument screen (or the PRESETS / USER buttons) opens them.
+* **12 demo songs**, each over 6 minutes, in different styles (synthwave, orchestral march, chiptune, ambient, 80s FM pop, acid, funk, pentatonic, rock, swing organ jazz, trance, ballad). Each uses factory presets and its own user presets. They are on the FILE screen (DEMO SONGS, or in the directory list); DraconSynth starts with the first one.
+* **New songs** start with a kit of 12 factory presets (drums, basses, pad, keys, lead, pluck, strings).
+* **Floppy drive sound** when a song or module loads.
+* **Instruments (64), each with up to 16 layers:** every layer is a full sound (any oscillator module) with its own key range, velocity range and transpose, so one instrument can be a keyboard split, a velocity switch, or a stack of sounds
+* **Autosampler:** records multi-samples from a hardware synth through your computer, then downloads them to the Brick over Wi-Fi
+* **WAV export** of the whole song
+
+## Screens
+
+Press **SELECT** to go to the next screen. Hold **X** and press **SELECT** to go back.
+
+| Screen | What it's for |
+|---|---|
+| PATTERN | Write notes |
+| SONG | Order list, pattern matrix and song settings |
+| INSTR | Instrument editor and key map |
+| MIXER | Track and master controls |
+| SAMPLER | Autosampler and the library on your computer |
+| FILE | Save, load, new, export, quit |
+
+## Pattern screen
+
+| Buttons | Action |
+|---|---|
+| D-pad | Move. Left/right steps through note, instrument, volume, effect and parameter |
+| A (tap) | Stamp the last note, instrument, volume or effect. After a note, the cursor moves down by the edit step |
+| hold A + up/down | Change the value by 1 (a semitone for notes) |
+| hold A + left/right | Change the value in big steps (an octave for notes) |
+| A + B | Note off `===` |
+| B (tap) | Clear the field under the cursor, or clear the selection if there is one |
+| **hold B + D-pad** | Select a block (Renoise style, whole tracks) |
+| **tap X** (or MENU) | Block menu: copy, cut, paste, mix-paste, transpose ±1/±12, interpolate, set instrument, humanize, clear, select track or pattern, expand/shrink, mute, solo, undo, redo |
+| X + A / X + B | Quick copy / paste |
+| X + L2 / X + R2 | Undo / redo |
+| X + up/down | Jump 16 rows |
+| X + left/right | Previous / next pattern |
+| X + L1/R1 | Change the edit step |
+| X + Y | Mute the track |
+| X + START | Solo the track |
+| L1 / R1 | Previous / next track (1–16). The view shows 8 tracks and scrolls to follow the cursor |
+| MENU (or tap X) | Also: play/pause, stop, rewind, forward, record on/off, show tracks 1–8 / 9–16 |
+| L2 / R2 | Previous / next instrument |
+| Y | Play or stop the pattern |
+| START | Play or stop the song |
+
+## Effects
+
+Effect parameters are hex. An effect only lasts for the row it's on.
+A parameter of 00 repeats the last value for D, E, F, G, H, J and R.
+
+| Fx | Meaning |
+|---|---|
+| `Axx` | Speed (ticks per row) |
+| `Txx` | Tempo in BPM |
+| `Bxx` | Jump to order position |
+| `Cxx` | Pattern break to row xx |
+| `Dxy` | Volume slide up x / down y |
+| `Exx` / `Fxx` | Pitch slide down / up |
+| `Gxx` | Glide to note |
+| `Hxy` | Vibrato |
+| `Jxy` | Arpeggio |
+| `Kxx` | Cut the note after xx ticks |
+| `Qxx` | Delay the note by xx ticks |
+| `Rxy` | Retrigger every y ticks. x changes the volume: 1–5 down, 9–D up, 6/7/E/F scale it |
+| `Sxx` | Start the sample at xx/256 of its length |
+| `Xxx` | Pan |
+| `Zxx` | Track filter cutoff (00 closed to FF open), for filter sweeps |
+
+## Instruments and multi-samples
+
+Put your files in `gamedata/samples/`:
+
+* **Single sounds:** `.wav`, `.ogg`, `.flac` or `.mp3`. Set the layer's *MODULE* to **SAMPLE**, pick the file, and set the *Root note* (the note that plays it at its original pitch).
+* **Multi-samples:** an **SFZ** (a folder with the `.sfz` file and its WAVs) or a **SoundFont `.sf2`**. Set *Type* to **MULTI** and pick the file.
+  For SF2 files, *SF2 preset* chooses the sound. SFZ key and velocity ranges, `pitch_keycenter`, `tune`, `volume`, `pan` and loops all work.
+  The KEY MAP panel shows the zones.
+* The pattern volume column also sets **velocity** (volume 64 = velocity 127), so velocity layers work, both in your multi-samples and in the instrument's own layers.
+
+### Layers (up to 16 per instrument)
+
+The **LAYERS** panel (top right of INSTR) has 16 layer buttons. The whole panel (type, knobs, envelope, sample,
+both CRTs) edits the selected layer. Layer 1 is the instrument's own sound, so existing songs sound the same.
+A note plays every layer that is **on** and whose **key range** (KEY LO–KEY HI) and **velocity range**
+(VEL LO–VEL HI) contain it. **TRANSP** shifts a layer by semitones (for example +12 for an octave doubling).
+While one of the layer controls is selected, the bottom CRT shows the **LAYER MAP**: one box per layer, keys
+left to right and velocity bottom to top. The patch list shows `x3` beside an instrument with 3 layers.
+
+| Brick | Action |
+|---|---|
+| L2 / R2 | Previous / next layer |
+| Up/down to LAYER, then left/right | Choose a layer |
+| LAYER ON, KEY LO, KEY HI, VEL LO, VEL HI, TRANSP | The top controls of the up/down list; left/right changes them (hold A for octaves / big steps) |
+| MENU | Layer on/off, copy layer, paste layer, clear layer, split the keyboard at the last note |
+
+With the mouse: click a layer button (double-click turns it on or off) and drag the zone knobs.
+Layer playback is capped at 24 extra voices across all tracks, which keeps the Brick's CPU safe.
+
+## Opening modules from other trackers
+
+Copy `.mod`, `.s3m`, `.xm`, `.it` or `.mptm` files into `gamedata/songs/` (on Windows `%APPDATA%\dragonsynth\songs`).
+On the FILE screen they are listed as **Import**. Choose one and press A. The module becomes a DraconSynth song.
+Its samples are saved as WAVs in `samples/<module name>/`, and **Save** keeps it as a `.dsy` song.
+
+What carries over:
+
+* notes, instruments, volumes, speed and tempo, the order list and per-channel panning;
+* sample loop points (ping-pong loops are unrolled into forward loops);
+* XM/IT instruments with several samples: they become **layers** with key ranges (IT keyboard transposes too);
+* volume envelopes and fadeout: turned into attack/decay/sustain/release;
+* effects: arpeggio, pitch slides, glide, vibrato, volume slides, pan, sample offset, retrigger, note cut, note delay, pattern jump/break, speed and tempo.
+
+What changes:
+
+* More than 16 channels: the 16 busiest are kept.
+* Patterns longer than 128 rows are split in two.
+* Effects DraconSynth doesn't have (tremolo, fine pitch slides, global volume, panning envelopes...) are left out.
+
+The footer lists what was left out. The file's contents decide the format, so a renamed file still loads.
+* Samples are mixed to mono and only the first 20 seconds of each are used. This keeps memory use safe on the Brick.
+
+## Autosampler (hardware synth to multi-sample)
+
+The Brick can't send MIDI or record audio itself, so your computer does both:
+
+```
+Brick (SAMPLER screen)  --Wi-Fi-->  computer running Dragon Sampler
+                                        |-- USB MIDI --> synth (e.g. Korg wavestate)
+                                        <-- audio ---- synth outputs -> audio interface inputs
+```
+
+1. On the computer, set it up once (Manjaro): `companion/setup-manjaro.sh`.
+2. Connect the synth over USB, and its audio outputs to your audio interface inputs.
+3. Run `companion/run-sampler.sh --list` to check the computer sees the MIDI port and audio input.
+4. Start it with `companion/run-sampler.sh`. It shows the computer's address.
+5. On the Brick, open **SAMPLER**. The computer is found automatically over Wi-Fi.
+   If it isn't, enter the address under *Manual address* and press A.
+6. Choose the MIDI output, MIDI channel, audio input, input channels (e.g. 1-2), note range, sample spacing, velocity layers,
+   hold and release times, and an optional program change.
+7. Press **TEST NOTE** to check the level. Aim for a peak between -12 and -3 dB.
+8. Press **START SAMPLING**. Dragon Sampler plays each note, records it, trims the silence, normalizes,
+   and can find sustain loops. It writes `NAME.sfz` with the WAVs, plus `NAME.sf2`.
+9. When it's finished, the Brick downloads the instrument into `samples/` and puts it in the first empty instrument slot.
+
+The **LIBRARY** list on the SAMPLER screen shows everything in `companion/DragonLibrary` on your computer.
+Copy your own `.sf2` files or SFZ folders there to send them to the Brick over Wi-Fi.
+
+You can also sample without the Brick:
+`companion/run-sampler.sh sample --midi wavestate --audio Behringer --inputs 1-2 --from C2 --to C7 --step 3 --vel 64,127 --name MyPad`
+
+If your firewall is on, allow TCP port **8790** (and UDP **47800** for automatic discovery).
+With ufw: `sudo ufw allow 8790/tcp && sudo ufw allow 47800/udp`.
+
+## Downloads
+
+Get the packages from the [Releases page](https://github.com/kilon/draconsynth/releases):
+
+| File | For |
+|---|---|
+| `DraconSynth-X.Y.Z-Linux.tar.gz` | Any 64-bit Linux: Manjaro, Arch, Ubuntu, Debian, Fedora, Mint... (LÖVE included) |
+| `DraconSynth-X.Y.Z-Windows.zip` | Windows 64-bit |
+| `DraconSynth-X.Y.Z-PortMaster.zip` | TrimUI Brick (PortMaster / CrossMix) |
+| `DraconSynth-X.Y.Z.love` | Any system that has LÖVE 11.5: `love DraconSynth-X.Y.Z.love` |
+
+## Install on the Brick (PortMaster)
+
+Copy `DraconSynth-X.Y.Z-PortMaster.zip` into PortMaster's `autoinstall` folder and open PortMaster.
+On CrossMix this is usually `/mnt/SDCARD/Apps/PortMaster/PortMaster/autoinstall/`.
+
+You can also install it by hand:
+
+* CrossMix: usually `DraconSynth.sh` goes in `Roms/PORTS/` and the `dragonsynth` folder goes in `Data/ports/`.
+* Other firmware: put both in the `ports` folder.
+
+## Install on Linux (Manjaro or any other distribution)
+
+```
+tar xzf DraconSynth-X.Y.Z-Linux.tar.gz
+cd DraconSynth
+./install.sh            # no root needed: adds DraconSynth and Dragon Sampler to the menu (Multimedia)
+# or run in place without installing:
+./run-dragonsynth.sh
+```
+
+The package includes the official LÖVE 11.5 AppImage (`lib/`). If your system already has LÖVE 11, that one is used.
+On a computer without FUSE, the AppImage unpacks itself first. On ARM Linux, install LÖVE 11.5 from your distribution.
+
+The window opens at 1024×768, so it looks the same as on the Brick. Resize it and the whole interface scales; a
+wider window (16:9, full HD...) fills the whole width: the pattern editor shows more tracks (up to all 16), the mixer
+more strips, and the song matrix, CRTs and lists get wider.
+The **1:1** button at the top (or Ctrl+0) goes back to the standard size.
+
+## Install on Windows
+
+Unzip `DraconSynth-X.Y.Z-Windows.zip` and double-click `DraconSynth.exe`. Nothing else needs to be installed.
+Songs, exports and samples are kept in `%APPDATA%\dragonsynth` (see `README-Windows.txt`).
+Windows may warn that the program is from an unknown publisher (it is not code-signed): choose More info, then Run anyway.
+
+| PC key | Brick button |
+|---|---|
+| Arrows | D-pad |
+| X | A |
+| Z | B |
+| S | X |
+| A | Y |
+| Q / W | L1 / R1 |
+| 1 / 2 | L2 / R2 |
+| Enter | START |
+| Tab | SELECT |
+| Esc | MENU |
+
+A USB or Bluetooth gamepad also works.
+
+### Transport and recording from the keyboard
+
+The transport bar under the tabs has rewind, play, pause, stop, forward and record buttons.
+Hover over a button to see what it does.
+
+| Key | Action |
+|---|---|
+| Space | Pause / resume (starts the song when stopped) |
+| F5 / F6 / F7 / F8 | Play song / play pattern / pause / stop (stop twice to go back to the start) |
+| Page Up / Page Down | Rewind / forward through the order list |
+| ` (left of 1) | Record on/off |
+| Ctrl+Z / Ctrl+Y | Undo / redo |
+
+While **Record** is on (the pattern gets a red frame), the letter and number keys play and enter notes, as in classic trackers.
+The keys are read by position, so any keyboard layout works.
+
+* `Z S X D C V G B H N J M , L .` is one octave, and `Q 2 W 3 E R 5 T 6 Y 7 U I 9 O 0 P` is the octave above.
+* `-` and `=` change the octave. `1` or Caps Lock enters a note off. Delete or Backspace clears a field.
+* In the instrument and volume fields, type digits. In the effect field, type a letter. In the parameter field, type hex digits.
+* During playback, notes are recorded on the row that is playing.
+* Shift + arrows selects a block. Esc opens the block menu.
+
+Record only changes the keys on the pattern screen. Everywhere else the keys keep working as Brick buttons.
+
+On the Brick, every transport action is in the pattern screen's MENU: play/pause, stop, rewind, forward and record.
+With Record on, A enters the note on the row that is playing.
+
+### Mouse
+
+Everything can also be done with the mouse. Once you use it, the bottom line of the screen shows the mouse controls for that screen.
+
+* **Everywhere:** click the tabs at the top to switch screens. Click the oscilloscope (top right) to play or stop the song; right-click it to play the pattern. Space also plays.
+* **Pattern:** click a field to move the cursor there. Drag to select a block. Double-click to enter a note. Ctrl + wheel changes the value under the mouse (add Shift for octaves or bigger steps). The wheel scrolls. Right-click opens the block menu. Middle-click plays from that row. Right-click a track name to mute it, middle-click to solo it. The strip under the grid shows all 16 tracks: click one to go there, use its `<` `>` buttons, or Shift + wheel to scroll the tracks.
+* **Song, Instrument, Sampler:** click a line, then use the `<` `>` buttons or the wheel to change it (Shift gives bigger steps). Double-click an order entry, or click a matrix block, to edit that pattern. Right-click the order list or the instrument list for a menu.
+* **Instrument layers:** click a layer button (double-click turns it on/off), drag KEY LO/HI, VEL LO/HI and TRANSP.
+* **Instrument rack:** click a slot to open it (an empty one asks what to load), right-click for its menu, drag one FX tile onto another to swap them, drag envelope points on the CRT, drag matrix cells up/down (double-click = 0).
+* **Mixer:** drag the faders and value bars, use the wheel, click MUTE or SOLO, and right-click to reset a value. The track bar under the strips (16 tracks + M), its arrows, the `<` `>` buttons on the master strip and Shift + wheel scroll through all the tracks.
+* **File:** click to choose, then click again to do it.
+
+## Files
+
+| Folder | Contents |
+|---|---|
+| `gamedata/songs/` | Songs (`.dsy`, plain text). Old `.btk` songs (and old 8-track songs) load too. MOD/S3M/XM/IT/MPTM modules to import |
+| `gamedata/exports/` | WAV exports (22 kHz, 16-bit, stereo) |
+| `gamedata/samples/` | Your samples, SFZ folders and SF2 files. Imported modules put their samples in a folder here |
+
+An unsaved song is autosaved to `songs/_autosave.dsy` every 90 seconds and when you quit.
+
+## For developers
+
+```
+tools/test.sh                   # all tests (needs luajit and python3 with numpy)
+tools/build.sh                  # every package into dist/
+tools/publish.sh "message"      # optimize + test + build, then commit and push
+tools/release.sh patch          # publish, tag and create a GitHub release with all packages
+```

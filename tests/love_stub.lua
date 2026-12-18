@@ -36,7 +36,7 @@ return function(GAME, SAVE)
     end,
     newCanvas = function() return obj() end,
     newQuad = function() return obj() end,
-    getDimensions = function() return 1024, 768 end,
+    getDimensions = function() return love._winW or 1024, love._winH or 768 end,
     getWidth = function() return 1024 end,
     getHeight = function() return 768 end,
     getFont = function() return newFont(nil, 14) end,
@@ -141,6 +141,12 @@ return function(GAME, SAVE)
       newQueueableSource = function()
         return obj({ getFreeBufferCount = function() return 1 end, isPlaying = function() return true end,
                      queue = function() stats.queued = stats.queued + 1 end })
+      end,
+      newSource = function(file)
+        local f = io.open(GAME .. "/" .. file, "rb")
+        if not f then error("no such file: " .. file) end
+        f:close()
+        return obj({ play = function() stats.played = (stats.played or 0) + 1 end })
       end,
     }, { __index = function() return noop end }),
     sound = { newSoundData = newSoundData },

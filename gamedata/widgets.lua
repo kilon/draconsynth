@@ -16,7 +16,8 @@ local FIRE = { 1.0, 0.42, 0.08 }
 local FIRE_HOT = { 1.0, 0.78, 0.28 }
 
 -- "SONG SETTINGS" -> "Song Settings" (blackletter capitals are hard to read)
-local KEEP_CAPS = { WAV = true, SF2 = true, SFZ = true, MIDI = true, LCD = true, CRT = true, LSB = true, MSB = true }
+local KEEP_CAPS = { WAV = true, SF2 = true, SFZ = true, MIDI = true, LCD = true, CRT = true, LSB = true, MSB = true,
+  VA = true, WT = true, FM = true, LFO = true, FX = true, EQ = true, LP = true, HP = true, BP = true }
 function W.titleCase(t)
   return (t:gsub("(%a)([%w']*)", function(a, b)
     local word = a .. b
@@ -35,7 +36,13 @@ function W.fireText(text, x, y, font)
   lg.setColor(FIRE); lg.print(text, x, y)
   local sx, sy, sw, sh = lg.getScissor()
   local fh = font:getHeight()
-  lg.intersectScissor(x - 2, y, font:getWidth(text) + 4, fh * 0.48)
+  -- scissor works in canvas units and ignores A.shift's translation
+  local gx, gy = x, y
+  if lg.transformPoint then
+    local tx, ty = lg.transformPoint(x, y)
+    if tx then gx, gy = tx, ty end
+  end
+  lg.intersectScissor(gx - 2, gy, font:getWidth(text) + 4, fh * 0.48)
   lg.setColor(FIRE_HOT); lg.print(text, x, y)
   if sx then lg.setScissor(sx, sy, sw, sh) else lg.setScissor() end
   return font:getWidth(text)

@@ -7,7 +7,8 @@ local S = {}
 local floor, min, max = math.floor, math.min, math.max
 local clamp = Song.clamp
 local NUM_CH = Song.NUM_CH
-local MW = floor(320 / NUM_CH)   -- width of one track column in the pattern matrix
+local MW = floor(320 / NUM_CH)   -- width of one track column in the pattern matrix (wider in a wide window)
+local PW = 560                   -- width of the sequencer panel
 
 S.col, S.sel = 1, 1
 
@@ -195,15 +196,18 @@ local function drawOrder()
   local s, e = A.song, A.engine
   local order = s.order
   local LH = 22
-  W.panel(20, 76, 560, A.H - 136, "SEQUENCER  +  PATTERN MATRIX")
-  if S.col == 1 then lg.setColor(C.accent[1], C.accent[2], C.accent[3], 0.7); lg.rectangle("line", 18.5, 74.5, 563, A.H - 133, 5, 5) end
+  -- a wide window gives the matrix the extra width (up to 64 pixels a track)
+  MW = min(64, floor((320 + A.extraW()) / NUM_CH))
+  PW = 240 + NUM_CH * MW
+  W.panel(20, 76, PW, A.H - 136, "SEQUENCER  +  PATTERN MATRIX")
+  if S.col == 1 then lg.setColor(C.accent[1], C.accent[2], C.accent[3], 0.7); lg.rectangle("line", 18.5, 74.5, PW + 3, A.H - 133, 5, 5) end
   lg.setFont(A.small); lg.setColor(C.dim)
   lg.print("POS  PATTERN", 44, 102)
   for c = 1, NUM_CH do
     local t = tostring(c)
     lg.print(t, 236 + (c - 1) * MW + (MW - 4 - A.small:getWidth(t)) / 2, 102)
   end
-  W.screenBack(28, 120, 544, A.H - 230)
+  W.screenBack(28, 120, PW - 16, A.H - 230)
   W.watermark(300, A.H - 300, 170, 0.06)
   lg.setFont(A.font)
   local nVis = floor((A.H - 250) / LH)
@@ -251,7 +255,7 @@ local function drawOrder()
       })
     end
   end
-  W.screenFront(28, 120, 544, A.H - 230)
+  W.screenFront(28, 120, PW - 16, A.H - 230)
   lg.setFont(A.small); lg.setColor(C.dim)
   lg.print("Each block shows how busy a track is in that pattern.", 36, A.H - 92)
 end
@@ -288,8 +292,10 @@ local function drawInfo()
   local used, nUsed = {}, 0
   for _, p in ipairs(order) do if not used[p] then used[p] = true; nUsed = nUsed + 1 end end
   local col = W.AMBER
-  W.crt(600, 424, 404, 300, "SONG INFO", col, function(w, h)
+  W.crt(600, 424, 404, 300 + A.extraH(), "SONG INFO", col, function(w, h)
     local lines = {
+      "SONG    " .. (s.name or "untitled"):upper():sub(1, 26),
+      "AUTHOR  " .. ((s.author or "") ~= "" and s.author:upper():sub(1, 26) or "(UNKNOWN)"),
       "FILE    " .. (A.fileName or "(NOT SAVED YET)"):upper() .. (A.dirty and " *" or ""),
       string.format("ORDER   %d ENTRIES", #order),
       string.format("PATTERNS %d DIFFERENT", nUsed),
@@ -307,8 +313,12 @@ end
 
 function S.draw()
   drawOrder()
+  -- the settings and info panels sit right of the sequencer, wherever it ends
+  local dx = (20 + PW + 20) - 600
+  A.shift(dx, 0)
   drawSettings()
   drawInfo()
+  A.unshift()
 end
 
 return S

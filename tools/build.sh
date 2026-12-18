@@ -69,6 +69,7 @@ mkdir -p "$L/lib"
 copy_gamedata "$L/gamedata"
 copy_companion "$L/companion"
 cp -r licenses README.md dragonsynth.png run-dragonsynth.sh install.sh "$L/"
+cp docs/MANUAL.md "$L/MANUAL.md"
 cp "$CACHE/love-$LOVE_VER-x86_64.AppImage" "$L/lib/"
 chmod +x "$L/lib/love-$LOVE_VER-x86_64.AppImage"
 unzip -p "$CACHE/love-$LOVE_VER-win64.zip" "love-$LOVE_VER-win64/license.txt" > "$L/licenses/LICENSE.LOVE.txt"
@@ -98,6 +99,7 @@ mkdir -p "$W/licenses"
 cp licenses/* "$W/licenses/"
 cp "$LW/license.txt" "$W/licenses/LICENSE.LOVE.txt"
 cp README.md "$W/README.md"
+cp docs/MANUAL.md "$W/MANUAL.md"
 cat > "$W/README-Windows.txt" <<EOF
 DraconSynth $V for Windows (64-bit)
 ====================================
@@ -132,6 +134,7 @@ mkdir -p "$P"
 cp "portmaster/DraconSynth.sh" "$P/"
 cp -r portmaster/dragonsynth "$P/dragonsynth"
 cp README.md "$P/dragonsynth/README.md"
+cp docs/MANUAL.md "$P/dragonsynth/MANUAL.md"
 copy_gamedata "$P/dragonsynth/gamedata"
 chmod +x "$P/DraconSynth.sh"
 ( cd "$P" && zip -q -9 -r -X "$DIST/DraconSynth-$V-PortMaster.zip" "DraconSynth.sh" dragonsynth )

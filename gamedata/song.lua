@@ -22,6 +22,170 @@ end
 
 Song.WAVES = { "square", "pulse25", "pulse12", "saw", "tri", "sine", "noise", "sample", "multi" }
 
+-- oscillator modules: every layer has one
+Song.MODULES = { "va", "wt", "add", "fm", "sample" }
+Song.MODULE_LABEL = { va = "VA", wt = "WAVETABLE", add = "ADDITIVE", fm = "FM", sample = "SAMPLE" }
+Song.MODULE_SHORT = { va = "VA", wt = "WT", add = "ADD", fm = "FM", sample = "SMP" }
+Song.VA_WAVES = { "square", "pulse25", "pulse12", "saw", "tri", "sine", "noise" }
+Song.NUM_VA = 6            -- oscillators in the VA module
+Song.NUM_PARTIALS = 32     -- additive partials
+Song.FM_RATIOS = { 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 }
+Song.FM_WAVES = { "sine", "tri", "saw", "square" }
+-- where the modulation envelope goes
+Song.MOD_DESTS = { "wtpos", "level", "pan", "fine", "cut", "fb" }
+Song.MOD_DEST_LABEL = { wtpos = "WT POSITION", level = "LEVEL / FM DEPTH", pan = "PAN", fine = "FINE TUNE",
+  cut = "FILTER CUTOFF", fb = "FM FEEDBACK" }
+local MDSET = {}
+for _, d in ipairs(Song.MOD_DESTS) do MDSET[d] = true end
+-- filter: response type and circuit model
+Song.FILTER_TYPES = { "lp", "hp", "bp", "notch" }
+Song.FILTER_TYPE_LABEL = { lp = "LP", hp = "HP", bp = "BP", notch = "NOTCH" }
+Song.FILTER_MODELS = { "svf", "svf24", "ladder", "ms20" }
+Song.FILTER_MODEL_LABEL = { svf = "CLEAN 12dB", svf24 = "CLEAN 24dB", ladder = "LADDER 24dB", ms20 = "MS-20 12dB" }
+
+-- LFOs: 6 per layer, routed through the modulation matrix
+Song.NUM_LFO = 6
+Song.LFO_WAVES = { "sine", "tri", "saw", "ramp", "square", "sh", "smooth" }
+Song.LFO_WAVE_LABEL = { sine = "SIN", tri = "TRI", saw = "SAW", ramp = "RMP", square = "SQR", sh = "S&H", smooth = "SMTH" }
+Song.LFO_MODES = { "retrig", "free", "once" }
+Song.LFO_MODE_LABEL = { retrig = "RETRIG", free = "FREE", once = "ONE SHOT" }
+-- tempo sync: length of one cycle in beats
+Song.LFO_SYNCS = { "off", "4/1", "2/1", "1/1", "1/2", "1/4", "1/8", "1/16", "1/32", "1/2T", "1/4T", "1/8T", "1/16T", "1/4D", "1/8D" }
+Song.LFO_SYNC_BEATS = { ["4/1"] = 16, ["2/1"] = 8, ["1/1"] = 4, ["1/2"] = 2, ["1/4"] = 1, ["1/8"] = 0.5, ["1/16"] = 0.25,
+  ["1/32"] = 0.125, ["1/2T"] = 4 / 3, ["1/4T"] = 2 / 3, ["1/8T"] = 1 / 3, ["1/16T"] = 1 / 6, ["1/4D"] = 1.5, ["1/8D"] = 0.75 }
+-- LFO rate 0..100 to Hz (0.05 .. 40 Hz, exponential)
+function Song.lfoHz(rate) return 0.05 * 800 ^ ((rate or 0) / 100) end
+
+function Song.newLfo(wave, rate)
+  return { wave = wave or "sine", rate = rate or 50, sync = "off", delay = 0, fade = 0, phase = 0, mode = "retrig" }
+end
+function Song.defaultLfos()
+  local t = {}
+  for k = 1, Song.NUM_LFO do t[k] = Song.newLfo("sine", 50) end
+  return t
+end
+
+-- modulation matrix: 6 sources (rows) x 6 destinations (columns); every cell is an amount -100..100
+Song.MX_SIZE = 6
+Song.MX_SOURCES = { "none", "lfo1", "lfo2", "lfo3", "lfo4", "lfo5", "lfo6", "aenv", "fenv", "penv", "menv",
+  "vel", "key", "rand" }
+Song.MX_SOURCE_LABEL = { none = "---", lfo1 = "LFO 1", lfo2 = "LFO 2", lfo3 = "LFO 3", lfo4 = "LFO 4", lfo5 = "LFO 5",
+  lfo6 = "LFO 6", aenv = "AMP ENV", fenv = "FILT ENV", penv = "PITCH ENV", menv = "MOD ENV", vel = "VELOCITY",
+  key = "KEY", rand = "RANDOM" }
+Song.MX_DESTS = { "none", "pitch", "fine", "cut", "res", "drive", "level", "pan", "wtpos", "fmfb",
+  "lfo1rate", "lfo2rate", "lfo3rate", "lfo4rate", "lfo5rate", "lfo6rate", "fx1", "fx2", "fx3", "fx4", "fx5", "fx6" }
+Song.MX_DEST_LABEL = { none = "---", pitch = "PITCH", fine = "FINE", cut = "CUTOFF", res = "RESO", drive = "DRIVE",
+  level = "LEVEL", pan = "PAN", wtpos = "WT POS", fmfb = "FM FB",
+  lfo1rate = "LFO1 RATE", lfo2rate = "LFO2 RATE", lfo3rate = "LFO3 RATE", lfo4rate = "LFO4 RATE", lfo5rate = "LFO5 RATE",
+  lfo6rate = "LFO6 RATE", fx1 = "FX1 MIX", fx2 = "FX2 MIX", fx3 = "FX3 MIX", fx4 = "FX4 MIX", fx5 = "FX5 MIX", fx6 = "FX6 MIX" }
+function Song.defaultMatrix()
+  local m = { src = { "lfo1", "lfo2", "lfo3", "menv", "vel", "key" }, dst = { "fine", "cut", "level", "pan", "wtpos", "res" },
+    amt = {} }
+  for r = 1, Song.MX_SIZE do m.amt[r] = { 0, 0, 0, 0, 0, 0 } end
+  return m
+end
+
+-- audio effects: up to 6 per layer, in series
+Song.NUM_AFX = 6
+Song.AFX_TYPES = { "off", "drive", "ring", "crush", "chorus", "flanger", "phaser", "delay", "reverb", "comp", "eq", "trem" }
+Song.AFX_LABEL = { off = "OFF", drive = "DISTORTION", ring = "RING MOD", crush = "BITCRUSH", chorus = "CHORUS",
+  flanger = "FLANGER", phaser = "PHASER", delay = "DELAY", reverb = "REVERB", comp = "COMPRESSOR", eq = "EQUALIZER",
+  trem = "TREMOLO/PAN" }
+Song.AFX_SHORT = { off = "---", drive = "DIST", ring = "RING", crush = "CRUSH", chorus = "CHOR", flanger = "FLNG",
+  phaser = "PHAS", delay = "DLY", reverb = "VERB", comp = "COMP", eq = "EQ", trem = "TREM" }
+-- names of p1..p4 for every type (nil = not used) and the values a new effect starts with {mix, p1, p2, p3, p4}
+Song.AFX_PARAMS = {
+  off = {}, drive = { "DRIVE", "TONE", "MODE", "LEVEL" }, ring = { "FREQ", "TRACK", "SHAPE" },
+  crush = { "BITS", "RATE" }, chorus = { "RATE", "DEPTH", "DELAY", "WIDTH" }, flanger = { "RATE", "DEPTH", "FEEDBK", "DELAY" },
+  phaser = { "RATE", "DEPTH", "FEEDBK", "STAGES" }, delay = { "TIME", "FEEDBK", "TONE", "SYNC" },
+  reverb = { "SIZE", "DAMP", "WIDTH", "PRE" }, comp = { "THRESH", "RATIO", "ATTACK", "RELEASE" },
+  eq = { "LOW", "MID", "HIGH", "MIDFRQ" }, trem = { "RATE", "DEPTH", "PAN", "SHAPE" },
+}
+Song.AFX_DEFAULTS = {
+  off = { 100, 0, 0, 0, 0 }, drive = { 100, 40, 60, 0, 60 }, ring = { 50, 40, 0, 0, 0 }, crush = { 100, 50, 40, 0, 0 },
+  chorus = { 50, 30, 40, 30, 80 }, flanger = { 50, 20, 60, 50, 20 }, phaser = { 50, 25, 70, 40, 50 },
+  delay = { 30, 40, 40, 60, 0 }, reverb = { 30, 60, 40, 80, 0 }, comp = { 100, 50, 50, 20, 40 },
+  eq = { 100, 50, 50, 50, 50 }, trem = { 100, 40, 50, 0, 0 },
+}
+function Song.newAfx(t)
+  t = Song.AFX_DEFAULTS[t] and t or "off"
+  local d = Song.AFX_DEFAULTS[t]
+  return { type = t, mix = d[1], p1 = d[2], p2 = d[3], p3 = d[4], p4 = d[5] }
+end
+function Song.defaultAfx()
+  local t = {}
+  for k = 1, Song.NUM_AFX do t[k] = Song.newAfx("off") end
+  return t
+end
+-- rack modules: the filter is loaded when fon is true, or (fon unset) when its settings do something
+function Song.filterLoaded(L)
+  if L.fon ~= nil then return L.fon end
+  return (L.cut or 100) < 100 or (L.fenv or 0) ~= 0 or (L.ftype or "lp") ~= "lp" or (L.fmodel or "svf") ~= "svf"
+    or (L.drive or 0) > 0
+end
+-- an LFO is loaded when switched on or used by the matrix
+function Song.lfoUsed(L, k)
+  local mx = L.mx
+  if not mx then return false end
+  local src = "lfo" .. k
+  for r = 1, Song.MX_SIZE do
+    if mx.src[r] == src then for c = 1, Song.MX_SIZE do if mx.amt[r][c] ~= 0 then return true end end end
+  end
+  return false
+end
+function Song.lfoLoaded(L, k)
+  local o = L.lfos and L.lfos[k]
+  return o ~= nil and (o.on == true or Song.lfoUsed(L, k))
+end
+
+-- true when the layer has an effect switched on
+function Song.hasAfx(L)
+  local fx = L.afx
+  if not fx then return false end
+  for k = 1, #fx do if fx[k].type ~= "off" then return true end end
+  return false
+end
+
+local FTSET, FMSET, LWSET, LMSET, MXS, MXD = {}, {}, {}, {}, {}, {}
+for _, v in ipairs(Song.FILTER_TYPES) do FTSET[v] = true end
+for _, v in ipairs(Song.FILTER_MODELS) do FMSET[v] = true end
+for _, v in ipairs(Song.LFO_WAVES) do LWSET[v] = true end
+for _, v in ipairs(Song.LFO_MODES) do LMSET[v] = true end
+for _, v in ipairs(Song.MX_SOURCES) do MXS[v] = true end
+for _, v in ipairs(Song.MX_DESTS) do MXD[v] = true end
+local VASET, FMWSET, MODSET = {}, {}, {}
+for _, w in ipairs(Song.VA_WAVES) do VASET[w] = true end
+for _, w in ipairs(Song.FM_WAVES) do FMWSET[w] = true end
+for _, m in ipairs(Song.MODULES) do MODSET[m] = true end
+
+function Song.newVaOsc(wave, level, coarse, fine, on)
+  return { on = on ~= false, wave = wave or "saw", level = level or 100, coarse = coarse or 0, fine = fine or 0 }
+end
+
+-- six VA oscillators: the first plays `wave`, the others are off
+function Song.defaultOscs(wave)
+  local t = { Song.newVaOsc(VASET[wave] and wave or "square", 100, 0, 0, true) }
+  for j = 2, Song.NUM_VA do t[j] = Song.newVaOsc("saw", 100, 0, 0, false) end
+  return t
+end
+
+-- a saw: partial k at 100/k
+function Song.defaultPartials()
+  local t = {}
+  for k = 1, Song.NUM_PARTIALS do t[k] = floor(100 / k + 0.5) end
+  return t
+end
+
+-- deep copy of plain data (numbers, strings, booleans, tables of them); fields starting with _ are caches
+function Song.copyValue(v)
+  if type(v) ~= "table" then return v end
+  local t = {}
+  for k, x in pairs(v) do
+    if not (type(k) == "string" and k:sub(1, 1) == "_") then t[k] = Song.copyValue(x) end
+  end
+  return t
+end
+
 Song.FX = { "A", "B", "C", "D", "E", "F", "G", "H", "J", "K", "Q", "R", "S", "T", "X", "Z" }
 Song.FX_DESC = {
   A = "Axx  set speed (ticks per row)",
@@ -55,9 +219,18 @@ Song.clamp = clamp
 -------------------------------------------------------------- instruments
 
 function Song.newInstrument(wave, name)
+  local isSmp = wave == "sample" or wave == "multi"
   return {
     name = name or wave or "square",
-    wave = wave or "square",
+    -- oscillator module (see Song.MODULES) and its settings
+    osc = isSmp and "sample" or "va",
+    oscs = Song.defaultOscs(wave),             -- VA: 6 x { on, wave, level 0..100, coarse st, fine cents }
+    wt = "BASIC", wtPos = 0,                   -- WAVETABLE: table name, position 0..100
+    wtScan = 0, wtScanMs = 1000,               --   position moves by wtScan (-100..100) over wtScanMs after note on
+    partials = Song.defaultPartials(),         -- ADDITIVE: 32 levels 0..100
+    fmRatio = 1, fmFb = 0, fmWave = "sine",    -- FM: frequency ratio, feedback 0..100, waveform
+    fmTarget = 0,                              --   0 = audio out, 1..16 = modulates that layer
+    wave = isSmp and wave or "sample",         -- SAMPLE: "sample" (one file) or "multi" (SFZ / SF2)
     sample = nil,     -- file name inside samples/
     loop = false,
     root = 48,        -- note that plays a single sample at its original pitch (C-4)
@@ -72,6 +245,19 @@ function Song.newInstrument(wave, name)
     sweepMs = 100,    -- sweep duration ms
     detune = 0,       -- cents
     pan = 0,          -- -32..32
+    -- layer filter (resonant low-pass) and its envelope
+    cut = 100, res = 0,                        -- cutoff 0..100 (100 = open), resonance 0..100
+    fa = 0, fd = 300, fs = 0, fr = 200,        -- filter envelope (ms, %, ms)
+    fenv = 0,                                  --   amount -100..100 (cutoff points)
+    pa = 0, pd = 200, ps = 0, pr = 100,        -- pitch envelope
+    penv = 0,                                  --   amount -48..48 semitones
+    ma = 0, md = 500, ms = 0, mr = 200,        -- modulation envelope
+    menv = 0, mdest = "wtpos",                 --   amount -100..100 to Song.MOD_DESTS
+    ftype = "lp", fmodel = "svf",              -- filter type (Song.FILTER_TYPES) and model (Song.FILTER_MODELS)
+    drive = 0, ktrack = 0,                     --   drive 0..100, key tracking 0..100 (100 = follows the key)
+    lfos = Song.defaultLfos(),                 -- 6 LFOs (Song.newLfo)
+    mx = Song.defaultMatrix(),                 -- modulation matrix: src[6], dst[6], amt[6][6]
+    afx = Song.defaultAfx(),                   -- 6 audio effect slots (Song.newAfx)
     -- layer zone: the instrument itself is layer 1; layers 2..16 live in .layers[k]
     on = true,        -- layer plays
     keyLo = 0,        -- lowest note that plays this layer (tracker note, C-0)
@@ -84,15 +270,19 @@ end
 
 ------------------------------------------------------------------ layers
 Song.MAX_LAYERS = 16
-Song.SOUND_FIELDS = { "wave", "sample", "loop", "root", "multi", "preset", "vol", "a", "d", "s", "r",
-  "sweep", "sweepMs", "detune", "pan", "loopStart", "loopEnd" }
+Song.SOUND_FIELDS = { "osc", "oscs", "wt", "wtPos", "wtScan", "wtScanMs", "partials", "fmRatio", "fmFb", "fmWave",
+  "fmTarget", "wave", "sample", "loop", "root", "multi", "preset", "vol", "a", "d", "s", "r",
+  "sweep", "sweepMs", "detune", "pan", "loopStart", "loopEnd",
+  "cut", "res", "fa", "fd", "fs", "fr", "fenv", "pa", "pd", "ps", "pr", "penv", "ma", "md", "ms", "mr", "menv", "mdest",
+  "ftype", "fmodel", "drive", "ktrack", "fon", "lfos", "mx", "afx" }
 Song.ZONE_FIELDS = { "on", "keyLo", "keyHi", "velLo", "velHi", "transpose" }
 
 -- layer k of an instrument (1 = the instrument itself). A new layer starts as a copy of layer 1's sound,
 -- switched off, covering every key and velocity.
 function Song.newLayer(it)
   local ly = { on = false, keyLo = 0, keyHi = Song.MAX_NOTE, velLo = 0, velHi = 127, transpose = 0 }
-  for _, f in ipairs(Song.SOUND_FIELDS) do ly[f] = it[f] end
+  for _, f in ipairs(Song.SOUND_FIELDS) do ly[f] = Song.copyValue(it[f]) end
+  ly.fmTarget = 0
   return ly
 end
 
@@ -118,7 +308,7 @@ end
 
 local function ins(t)
   local i = Song.newInstrument(t.wave, t.name)
-  for k, v in pairs(t) do i[k] = v end
+  for k, v in pairs(t) do if k ~= "wave" then i[k] = v end end
   return i
 end
 
@@ -141,17 +331,7 @@ function Song.defaultInstruments()
 end
 
 function Song.copyInstrument(src)
-  local t = {}
-  for k, v in pairs(src) do t[k] = v end
-  if src.layers then
-    t.layers = {}
-    for k, ly in pairs(src.layers) do
-      local c = {}
-      for f, v in pairs(ly) do c[f] = v end
-      t.layers[k] = c
-    end
-  end
-  return t
+  return Song.copyValue(src)
 end
 
 -------------------------------------------------------------- patterns
@@ -231,6 +411,7 @@ end
 function Song.new()
   local s = {
     name = "untitled",
+    author = "",
     bpm = 125,
     speed = 6,
     step = 1,
@@ -239,71 +420,14 @@ function Song.new()
     instruments = Song.defaultInstruments(),
     tracks = {},
     master = Song.newMaster(),
+    presets = {},     -- user presets kept in the song (the factory presets live in presets.lua)
   }
   for c = 1, Song.NUM_CH do s.tracks[c] = Song.newTrack() end
   Song.getPattern(s, 1)
   return s
 end
 
-local function put(p, r, c, note, insIdx, vol, fx, fxp)
-  local cell = Song.getCell(p, r, c)
-  if note ~= nil then cell.note = note end
-  if insIdx ~= nil then cell.ins = insIdx end
-  if vol ~= nil then cell.vol = vol end
-  if fx ~= nil then cell.fx = fx; cell.fxp = fxp or 0 end
-end
-
-function Song.demo()
-  local s = Song.new()
-  s.name = "demo"
-  s.bpm, s.speed = 125, 6
-  local p1, p2 = Song.getPattern(s, 1), Song.getPattern(s, 2)
-
-  -- chord progression: Am  F  C  G   (16 rows each)
-  local bass  = { 33, 29, 36, 31 }          -- A-2 F-2 C-3 G-2
-  local arpRt = { 57, 53, 60, 55 }          -- A-4 F-4 C-5 G-4
-  local arpFx = { 0x37, 0x47, 0x47, 0x47 }  -- minor / major
-
-  for _, p in ipairs({ p1, p2 }) do
-    for r = 0, 63, 4 do put(p, r, 1, 36, 3) end                       -- kick
-    for r = 4, 63, 8 do put(p, r, 2, 60, 4) end                       -- snare
-    for r = 0, 63, 2 do put(p, r, 3, 84, 5, (r % 4 == 2) and 40 or 18) end -- hats
-    for bar = 0, 3 do
-      for k = 0, 7 do
-        local r = bar * 16 + k * 2
-        put(p, r, 4, bass[bar + 1] + ((k % 2 == 1) and 12 or 0), 2)  -- octave bass
-      end
-      for k = 0, 15 do
-        local r = bar * 16 + k
-        put(p, r, 5, (k % 4 == 0) and arpRt[bar + 1] or nil, (k % 4 == 0) and 7 or nil, nil, "J", arpFx[bar + 1])
-      end
-    end
-  end
-  -- fill at the end of pattern 2
-  for _, r in ipairs({ 58, 60, 61, 62, 63 }) do put(p2, r, 2, 60, 4, 30 + (r - 58) * 6) end
-
-  -- lead melody + echo channel (pattern 2)
-  local mel = {
-    { 0, 76 }, { 6, 74 }, { 8, 72 }, { 12, 69 }, { 16, 72 }, { 22, 74 }, { 24, 76 }, { 28, 79 },
-    { 32, 76 }, { 38, 74 }, { 40, 72 }, { 44, 67 }, { 48, 69 }, { 54, 72 }, { 56, 74 }, { 60, 72 },
-  }
-  for i, m in ipairs(mel) do
-    local r, n = m[1], m[2]
-    local nextR = mel[i + 1] and mel[i + 1][1] or 64
-    put(p2, r, 6, n, 1)
-    for vr = r + 2, nextR - 1 do put(p2, vr, 6, nil, nil, nil, "H", 0x43) end
-    if r + 3 < 64 then put(p2, r + 3, 7, n, 1, 16, "X", 0xD0) end
-  end
-  put(p2, 62, 6, Song.NOTE_OFF)
-
-  s.order = { 1, 1, 2, 2 }
-  s.tracks[3].cut, s.tracks[3].res = 80, 20     -- hats a bit darker
-  s.tracks[5].cut, s.tracks[5].res = 62, 45     -- resonant arp
-  s.tracks[5].send = 25
-  s.tracks[6].send = 40                         -- lead into the delay
-  s.tracks[7].pan, s.tracks[7].send = 18, 30
-  return s
-end
+-- the demo songs live in gamedata/demos (made by tools/make_demos.lua)
 
 -------------------------------------------------------------- save / load
 
@@ -311,45 +435,66 @@ local function q(v)
   if type(v) == "string" then return string.format("%q", v) end
   if type(v) == "boolean" then return v and "true" or "false" end
   if v == nil then return "nil" end
+  if type(v) == "table" then
+    -- arrays (partials, VA oscillators) and small records
+    local o = {}
+    for i = 1, #v do o[#o + 1] = q(v[i]) end
+    local keys = {}
+    for k in pairs(v) do if type(k) == "string" and k:sub(1, 1) ~= "_" then keys[#keys + 1] = k end end
+    table.sort(keys)
+    for _, k in ipairs(keys) do o[#o + 1] = k .. "=" .. q(v[k]) end
+    return "{" .. table.concat(o, ",") .. "}"
+  end
+  if v ~= v or v == math.huge or v == -math.huge then return "0" end
   return tostring(v)
 end
 
-local INS_FIELDS = { "name", "wave", "sample", "loop", "root", "multi", "preset", "vol", "a", "d", "s", "r", "sweep", "sweepMs", "detune", "pan",
+local INS_FIELDS = { "name", "osc", "oscs", "wt", "wtPos", "wtScan", "wtScanMs", "partials", "fmRatio", "fmFb", "fmWave",
+  "fmTarget", "wave", "sample", "loop", "root", "multi", "preset", "vol", "a", "d", "s", "r", "sweep", "sweepMs", "detune", "pan",
   "loopStart", "loopEnd",
+  "cut", "res", "fa", "fd", "fs", "fr", "fenv", "pa", "pd", "ps", "pr", "penv", "ma", "md", "ms", "mr", "menv", "mdest",
+  "ftype", "fmodel", "drive", "ktrack", "fon", "lfos", "mx", "afx",
   "on", "keyLo", "keyHi", "velLo", "velHi", "transpose" }
 local LAYER_FIELDS = {}
 for _, f in ipairs(Song.SOUND_FIELDS) do LAYER_FIELDS[#LAYER_FIELDS + 1] = f end
 for _, f in ipairs(Song.ZONE_FIELDS) do LAYER_FIELDS[#LAYER_FIELDS + 1] = f end
 local TRACK_FIELDS = { "vol", "pan", "cut", "res", "send" }
 
+-- one instrument (with its layers) as Lua table text
+function Song.serializeInstrument(it)
+  local o = { "{" }
+  local function add(x) o[#o + 1] = x end
+  for _, k in ipairs(INS_FIELDS) do
+    if it[k] ~= nil then add(k .. "=" .. q(it[k]) .. ",") end
+  end
+  if it.layers and next(it.layers) then
+    add("layers={")
+    for k = 2, Song.MAX_LAYERS do
+      local ly = it.layers[k]
+      if ly then
+        add("[" .. k .. "]={")
+        for _, f in ipairs(LAYER_FIELDS) do if ly[f] ~= nil then add(f .. "=" .. q(ly[f]) .. ",") end end
+        add("},")
+      end
+    end
+    add("},")
+  end
+  add("}")
+  return table.concat(o)
+end
+
 function Song.serialize(s)
   local o = {}
   local function add(x) o[#o + 1] = x end
   add("-- DraconSynth song v2\nreturn {\n")
-  add(string.format("name=%s, bpm=%d, speed=%d, step=%d,\n", q(s.name), s.bpm, s.speed, s.step or 1))
+  add(string.format("name=%s, author=%s, bpm=%d, speed=%d, step=%d,\n", q(s.name), q(s.author or ""), s.bpm, s.speed, s.step or 1))
   add("order={")
   for _, p in ipairs(s.order) do add(tostring(p) .. ",") end
   add("},\ninstruments={\n")
-  for i = 1, Song.MAX_INS do
-    local it = s.instruments[i]
-    add(" {")
-    for _, k in ipairs(INS_FIELDS) do
-      if it[k] ~= nil then add(k .. "=" .. q(it[k]) .. ",") end
-    end
-    if it.layers and next(it.layers) then
-      add("layers={")
-      for k = 2, Song.MAX_LAYERS do
-        local ly = it.layers[k]
-        if ly then
-          add("[" .. k .. "]={")
-          for _, f in ipairs(LAYER_FIELDS) do if ly[f] ~= nil then add(f .. "=" .. q(ly[f]) .. ",") end end
-          add("},")
-        end
-      end
-      add("},")
-    end
-    add("},\n")
-  end
+  for i = 1, Song.MAX_INS do add(" " .. Song.serializeInstrument(s.instruments[i]) .. ",\n") end
+  -- the song's own user presets
+  add("},\npresets={\n")
+  for _, pr in ipairs(s.presets or {}) do add(" " .. Song.serializeInstrument(pr) .. ",\n") end
   add("},\ntracks={\n")
   for c = 1, Song.NUM_CH do
     local t = s.tracks[c]
@@ -390,8 +535,42 @@ local WAVESET = {}
 for _, w in ipairs(Song.WAVES) do WAVESET[w] = true end
 
 -- sound and zone fields of one layer, checked and clamped (old songs have no zone fields: full range, on)
+local function nearestRatio(r)
+  r = tonumber(r) or 1
+  local best, bd = 1, 1e9
+  for _, x in ipairs(Song.FM_RATIOS) do if math.abs(x - r) < bd then best, bd = x, math.abs(x - r) end end
+  return best
+end
+Song.nearestRatio = nearestRatio
+
 local function readLayer(src, it)
-  it.wave    = WAVESET[src.wave] and src.wave or "square"
+  -- oscillator module; songs from before the modules had only "wave"
+  local oldWave = WAVESET[src.wave] and src.wave or "square"
+  if MODSET[src.osc] then it.osc = src.osc
+  else it.osc = (oldWave == "sample" or oldWave == "multi") and "sample" or "va" end
+  it.wave = (oldWave == "multi") and "multi" or "sample"
+  it.oscs = Song.defaultOscs((oldWave ~= "sample" and oldWave ~= "multi") and oldWave or "square")
+  if type(src.oscs) == "table" then
+    for j = 1, Song.NUM_VA do
+      local o = src.oscs[j]
+      if type(o) == "table" then
+        it.oscs[j] = Song.newVaOsc(VASET[o.wave] and o.wave or "saw", clamp(o.level, 0, 100, 100),
+          clamp(o.coarse, -48, 48, 0), clamp(o.fine, -100, 100, 0), o.on == true)
+      end
+    end
+  end
+  it.wt       = type(src.wt) == "string" and src.wt or "BASIC"
+  it.wtPos    = clamp(src.wtPos, 0, 100, 0)
+  it.wtScan   = clamp(src.wtScan, -100, 100, 0)
+  it.wtScanMs = clamp(src.wtScanMs, 10, 10000, 1000)
+  it.partials = Song.defaultPartials()
+  if type(src.partials) == "table" then
+    for k = 1, Song.NUM_PARTIALS do it.partials[k] = clamp(src.partials[k], 0, 100, 0) end
+  end
+  it.fmRatio  = nearestRatio(src.fmRatio)
+  it.fmFb     = clamp(src.fmFb, 0, 100, 0)
+  it.fmWave   = FMWSET[src.fmWave] and src.fmWave or "sine"
+  it.fmTarget = clamp(src.fmTarget, 0, Song.MAX_LAYERS, 0)
   it.sample  = type(src.sample) == "string" and src.sample or nil
   it.loop    = src.loop == true
   it.root    = clamp(src.root, 0, Song.MAX_NOTE, 48)
@@ -409,12 +588,86 @@ local function readLayer(src, it)
   -- sample loop in frames (1-based, inclusive); nil = the whole sample when loop is on
   it.loopStart = type(src.loopStart) == "number" and clamp(src.loopStart, 1, 1e9, 1) or nil
   it.loopEnd   = type(src.loopEnd) == "number" and clamp(src.loopEnd, 1, 1e9, 1) or nil
+  it.cut  = clamp(src.cut, 0, 100, 100); it.res = clamp(src.res, 0, 100, 0)
+  it.fa   = clamp(src.fa, 0, 10000, 0);  it.fd = clamp(src.fd, 0, 10000, 300)
+  it.fs   = clamp(src.fs, 0, 100, 0);    it.fr = clamp(src.fr, 0, 10000, 200)
+  it.fenv = clamp(src.fenv, -100, 100, 0)
+  it.pa   = clamp(src.pa, 0, 10000, 0);  it.pd = clamp(src.pd, 0, 10000, 200)
+  it.ps   = clamp(src.ps, 0, 100, 0);    it.pr = clamp(src.pr, 0, 10000, 100)
+  it.penv = clamp(src.penv, -48, 48, 0)
+  it.ma   = clamp(src.ma, 0, 10000, 0);  it.md = clamp(src.md, 0, 10000, 500)
+  it.ms   = clamp(src.ms, 0, 100, 0);    it.mr = clamp(src.mr, 0, 10000, 200)
+  it.menv = clamp(src.menv, -100, 100, 0)
+  it.mdest = MDSET[src.mdest] and src.mdest or "wtpos"
+  it.ftype  = FTSET[src.ftype] and src.ftype or "lp"
+  it.fmodel = FMSET[src.fmodel] and src.fmodel or "svf"
+  it.drive  = clamp(src.drive, 0, 100, 0)
+  it.ktrack = clamp(src.ktrack, 0, 100, 0)
+  if type(src.fon) == "boolean" then it.fon = src.fon else it.fon = nil end
+  it.lfos = Song.defaultLfos()
+  if type(src.lfos) == "table" then
+    for k = 1, Song.NUM_LFO do
+      local o, l = src.lfos[k], it.lfos[k]
+      if type(o) == "table" then
+        l.wave  = LWSET[o.wave] and o.wave or "sine"
+        l.rate  = clamp(o.rate, 0, 100, 50)
+        l.sync  = Song.LFO_SYNC_BEATS[o.sync] and o.sync or "off"
+        l.delay = clamp(o.delay, 0, 10000, 0)
+        l.fade  = clamp(o.fade, 0, 10000, 0)
+        l.phase = clamp(o.phase, 0, 100, 0)
+        l.mode  = LMSET[o.mode] and o.mode or "retrig"
+        l.on    = o.on == true or nil
+      end
+    end
+  end
+  it.mx = Song.defaultMatrix()
+  if type(src.mx) == "table" then
+    for r = 1, Song.MX_SIZE do
+      if type(src.mx.src) == "table" and MXS[src.mx.src[r]] then it.mx.src[r] = src.mx.src[r] end
+      if type(src.mx.dst) == "table" and MXD[src.mx.dst[r]] then it.mx.dst[r] = src.mx.dst[r] end
+      local row = type(src.mx.amt) == "table" and src.mx.amt[r]
+      if type(row) == "table" then
+        for c = 1, Song.MX_SIZE do it.mx.amt[r][c] = clamp(row[c], -100, 100, 0) end
+      end
+    end
+  end
+  it.afx = Song.defaultAfx()
+  if type(src.afx) == "table" then
+    for k = 1, Song.NUM_AFX do
+      local o = src.afx[k]
+      if type(o) == "table" and Song.AFX_DEFAULTS[o.type] then
+        local f = Song.newAfx(o.type)
+        f.mix = clamp(o.mix, 0, 100, f.mix)
+        for j = 1, 4 do local key = "p" .. j; f[key] = clamp(o[key], 0, 100, f[key]) end
+        it.afx[k] = f
+      end
+    end
+  end
   it.on        = src.on ~= false
   it.keyLo     = clamp(src.keyLo, 0, Song.MAX_NOTE, 0)
   it.keyHi     = clamp(src.keyHi, 0, Song.MAX_NOTE, Song.MAX_NOTE)
   it.velLo     = clamp(src.velLo, 0, 127, 0)
   it.velHi     = clamp(src.velHi, 0, 127, 127)
   it.transpose = clamp(src.transpose, -48, 48, 0)
+end
+
+-- an instrument from its table form (checked and clamped)
+function Song.readInstrument(src)
+  local it = Song.newInstrument("square", "Empty")
+  it.name = type(src.name) == "string" and src.name:sub(1, 24) or it.name
+  readLayer(src, it)
+  if type(src.layers) == "table" then
+    for k = 2, Song.MAX_LAYERS do
+      local ls = src.layers[k]
+      if type(ls) == "table" then
+        local ly = {}
+        readLayer(ls, ly)
+        it.layers = it.layers or {}
+        it.layers[k] = ly
+      end
+    end
+  end
+  return it
 end
 
 function Song.deserialize(str)
@@ -432,6 +685,7 @@ function Song.deserialize(str)
   local s = Song.new()
   s.patterns = {}
   s.name  = type(t.name) == "string" and t.name or "untitled"
+  s.author = type(t.author) == "string" and t.author:sub(1, 40) or ""
   s.bpm   = clamp(t.bpm, 32, 255, 125)
   s.speed = clamp(t.speed, 1, 31, 6)
   s.step  = clamp(t.step, 0, 16, 1)
@@ -445,23 +699,13 @@ function Song.deserialize(str)
   if type(t.instruments) == "table" then
     for i = 1, Song.MAX_INS do
       local src = t.instruments[i]
-      if type(src) == "table" then
-        local it = Song.newInstrument("square", "Empty")
-        it.name    = type(src.name) == "string" and src.name or it.name
-        readLayer(src, it)
-        if type(src.layers) == "table" then
-          for k = 2, Song.MAX_LAYERS do
-            local ls = src.layers[k]
-            if type(ls) == "table" then
-              local ly = { }
-              readLayer(ls, ly)
-              it.layers = it.layers or {}
-              it.layers[k] = ly
-            end
-          end
-        end
-        s.instruments[i] = it
-      end
+      if type(src) == "table" then s.instruments[i] = Song.readInstrument(src) end
+    end
+  end
+  s.presets = {}
+  if type(t.presets) == "table" then
+    for _, src in ipairs(t.presets) do
+      if type(src) == "table" and #s.presets < 256 then s.presets[#s.presets + 1] = Song.readInstrument(src) end
     end
   end
 
