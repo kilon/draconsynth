@@ -1,5 +1,5 @@
 -- synth.lua : single-cycle tables for the oscillator modules.
---   wavetables  - 10 built-in tables (16 frames each, made band-limited from harmonics) and WAV files
+--   wavetables  - 256 built-in tables (16 frames each; 10 here, 246 more in wavetables.lua) and WAV files
 --                 from samples/wavetables/ (Serum style: 2048-sample frames; 256-sample frames work too)
 --   additive    - one cycle made from a layer's 32 partials
 -- Tables are N = 256 samples, stored 0..N with t[N] = t[0] so lookups can interpolate without wrapping.
@@ -61,6 +61,7 @@ local function fromFunction(fn)
   t[N] = t[0]
   return t
 end
+Synth.fromFunction = fromFunction
 
 ------------------------------------------------------------------ built-in wavetables
 
@@ -151,8 +152,22 @@ Synth.TABLES = {
     return fromHarmonics(a)
   end },
 }
+-- the first 10 are the classic tables; wavetables.lua adds 246 more in families (256 in all)
+for _, t in ipairs(Synth.TABLES) do t.family = "CLASSIC" end
+for _, t in ipairs(require("wavetables")(Synth)) do Synth.TABLES[#Synth.TABLES + 1] = t end
 Synth.TABLE_BY_NAME = {}
-for i, t in ipairs(Synth.TABLES) do Synth.TABLE_BY_NAME[t.name] = i end
+for i, t in ipairs(Synth.TABLES) do
+  assert(not Synth.TABLE_BY_NAME[t.name], "two wavetables named " .. t.name)
+  Synth.TABLE_BY_NAME[t.name] = i
+end
+-- families in order of first appearance
+Synth.FAMILIES = {}
+do
+  local seen = {}
+  for _, t in ipairs(Synth.TABLES) do
+    if not seen[t.family] then seen[t.family] = true; Synth.FAMILIES[#Synth.FAMILIES + 1] = t.family end
+  end
+end
 
 local cache = {}
 -- frames of a table: { [0..FRAMES-1] = table, n = frame count }

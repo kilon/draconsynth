@@ -30,7 +30,29 @@ local SETTINGS = {
   { name = "Swap A/B and X/Y", get = function() return A.settings.swap and "ON" or "OFF" end,
     toggle = function() A.settings.swap = not A.settings.swap; A.held = {}; A.rep = {}; A.saveSettings()
       A.say("Face buttons " .. (A.settings.swap and "swapped" or "normal")) end },
+  { name = "Genre", get = function() return (A.song.genre or "") ~= "" and A.song.genre:upper() or "---" end,
+    cycle = function(d) S.setGenre(d) end },
 }
+
+-- step the song's genre through Song.GENRES (d = 1 / -1), or set it by name
+function S.setGenre(d, name)
+  local G = Song.GENRES
+  local k = 1
+  for i, g in ipairs(G) do if g == (A.song.genre or "") then k = i end end
+  if name then for i, g in ipairs(G) do if g == name then k = i end end else k = (k - 1 + d) % #G + 1 end
+  A.edit()
+  A.song.genre = G[k]
+  A.say("Genre: " .. (G[k] ~= "" and G[k] or "none") .. "  (shown next to the song in the FILE list once it is saved)")
+end
+
+-- pick the genre from a list (tap A on GENRE, or click the GENRE button)
+function S.genreMenu()
+  local items = {}
+  for _, g in ipairs(Song.GENRES) do
+    items[#items + 1] = { label = g ~= "" and g or "(none)", fn = function() S.setGenre(0, g) end }
+  end
+  A.openMenu("GENRE OF THIS SONG", items)
+end
 
 -- which tracks of a pattern contain notes (cached until the next edit)
 local matrixCache, matrixStamp = {}, -1
@@ -93,6 +115,7 @@ function S.press(b)
 end
 
 function S.release(b)
+  if b == "a" and S.col == 2 and not A.aUsed and SETTINGS[S.sel].cycle then S.genreMenu(); return end
   if b == "a" and S.col == 1 and not A.aUsed then
     A.patIdx = A.song.order[A.ordIdx]
     A.row = 0
@@ -117,6 +140,7 @@ function S.dir(d)
     else
       local it = SETTINGS[S.sel]
       if it.toggle then it.toggle()
+      elseif it.cycle then it.cycle(d == "right" and 1 or -1)
       else
         local sgn = d == "right" and 1 or -1
         it.set(it.get() + sgn * (A.held.a and it.big or it.step))
@@ -156,17 +180,17 @@ end
 
 local function changeSetting(i, d, big)
   local it = SETTINGS[i]
-  if it.toggle then it.toggle() else it.set(it.get() + d * (big and it.big or it.step)) end
+  if it.toggle then it.toggle() elseif it.cycle then it.cycle(d) else it.set(it.get() + d * (big and it.big or it.step)) end
 end
 
-S.mouseHelp = "Mouse: click entry  double-click / block: edit pattern  right-click: order menu  wheel: scroll  < >, Ctrl+wheel: change"
+S.mouseHelp = "Mouse: click entry  double-click / block: edit pattern  right-click: order menu  wheel: scroll  knobs: drag (Shift fine)  GENRE: click"
 
 S.help = {
   "Order: D-pad move   hold A+D-pad: pattern number   tap A: edit pattern   Y: new   X: clone   B: delete   L2/R2: move entry",
-  "L1/R1: order list / settings   Settings: left/right change (hold A = bigger steps)   START: play from the selected entry",
+  "L1/R1: order list / settings   Settings: left/right change (hold A = bigger steps), GENRE: tap A = list   START: play",
 }
 
--- knob ranges and panel labels for SETTINGS 1..6 (7 is the swap switch)
+-- knob ranges and panel labels for SETTINGS 1..6 (7 is the swap switch, 8 the genre)
 local RANGE = { { 32, 255 }, { 1, 31 }, { 0, 16 }, { 1, Song.MAX_ROWS }, { 2, 16 }, { 5, 100 } }
 local SHORT = { "BPM", "SPEED", "STEP", "LENGTH", "BEAT", "MASTER" }
 
@@ -281,8 +305,11 @@ local function drawSettings()
   local sw = SETTINGS[7]
   W.ledButton(612, 372, 180, 34, "SWAP A/B + X/Y", A.settings.swap, { selected = S.col == 2 and S.sel == 7 })
   A.hit(612, 372, 180, 34, { click = function(b) S.col, S.sel = 2, 7; if b == 1 then sw.toggle() end end })
-  lg.setFont(A.small); lg.setColor(C.dim)
-  lg.print("drag knobs up/down", 820, 376); lg.print("Shift: fine", 820, 390)
+  -- genre: click = list, wheel = next / previous
+  local g = (A.song.genre or "") ~= "" and A.song.genre:upper() or "---"
+  W.ledButton(802, 372, 192, 34, "GENRE " .. g, (A.song.genre or "") ~= "", { selected = S.col == 2 and S.sel == 8 })
+  A.hit(802, 372, 192, 34, { click = function() S.col, S.sel = 2, 8; S.genreMenu() end,
+    wheel = function(dy) S.col, S.sel = 2, 8; S.setGenre(dy > 0 and 1 or -1) end })
 end
 
 local function drawInfo()
@@ -296,6 +323,7 @@ local function drawInfo()
     local lines = {
       "SONG    " .. (s.name or "untitled"):upper():sub(1, 26),
       "AUTHOR  " .. ((s.author or "") ~= "" and s.author:upper():sub(1, 26) or "(UNKNOWN)"),
+      "GENRE   " .. ((s.genre or "") ~= "" and s.genre:upper() or "(NOT SET)"),
       "FILE    " .. (A.fileName or "(NOT SAVED YET)"):upper() .. (A.dirty and " *" or ""),
       string.format("ORDER   %d ENTRIES", #order),
       string.format("PATTERNS %d DIFFERENT", nUsed),
@@ -315,6 +343,7 @@ function S.draw()
   drawOrder()
   -- the settings and info panels sit right of the sequencer, wherever it ends
   local dx = (20 + PW + 20) - 600
+  S.panelDX = dx
   A.shift(dx, 0)
   drawSettings()
   drawInfo()

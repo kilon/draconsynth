@@ -13,21 +13,29 @@ local ITEMS = {
   { id = "save", label = "Save" },
   { id = "saveas", label = "Save as new file" },
   { id = "new", label = "New empty song", confirm = true },
-  { id = "demo", label = "Demo songs (24)..." },
+  { id = "demo", label = "Demo songs (36)..." },
   { id = "export", label = "Export song to WAV" },
   { id = "quit", label = "Quit DraconSynth", confirm = true },
 }
+-- developer mode (DRACONSYNTH_DEV=1 from the source folder): save over the loaded demo song
+if A.isDev() then table.insert(ITEMS, 5, { id = "devsave", label = "DEV: save over this factory song" }) end
+
+-- " [Genre]" after a song's name, when its file is tagged with one
+local function genreTag(path)
+  local g = A.songGenre(path)
+  return g ~= "" and ("  [" .. g .. "]") or ""
+end
 
 local function entries()
   local list = {}
   for _, it in ipairs(ITEMS) do list[#list + 1] = it end
   for _, f in ipairs(F.demos or {}) do
-    list[#list + 1] = { id = "loaddemo", file = f, label = "Demo  " .. A.demoTitle(f), confirm = true }
+    list[#list + 1] = { id = "loaddemo", file = f, label = "Demo  " .. A.demoTitle(f) .. genreTag("demos/" .. f), confirm = true }
   end
   for _, f in ipairs(F.files) do
     local ext = (f:match("%.(%w+)$") or ""):lower()
     if ext == "dsy" or ext == "btk" then
-      list[#list + 1] = { id = "load", file = f, label = "Load  " .. f, confirm = true }
+      list[#list + 1] = { id = "load", file = f, label = "Load  " .. f .. genreTag("songs/" .. f), confirm = true }
     else
       list[#list + 1] = { id = "import", file = f, label = "Import  " .. f, confirm = true }
     end
@@ -62,6 +70,7 @@ local function activate(e)
   elseif e.id == "new" then A.newSong()
   elseif e.id == "demo" then F.demoMenu()
   elseif e.id == "loaddemo" then A.loadDemo(e.file)
+  elseif e.id == "devsave" then A.devSaveDemo()
   elseif e.id == "export" then A.startExport()
   elseif e.id == "quit" then love.event.quit()
   elseif e.id == "load" then A.loadSong(e.file)
@@ -72,7 +81,8 @@ end
 function F.demoMenu()
   local items = {}
   for _, f in ipairs(A.listDemos()) do
-    items[#items + 1] = { label = A.demoTitle(f), fn = function()
+    local g = A.songGenre("demos/" .. f)
+    items[#items + 1] = { label = string.format("%-22s %s", A.demoTitle(f), g:upper()), fn = function()
       if A.dirty then
         A.openMenu("UNSAVED CHANGES - LOAD " .. A.demoTitle(f):upper() .. "?", {
           { label = "Load the demo (changes are lost)", fn = function() A.loadDemo(f) end },
@@ -84,7 +94,7 @@ function F.demoMenu()
     end }
   end
   if #items == 0 then A.say("No demo songs found (gamedata/demos)"); return end
-  A.openMenu("DEMO SONGS  -  each about 6 minutes", items)
+  A.openMenu("DEMO SONGS  -  each about 6 minutes  -  GENRE", items)
 end
 
 function F.press(b)
@@ -105,27 +115,27 @@ function F.dir(d)
   F.confirm = nil
 end
 
-F.mouseHelp = "Mouse: click a button   songs: click to choose, click again (or double-click) to load   wheel: scroll   right-click: back"
+F.mouseHelp = "Mouse: click a button   songs: click to load (unsaved changes: click again)   wheel: scroll   right-click: back"
 
 F.help = {
   "D-pad: choose   A: select   B: back to patterns   START: play song",
   "Songs + MOD/S3M/XM/IT modules: gamedata/songs   WAV exports: gamedata/exports   samples, SFZ and SF2: gamedata/samples",
 }
 
-local BUTTON_LABEL = { save = "SAVE", saveas = "SAVE AS NEW FILE", new = "NEW SONG", demo = "DEMO SONGS (24)",
+local BUTTON_LABEL = { save = "SAVE", saveas = "SAVE AS NEW FILE", new = "NEW SONG", demo = "DEMO SONGS (36)",
   export = "EXPORT TO WAV", quit = "QUIT" }
 
-local function clickEntry(i, list, single)
+-- a click runs the entry (buttons, and songs in the directory: one click loads; with unsaved changes the
+-- first click warns and a second one loads). The second click of a double-click does not load it again.
+local function clickEntry(i, list)
   return function(b, _, _, double)
     if b == 2 then A.goScreen("pattern"); return end
     if b ~= 1 then return end
-    if single or F.sel == i or double then
-      if F.sel ~= i then F.confirm = nil end
-      F.sel = i
-      activate(list[i])
-    else
-      F.sel, F.confirm = i, nil
-    end
+    if double and F.loaded == i then return end
+    if F.sel ~= i then F.confirm = nil end
+    F.sel, F.loaded = i, nil
+    activate(list[i])
+    if not F.confirm then F.loaded = i end
   end
 end
 
@@ -169,7 +179,7 @@ function F.draw()
     local armed = F.confirm == e.id .. ":"
     W.ledButton(40, y, 364, 42, armed and (BUTTON_LABEL[e.id] .. "  -  CLICK AGAIN") or BUTTON_LABEL[e.id],
       armed or (e.id == "export" and A.export ~= nil), { selected = F.sel == i })
-    A.hit(40, y, 364, 42, { click = clickEntry(i, list, true), wheel = function(dy) F.dir(dy > 0 and "up" or "down") end })
+    A.hit(40, y, 364, 42, { click = clickEntry(i, list), wheel = function(dy) F.dir(dy > 0 and "up" or "down") end })
   end
   W.watermark(168, 650, 54, 0.35)
   -- right: directory listing on an amber CRT, in the style of an 80s home computer
@@ -180,7 +190,10 @@ function F.draw()
   local top = 40
   local nVis = floor((h - 42 - top - 40) / rowH)
   local fsel = F.sel - #ITEMS
-  local first = max(1, min(fsel - floor(nVis / 2), files - nVis + 1))
+  -- the list centres the selection when it changes; the scroll bar can move it in between
+  if F.lastSel ~= fsel or not F.first then F.first, F.lastSel = fsel - floor(nVis / 2), fsel end
+  F.first = max(1, min(F.first, files - nVis + 1))
+  local first = F.first
   W.crt(x, y, w, h, "DIRECTORY", col, function(cw, ch)
     -- inverted header line
     lg.setColor(col[1], col[2], col[3], 0.9); lg.rectangle("fill", 10, 8, cw - 20, 22)
@@ -193,8 +206,8 @@ function F.draw()
       local info = love.filesystem.getInfo(d.path)
       local blocks = info and info.size and math.ceil(info.size / 254) or 0
       local base, ext = f:match("^(.*)%.(%w+)$")
-      local line = string.format("%-5d%-24s%s", blocks, '"' .. (base or f):upper():sub(1, 20) .. '"',
-        d.demo and "DEMO" or (ext or ""):upper())
+      local line = string.format("%-5d%-24s%-6s%s", blocks, '"' .. (base or f):upper():sub(1, 20) .. '"',
+        d.demo and "DEMO" or (ext or ""):upper(), A.songGenre(d.path):upper())
       if k == fsel then
         lg.setColor(col[1], col[2], col[3], 0.9); lg.rectangle("fill", 10, ry, cw - 20, rowH - 2)
         lg.setFont(A.font); lg.setColor(0.08, 0.04, 0.0); lg.print(line, 16, ry + 2)
@@ -212,11 +225,12 @@ function F.draw()
   end, { curve = 0.04, scan = 0.16, bloom = 0.08 })
   for k = first, min(files, first + nVis - 1) do
     local i = #ITEMS + k
-    A.hit(sx + 10, sy + top + (k - first) * rowH, w - 48, rowH - 2, {
-      click = clickEntry(i, list, false),
+    A.hit(sx + 10, sy + top + (k - first) * rowH, w - 66, rowH - 2, {
+      click = clickEntry(i, list),
       wheel = function(dy) F.dir(dy > 0 and "up" or "down") end,
     })
   end
+  A.scrollBar(x + w - 44, sy + top, 14, nVis * rowH - 2, files, nVis, first, function(f) F.first = f end)
 end
 
 return F

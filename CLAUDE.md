@@ -30,9 +30,13 @@ It started as "BrickTracker" and was renamed.
 | scr_song.lua | order list + pattern matrix, song settings |
 | scr_instr.lua | instrument editor: MODULE drop-down, per-module panels and CRTs, envelope tabs AMP/FILTER/PITCH/MOD, menu with presets and FM algorithms (fill the operator matrix) |
 | afx.lua | per-layer audio effects (drive, ring, crush, chorus, flanger, phaser, delay, reverb, comp, eq, trem); AFX.process works in place on a stereo block, FFI delay lines |
-| synth.lua | built-in wavetables (10 x 16 frames) + WAV tables from samples/wavetables/, additive table cache, partial shapes |
-| presets.lua | 240 read-only factory presets (15 categories) and user-preset helpers (user presets live in song.presets) |
+| synth.lua | built-in wavetables (256 x 16 frames, Synth.FAMILIES, TABLE_BY_NAME) + WAV tables from samples/wavetables/, additive table cache, partial shapes |
+| presets.lua | 616 read-only factory presets (37 categories), user-preset helpers (user presets live in song.presets), the builders (FMX, P, E) passed to the preset files below, developer overrides (presets_dev.lua) |
+| presets_layered.lua | the 256 multi-layer presets (16 categories x 16, 2..4 layers: sections on key zones, velocity layers, splits, drum kits with 4 key-range layers C-3 kick / D-3 snare / F#3 hat / A#3 open hat, orchestras; special() puts a defining extra layer in place of the least important one); K.* sound blocks, Z() zones, PL() scales every layer by presets_layered_levels.lua (written by `luajit tools/level_layered.lua`; re-run after changing a layered preset), TWEAK[name] = per-preset touches. CPU: a layer whose zone overlaps layer 1 loses reverb/delay/chorus (each layer with FX runs an FX unit per note channel; reverb is the costliest) |
+| presets_dev.lua | developer-mode overrides: name -> serialized instrument (normally `return {}`) |
+| wavetables.lua | the 246 generated wavetables (families) added to synth.lua's 10 classic ones = 256 |
 | presets_ambient.lua | the 120 ambient presets (AMBIENT / TEXTURE / SOUNDSCAPE, 40 each); FMX() builds a free FM operator matrix, P() adds rack + layers (layer vol = % of layer 1), rack.gain = make-up EQ |
+| presets_synthwave.lua | the 120 synthwave presets (SW BASS / LEAD / PAD / ARP / KEYS / DRUMS, 20 each) |
 | scr_mixer.lua | 8 track strips + master |
 | scr_sampler.lua | Wi-Fi autosampler control, library download |
 | netthread.lua | HTTP requests in a love.thread (LuaSocket) |
@@ -54,7 +58,8 @@ companion/dragon_sampler.py runs on the computer:
 - 16 tracks (Song.NUM_CH); the pattern editor shows 8 at a time (A.chOff follows the cursor; track strip under
   the grid), the mixer shows banks of 8 + master, the song matrix 16 narrow columns. Old 8-track songs load.
   Each cell is note / instrument / volume (also velocity) / effect letter / hex parameter.
-- 64 instruments; each has up to 16 layers. Layer 1 is the instrument table itself, layers 2..16 are
+- 64 instruments; each has up to 4 layers (Song.MAX_LAYERS = 4 since v0.4, for the Brick's CPU; older songs keep their first 4,
+  Song.OLD_MAX_LAYERS = 16 only for converting old FM layers). Layer 1 is the instrument table itself, layers 2..4 are
   `ins.layers[k]` with the same sound fields plus zone fields (on, keyLo, keyHi, velLo, velHi, transpose).
   Song.getLayer(ins, k, create). Engine: a note plays every matching layer; the first is the channel voice, the
   rest are `v.sub[]` voices that follow its pitch/volume/pan effects (cap Engine.MAX_LAYER_VOICES = 24).
@@ -82,8 +87,11 @@ companion/dragon_sampler.py runs on the computer:
   1024x768, so the Brick is unchanged). Use A.extraW()/A.extraH() to widen panels, A.shift(dx,dy)/A.unshift() to move a
   group of panels (graphics + click areas). Pattern shows up to 16 tracks, mixer up to 16 strips, song matrix widens.
   The 1:1 button resets to 1024x768.
-- Demo songs: 24 songs of 6+ minutes in gamedata/demos/ (shipped, read-only), written by `luajit tools/make_demos.lua [dir] [all|classic|ambient]`
-  (01..12: SONGS + buildSong; 13..24 ambient: AMBIENT + buildAmbient with drone/pad/texture/bells/lead/pulse/scape/shimmer roles; composer: progressions, motifs, drums/bass/arp styles; factory presets + each song's own user presets; it renders
+- Songs have `genre` (Song.GENRES; Song screen setting 8, tap A = list): written on the first line of the .dsy so
+  A.songGenre(path) reads only the header (cached); the FILE directory, entry labels and demo menu show it.
+- Demo songs: 36 songs of 6+ minutes in gamedata/demos/ (shipped, read-only), written by `luajit tools/make_demos.lua [dir] [all|classic|ambient|synthwave]`
+  (01..12: SONGS + buildSong; 13..24 ambient: AMBIENT + buildAmbient with drone/pad/texture/bells/lead/pulse/scape/shimmer roles;
+  25..36 synthwave: SYNTHWAVE + buildSong with gated drums, roll bass, pingpong arp; roleUser swaps a role to a user preset; composer: progressions, motifs, drums/bass/arp styles; factory presets + each song's own user presets; it renders
   every song to set levels and check the length). The app starts with demo 01; FILE lists them (DEMO SONGS button
   opens a menu). A.newSong() gives new songs a kit of 12 factory presets. The old 2-pattern demo is now only a test
   fixture: tests/old_demo.lua defines Song.demo() for tests/run.lua.
@@ -105,10 +113,26 @@ companion/dragon_sampler.py runs on the computer:
   inside A.shift(0, A.SCREEN_DY) and A.H is the window height minus A.SCREEN_DH (A.fullH = real height). Mouse handlers
   get coordinates local to the A.shift they were drawn in (hit.bx/by); tests use click/drag/wheel in layout units and
   hclick for the header.
+- Live modulation display: scr_instr sets `A.engine.watchL` to the edited layer each frame; renderVoice fills `engine.mon`
+  (n, lvl, pan, pitch, wtpos, cut, cutMod, res, drive, fb, lfo[6], fx[6]) per block for voices of that layer. `I.liveMod(it)`
+  (fresh for 0.15 s) + `I.modValue(id, it, m)` feed W.knob `opts.mod` (ring + number), the WT CRT/thumbnails, filter
+  response, FM matrix feedback cells and the ghost envelope. The CRTs never switch to a live scope.
 - Instrument screen: piano under the CRTs (W.piano; click/drag plays, wheel = octave; pad: hold Y + D-pad), editor
   panel drawn 20 px higher (EDIT_DY).
 - widgets.lua: 80s hardware widgets (knob, fader, LED button, character LCD, CRT monitor with a GLSL shader for curvature/scanlines/glow; falls back to plain drawing if the shader can't compile). Used by the instrument screen.
 - Samples are mixed to mono, and only the first 20 s are kept (memory limit on the Brick).
+
+- Modulation UI (scr_instr.lua): knobs show a green ring (W.knob opts.modArc: range, base->now, dot) from I.modState
+  (live note via engine.mon, else a preview: free LFOs + a virtual note for envelopes). Right-click a modulatable
+  control = I.modMenu (assign source / remove / matrix / reset), Brick: MENU "Modulate X". Drag the ring = matrix amount
+  (setRingAmt); Brick: hold B + left/right = amount, B + up/down = which source (A.bUsed; B tap pastes on release).
+  Matrix is 16x16 (Song.MX_SIZE); destinations 22..37 are envelope stages (Engine.envMod). WT layers have wtScanMode
+  once/loop/pingpong (Song.scanProgress). A.scrollBar(x, y, w, h, n, vis, first, set) for long lists; menus page with
+  left/right.
+- Developer mode: DRACONSYNTH_DEV=1 and running from the source folder (A.detectDev, A.devDir). Instrument MENU "DEV:
+  save over factory preset" (Presets.devSave/devRevert -> presets_dev.lua), FILE "DEV: save over this factory song"
+  (A.devSaveDemo -> demos/<file>, listed in demos/edited.txt; make_demos.lua skips those unless FORCE=1).
+- Demos use layered sounds (make_demos.lua LAYERED table: role -> preset; `kit` = a layered drum kit, notes KIT_NOTE).
 
 ## User's setup
 Manjaro XFCE computer, TrimUI Brick running CrossMix, Korg Wavestate over USB MIDI, and an audio interface (Behringer?).

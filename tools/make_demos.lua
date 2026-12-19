@@ -1,6 +1,7 @@
--- tools/make_demos.lua : writes the 24 demo songs into gamedata/demos/ (each one plays at least 6 minutes):
--- 12 songs with drums and melodies (01..12) and 12 ambient songs (13..24) made with the ambient presets.
---   luajit tools/make_demos.lua [outdir] [all|classic|ambient]
+-- tools/make_demos.lua : writes the 36 demo songs into gamedata/demos/ (each one plays at least 6 minutes):
+-- 12 songs with drums and melodies (01..12), 12 ambient songs (13..24) made with the ambient presets and
+-- 12 synthwave songs (25..36) made with the synthwave presets.
+--   luajit tools/make_demos.lua [outdir] [all|classic|ambient|synthwave]
 -- Every song is composed here from a short description: key, scale, chord progressions for its sections,
 -- instruments (factory presets and the song's own user presets), and styles for drums, bass, arpeggio and
 -- melody. Melodies are built from motifs that repeat and answer each other, so they are easy to remember.
@@ -189,6 +190,86 @@ local SONGS = {
     drums = "half", bass = "root", arp = "broken8", leadOct = 5, delay = 24 },
 }
 
+------------------------------------------------------------------ the synthwave songs (25..36)
+
+-- the same composer as songs 01..12, with synthwave presets, gated drums, rolling basses and arpeggios
+local SYNTHWAVE = {
+  { file = "25 Neon Highway", name = "Neon Highway", bpm = 118, tonic = 9, scale = "minor", seed = 2501,
+    prog = { A = { 1, 6, 3, 7 }, B = { 4, 6, 7, 5 }, C = { 6, 7, 1, 1 } },
+    ins = { kick = "Retro Kick", snare = "Gated Snare", hat = "Retro Hat", perc = "Open Hat 84", bass = "Highway Bass", pad = "Neon Haze",
+      arp = "Outrun Arp", lead = "Outrun Lead", counter = "Glass Arp", fx = "Noise Riser", alt = "Vapor Whistle" },
+    user = { { name = "Highway Bass", from = "Outrun Bass", set = { d = 200, s = 30 }, rack = { mod = { { "vel", "cut", 30 } } } } },
+    drums = "four", bass = "roll", arp = "up16", leadOct = 5, delay = 18 },
+  { file = "26 Midnight Drive", name = "Midnight Drive", bpm = 100, tonic = 6, scale = "minor", seed = 2602,
+    prog = { A = { 1, 6, 4, 5 }, B = { 6, 4, 1, 5 }, C = { 4, 5, 3, 6 } },
+    ins = { kick = "Punch Kick", snare = "Linn Snare", hat = "Retro Hat", perc = "Crash 84", bass = "Night Drive Bass", pad = "Midnight Pad",
+      arp = "Juno Arp", lead = "Nightcall Lead", counter = "DX Bells", fx = "Reverse Cymbal", alt = "Midnight Sax" },
+    user = { { name = "Midnight Sax", from = "Synth Sax", set = { r = 400 }, rack = { fx = { { "delay", 25, 58, 50, 50, 100 }, { "reverb", 35, 80, 40, 100, 15 } } } } },
+    drums = "gated", bass = "eighth", arp = "broken8", leadOct = 5, delay = 22 },
+  { file = "27 Chrome Sunset", name = "Chrome Sunset", bpm = 108, tonic = 4, scale = "minor", seed = 2703,
+    prog = { A = { 1, 7, 6, 7 }, B = { 6, 7, 1, 4 }, C = { 4, 5, 6, 6 } },
+    ins = { kick = "Retro Kick", snare = "Gated Snare", hat = "Shaker", perc = "Open Hat 84", bass = "Chrome Bass", pad = "Sunset Pad",
+      arp = "Chrome Pluck", lead = "FM Hero", counter = "Celesta 84", fx = "Noise Riser", alt = "Talkbox Lead" },
+    user = { { name = "Chrome Hero", from = "FM Hero", set = { a = 10 }, rack = { fx = { { "chorus", 45, 30, 50, 35, 100 }, { "delay", 28, 58, 55, 50, 100 }, { "reverb", 40, 85, 40, 100, 15 } } } } },
+    roleUser = { lead = "Chrome Hero" },
+    drums = "back", bass = "octave", arp = "up8", leadOct = 5, delay = 18 },
+  { file = "28 Laser Grid", name = "Laser Grid", bpm = 124, tonic = 2, scale = "minor", seed = 2804,
+    prog = { A = { 1, 1, 6, 7 }, B = { 4, 4, 6, 5 }, C = { 6, 7, 1, 5 } },
+    ins = { kick = "Retro Kick", snare = "Clap 84", hat = "Retro Hat", perc = "Open Hat 84", bass = "Turbo Bass", pad = "Gated Pad",
+      arp = "Saw Sequence", lead = "Sync Scream", counter = "Laser Arp", fx = "Noise Riser", alt = "Grid Lead" },
+    user = { { name = "Grid Lead", from = "Arcade Lead", set = { vol = 30 }, rack = { fx = { { "delay", 30, 42, 50, 50, 100 }, { "reverb", 25, 60, 40, 90, 10 } } } } },
+    drums = "four", bass = "sync", arp = "pingpong", leadOct = 5, delay = 18 },
+  { file = "29 Ocean Drive 86", name = "Ocean Drive 86", bpm = 96, tonic = 3, scale = "major", seed = 2905,
+    prog = { A = { 1, 5, 6, 4 }, B = { 4, 5, 3, 6 }, C = { 4, 5, 1, 6 } },
+    ins = { kick = "Punch Kick", snare = "Linn Snare", hat = "Retro Hat", perc = "Crash 84", bass = "Synth Pop Bass", pad = "Ocean Drive Pad",
+      arp = "Beach Piano", lead = "Sunset Lead", counter = "Vibes 84", fx = nil, alt = "Retro Flute" },
+    user = { { name = "Beach Piano", from = "DX Piano", set = { d = 1200 }, rack = { fx = { { "chorus", 55, 35, 55, 40, 100 }, { "reverb", 30, 70, 40, 90, 10 } } } } },
+    drums = "half", bass = "eighth", arp = "broken8", leadOct = 5, delay = 24 },
+  { file = "30 Hologram Heart", name = "Hologram Heart", bpm = 110, tonic = 7, scale = "minor", seed = 3006,
+    prog = { A = { 1, 6, 7, 5 }, B = { 6, 4, 7, 1 }, C = { 4, 6, 7, 1 } },
+    ins = { kick = "Retro Kick", snare = "Gated Snare", hat = "Retro Hat", perc = "Open Hat 84", bass = "Pulse Rider", pad = "Hologram Pad",
+      arp = "Pulse Arp", lead = "Pulse Hero", counter = "Glass Keys", fx = "Noise Riser", alt = "Heart Choir" },
+    user = { { name = "Heart Choir", from = "Analog Choir", set = { a = 300 } } },
+    drums = "four", bass = "roll", arp = "up16", leadOct = 5, delay = 18 },
+  { file = "31 Turbo Knight", name = "Turbo Knight", bpm = 128, tonic = 11, scale = "minor", seed = 3107,
+    prog = { A = { 1, 6, 3, 7 }, B = { 6, 7, 1, 5 }, C = { 6, 4, 1, 7 } },
+    ins = { kick = "Retro Kick", snare = "Gated Snare", hat = "Retro Hat", perc = "Crash 84", bass = "Outrun Bass", pad = "Horizon Supersaw",
+      arp = "Stab Pluck", lead = "Hero Supersaw", counter = "Super Brass", fx = "Noise Riser", alt = "Knight Lead" },
+    user = { { name = "Knight Lead", from = "Overdrive Lead", set = { vol = 26 } } },
+    drums = "four", bass = "roll", arp = "stab", leadOct = 5, delay = 16 },
+  { file = "32 Velvet Night", name = "Velvet Night", bpm = 90, tonic = 0, scale = "minor", seed = 3208,
+    prog = { A = { 1, 4, 7, 3 }, B = { 6, 4, 5, 1 }, C = { 4, 5, 3, 6 } },
+    ins = { kick = "Punch Kick", snare = "Big Clap", hat = "Shaker", perc = "Crash 84", bass = "Midnight Bass", pad = "Warm Analog",
+      arp = "Tine Piano", lead = "Dream Lead", counter = "Celesta 84", fx = nil, alt = "Velvet Sax" },
+    user = { { name = "Velvet Sax", from = "Synth Sax", set = { a = 60 }, rack = { fx = { { "chorus", 30, 25, 40, 30, 80 }, { "reverb", 40, 85, 45, 100, 15 } } } } },
+    drums = "half", bass = "root", arp = "broken8", leadOct = 5, delay = 24 },
+  { file = "33 Arcade Dreams", name = "Arcade Dreams", bpm = 120, tonic = 9, scale = "dorian", seed = 3309,
+    prog = { A = { 1, 4, 1, 7 }, B = { 4, 5, 6, 7 }, C = { 3, 4, 7, 1 } },
+    ins = { kick = "Retro Kick", snare = "Clap 84", hat = "Retro Hat", perc = "Open Hat 84", bass = "Arcade Bass", pad = "Polysynth Pad",
+      arp = "Digital Arp", lead = "Arcade Lead", counter = "Sparkle Arp", fx = "Laser Zap", alt = "Coin Lead" },
+    user = { { name = "Coin Lead", from = "Laser Lead", set = { pd = 30 } } },
+    drums = "back", bass = "octave", arp = "up16", leadOct = 5, delay = 18 },
+  { file = "34 Starfighter", name = "Starfighter", bpm = 132, tonic = 5, scale = "minor", seed = 3410,
+    prog = { A = { 1, 7, 6, 7 }, B = { 6, 4, 5, 5 }, C = { 6, 7, 1, 1 } },
+    ins = { kick = "Retro Kick", snare = "Gated Snare", hat = "Retro Hat", perc = "Crash 84", bass = "Grid Runner", pad = "Sweeping Night",
+      arp = "Outrun Arp", lead = "Fifth Lead", counter = "Crystal Lead", fx = "Noise Riser", alt = "Glide Lead" },
+    user = { { name = "Fighter Arp", from = "Outrun Arp", set = { cut = 32 }, rack = { fx = { { "delay", 30, 42, 50, 50, 100 }, { "reverb", 25, 70, 40, 90, 10 } } } } },
+    roleUser = { arp = "Fighter Arp" },
+    drums = "four", bass = "roll", arp = "up16", leadOct = 5, delay = 16 },
+  { file = "35 Retro Romance", name = "Retro Romance", bpm = 92, tonic = 1, scale = "major", seed = 3511,
+    prog = { A = { 1, 6, 4, 5 }, B = { 4, 5, 3, 6 }, C = { 4, 5, 1, 1 } },
+    ins = { kick = "Punch Kick", snare = "Linn Snare", hat = "Retro Hat", perc = "Crash 84", bass = "Neon Sub", pad = "Juno Strings",
+      arp = "Harp Keys", lead = "Chrome Lead", counter = "DX Bells", fx = nil, alt = "Romance Choir" },
+    user = { { name = "Romance Choir", from = "Analog Choir", set = { a = 400 } } },
+    drums = "half", bass = "root", arp = "broken8", leadOct = 5, delay = 24 },
+  { file = "36 Final Run", name = "Final Run", bpm = 116, tonic = 4, scale = "minor", seed = 3612,
+    prog = { A = { 1, 6, 3, 7 }, B = { 4, 6, 7, 7 }, C = { 6, 7, 1, 5 } },
+    ins = { kick = "Retro Kick", snare = "Gated Snare", hat = "Retro Hat", perc = "Crash 84", bass = "Octave Pump", pad = "Dusk Strings",
+      arp = "Echo Pluck", lead = "Neon Lead", counter = "Glass Arp", fx = "Reverse Cymbal", alt = "Final Star" },
+    user = { { name = "Final Star", from = "Starlight Lead", set = { a = 20 } } },
+    drums = "back", bass = "octave", arp = "up8", leadOct = 5, delay = 18 },
+}
+
 ------------------------------------------------------------------ building a song
 
 -- tracks
@@ -249,8 +330,15 @@ local function makeInstruments(spec, s)
     s.presets[#s.presets + 1] = Song.copyInstrument(it)     -- the song's own user presets
   end
   local idx, n = {}, 0
+  -- a layered drum kit (spec.kit): one instrument plays kick, snare and hats on their own keys
+  if spec.kit then
+    n = 1
+    s.instruments[1] = Presets.make(assert(Presets.find(spec.kit), "no kit " .. spec.kit))
+    for _, role in ipairs({ "kick", "snare", "hat", "perc" }) do idx[role] = 1 end
+  end
   for _, role in ipairs({ "kick", "snare", "hat", "perc", "bass", "pad", "arp", "lead", "counter", "fx", "alt" }) do
-    local name = spec.ins[role]
+    local name = (spec.roleUser or {})[role] or spec.ins[role]
+    if spec.kit and idx[role] then name = nil end
     if name then
       n = n + 1
       local it = made[name] and Song.copyInstrument(made[name]) or Presets.make(assert(Presets.find(name), "no preset " .. name))
@@ -304,10 +392,13 @@ local DRUMS = {
     h = { [0] = 30, [2] = 22, [4] = 30, [6] = 22, [8] = 30, [10] = 22, [12] = 30, [14] = 22 } },
   shuffle = { k = { [0] = 50, [8] = 44 }, s = { [4] = 40, [12] = 40 },
     h = { [0] = 30, [3] = 18, [4] = 30, [7] = 18, [8] = 30, [11] = 18, [12] = 30, [15] = 18 } },
+  gated = { k = { [0] = 64, [8] = 60, [10] = 40 }, s = { [4] = 60, [12] = 60 },
+    h = { [0] = 32, [2] = 22, [4] = 32, [6] = 22, [8] = 32, [10] = 22, [12] = 32, [14] = 22 }, o = { [14] = 24 } },
   march = { k = { [0] = 60, [8] = 56 }, s = { [4] = 50, [6] = 24, [7] = 28, [12] = 50, [14] = 26, [15] = 30 },
     h = { [0] = 18, [8] = 18 } },
 }
 local DRUM_NOTE = { kick = 24, snare = 48, hat = 60, perc = 60 }
+local KIT_NOTE = { kick = 36, snare = 38, hat = 42, perc = 46 }     -- layered drum kits: C-3, D-3, F#3, A#3
 
 local function drumBar(p, bar, spec, I, level, lastBar, fill)
   local d = DRUMS[spec.drums]
@@ -315,8 +406,8 @@ local function drumBar(p, bar, spec, I, level, lastBar, fill)
   local function hit(role, tbl, minLevel)
     if not tbl or not I[role] or level < minLevel then return end
     for r, v in pairs(tbl) do
-      local note = DRUM_NOTE[role]
-      if role == "kick" and (spec.ins.kick == "808 Kick" or spec.ins.kick == "Tom") then note = 36 end
+      local note = spec.kit and KIT_NOTE[role] or DRUM_NOTE[role]
+      if not spec.kit and role == "kick" and (spec.ins.kick == "808 Kick" or spec.ins.kick == "Tom" or spec.ins.kick == "808 Boom") then note = 36 end
       put(p, r0 + r, T[role], note, I[role], floor(v * (level >= 3 and 1 or 0.8)))
     end
   end
@@ -326,7 +417,7 @@ local function drumBar(p, bar, spec, I, level, lastBar, fill)
   if level >= 3 then hit("perc", d.o, 3) end
   if fill and lastBar and I.snare then
     -- snare roll into the next section
-    for r = 8, 15 do put(p, r0 + r, T.snare, DRUM_NOTE.snare, I.snare, 20 + (r - 8) * 5) end
+    for r = 8, 15 do put(p, r0 + r, T.snare, spec.kit and KIT_NOTE.snare or DRUM_NOTE.snare, I.snare, 20 + (r - 8) * 5) end
   end
 end
 
@@ -353,6 +444,9 @@ local function bassBar(p, bar, spec, I, deg, nextDeg, rnd)
     local nextRoot = stepNote(spec, (nextDeg or deg) - 1, 2)
     if nextRoot >= 12 * 3 + 5 then nextRoot = nextRoot - 12 end
     n(0, root, 52); n(4, third, 44); n(8, fifth, 46); n(12, nextRoot + ((nextRoot > root) and -1 or 1), 42)
+  elseif st == "roll" then
+    -- synthwave: rolling 16ths on the root, an octave jump at the end of each half bar
+    for r = 0, 15 do n(r, (r % 8 == 6) and root + 12 or root, (r % 4 == 0) and 54 or 36) end
   elseif st == "acid" then
     for r = 0, 15 do
       if rnd() < 0.7 or r % 4 == 0 then
@@ -384,6 +478,9 @@ local function arpBar(p, bar, spec, I, deg, vol)
   elseif spec.arp == "broken8" then
     seq = { notes[1] - 12, notes[3] - 12, notes[2], notes[3], notes[1] + 12, notes[3], notes[2], notes[3] - 12 }
     for r = 0, 14, 2 do put(p, r0 + r, T.arp, seq[r / 2 + 1], I.arp, (r == 0) and vol or floor(vol * 0.75)) end
+  elseif spec.arp == "pingpong" then
+    seq = { notes[1], notes[2], notes[3], notes[1] + 12, notes[3], notes[2] }
+    for r = 0, 15 do put(p, r0 + r, T.arp, seq[r % 6 + 1], I.arp, (r % 4 == 0) and vol or floor(vol * 0.7)) end
   elseif spec.arp == "stab" then
     -- off-beat chord stabs on three tracks: arp track plays the top note, the harmony track the middle one
     for _, r in ipairs({ 2, 6, 10, 13 }) do
@@ -468,9 +565,16 @@ local SECTIONS = {
   outro  = { prog = "A", drums = 1, bass = true, pad = 40, arp = 28, lead = false },
 }
 
+-- genres of songs 01..12 (13..24 are Ambient, 25..36 Synthwave)
+local GENRE = { ["Dragon's Dawn"] = "Synthwave", ["Ember March"] = "Orchestral", ["Chip Hoard"] = "Chiptune",
+  ["Glass Caverns"] = "Ambient", ["FM Nights"] = "Pop", ["Acid Wyrm"] = "Acid", ["Scales of Gold"] = "Funk",
+  ["Cloud Temple"] = "World", ["Iron Wings"] = "Rock", ["Midnight Organ"] = "Jazz", ["Starfall"] = "Trance",
+  ["Last Flame"] = "Ballad" }
+
 local function buildSong(spec)
   local s = Song.new()
   s.name = spec.name
+  s.genre = spec.genre or GENRE[spec.name] or ""
   s.author = "DraconSynth"
   s.bpm, s.speed, s.step = spec.bpm, 6, 1
   for i = 1, Song.MAX_INS do s.instruments[i] = Song.newInstrument("square", "Empty") end
@@ -569,6 +673,8 @@ local function buildSong(spec)
   tr[T.harm].pan, tr[T.harm].send = 10, 20
   tr[T.fx].send = 40
   s.master = { delay = spec.delay or 18, fb = 38, wet = 55 }
+  -- per-song track trims: { role = factor }
+  for role, f in pairs(spec.trim or {}) do tr[T[role]].vol = min(64, floor(tr[T[role]].vol * f + 0.5)) end
   if spec.swing then
     -- swing: every off-beat 16th is pushed 2 ticks late
     for _, p in pairs(s.patterns) do
@@ -685,7 +791,7 @@ local SLOW = { { 0, 12, 24, 40 }, { 4, 20, 32, 52 }, { 0, 16, 28, 36, 48 }, { 8,
 
 local function buildAmbient(spec)
   local s = Song.new()
-  s.name, s.author = spec.name, "DraconSynth"
+  s.name, s.author, s.genre = spec.name, "DraconSynth", "Ambient"
   s.bpm, s.speed, s.step = spec.bpm, 6, 1
   for i = 1, Song.MAX_INS do s.instruments[i] = Song.newInstrument("square", "Empty") end
   local made = {}
@@ -843,11 +949,78 @@ local function trimSends(s)
   end
 end
 
+
+------------------------------------------------------------------ layered sounds (presets_layered.lua) in the songs
+-- role -> layered factory preset; kit = a layered drum kit for kick / snare / hats
+local LAYERED = {
+  ["01 Dragons Dawn"]   = { pad = "Aurora Stack", counter = "Ice Bells", alt = "Starlit Choir", kit = "House Kit" },
+  ["02 Ember March"]    = { pad = "Film Strings", alt = "Royal Fanfare", bass = "Tuba Floor" },
+  ["03 Chip Hoard"]     = { lead = "Chip Lead Stack", bass = "Chip Bass Stack" },   -- its own chip drums stay
+  ["04 Glass Caverns"]  = { pad = "Glass Garden", counter = "Crystal Bowls", bass = "Trap Sub Stack" },
+  ["05 FM Nights"]      = { pad = "Velvet Horizon", bass = "FM Slap Layers", alt = "Tine EP Stack" },
+  ["06 Acid Wyrm"]      = { pad = "Phase Weave", kit = "Techno Kit" },      -- its own Wyrm 303 bass stays
+  ["07 Scales of Gold"] = { pad = "Gospel Stack", kit = "Breakbeat Kit" },   -- its own Gold Slap bass stays
+  ["08 Cloud Temple"]   = { pad = "Cathedral Breath", counter = "Temple Bells", alt = "Monks" },
+  ["09 Iron Wings"]     = { pad = "Polysynth Brass", lead = "Hero Lead", kit = "80s Machine Kit" },
+  ["10 Midnight Organ"] = { pad = "Jazz Layers", bass = "Upright Bass Duo" },   -- its own brush snare stays
+  ["11 Starfall"]       = { lead = "Supersaw Lead", counter = "Celesta Dream", kit = "House Kit" },
+  ["12 Last Flame"]     = { pad = "Epic Strings", alt = "Epic Horns", counter = "Glock Stack", fx = "Hope Swell" },
+  ["13 Lantern Drift"]  = { shimmer = "Music Box Layers" },
+  ["14 Frost Hollow"]   = { bells = "Ice Bells" },
+  ["15 Nebula Garden"]  = { scape = "Spiral Galaxy" },
+  ["16 Sunken Temple"]  = { bells = "Gamelan Ensemble" },
+  ["17 Ember Sleep"]    = { pad = "Woolen Blanket" },
+  ["18 Glass Cathedral"] = { bells = "Church Carillon" },
+  ["19 Desert Stars"]   = { pad = "Silk Road Pad", scape = "Shifting Dunes" },
+  ["20 Ocean Memory"]   = { bells = "Wind Chimes", scape = "Tidal Layers" },
+  ["21 Iron Sky"]       = { scape = "Dark Drone Stack" },
+  ["22 Northern Lights"] = { pad = "Northern Motion", lead = "Angels" },
+  ["23 Forest of Dreams"] = { lead = "Voices of Dawn" },
+  ["24 Last Horizon"]   = { scape = "Orbit Layers" },
+  ["25 Neon Highway"]   = { pad = "Dream Machine", kit = "Synthwave Kit" },
+  ["26 Midnight Drive"] = { bass = "Synthwave Stack", pad = "Velvet Horizon" },
+  ["27 Chrome Sunset"]  = { pad = "Synth Brass Wall", kit = "Synthwave Kit" },
+  ["28 Laser Grid"]     = { lead = "Laser Lead Stack", kit = "Electro Kit" },
+  ["29 Ocean Drive 86"] = { pad = "Synth Strings 80", alt = "Suitcase EP" },
+  ["30 Hologram Heart"] = { pad = "Crystal Canopy", counter = "Music Box Layers" },
+  ["31 Turbo Knight"]   = { bass = "Fat Moog Stack", kit = "80s Machine Kit" },
+  ["32 Velvet Night"]   = { pad = "Warm Ensemble" },   -- its own Velvet Sax stays
+  ["33 Arcade Dreams"]  = { lead = "Chip Lead Stack", counter = "Toy Piano Layers" },
+  ["34 Starfighter"]    = { pad = "Sunrise Brass", kit = "Synthwave Kit" },
+  ["35 Retro Romance"]  = { pad = "Moonlit Strings", lead = "Whistle Lead" },
+  ["36 Final Run"]      = { pad = "Aurora Stack", lead = "Octave Lead", kit = "Synthwave Kit" },
+}
+for _, set in ipairs({ SONGS, AMBIENT, SYNTHWAVE }) do
+  for _, spec in ipairs(set) do
+    for role, name in pairs(LAYERED[spec.file] or {}) do
+      if role == "kit" then spec.kit = name else spec.ins[role] = name end
+    end
+  end
+end
+
 local jobs = {}
-if WHICH ~= "ambient" then for _, spec in ipairs(SONGS) do jobs[#jobs + 1] = { spec, buildSong } end end
-if WHICH ~= "classic" then for _, spec in ipairs(AMBIENT) do jobs[#jobs + 1] = { spec, buildAmbient } end end
+if WHICH == "all" or WHICH == "classic" then for _, spec in ipairs(SONGS) do jobs[#jobs + 1] = { spec, buildSong } end end
+if WHICH == "all" or WHICH == "ambient" then for _, spec in ipairs(AMBIENT) do jobs[#jobs + 1] = { spec, buildAmbient } end end
+if WHICH == "all" or WHICH == "synthwave" then
+  for _, spec in ipairs(SYNTHWAVE) do
+    spec.trim = spec.trim or { lead = 0.65, harm = 0.8 }   -- supersaw and FM leads sit inside the mix
+    spec.genre = "Synthwave"
+    jobs[#jobs + 1] = { spec, buildSong }
+  end
+end
+-- demos saved over in the app's developer mode are listed in demos/edited.txt: they are kept as they are
+-- (FORCE=1 writes them again anyway)
+local edited = {}
+do
+  local f = io.open(OUT .. "/edited.txt", "r")
+  if f then for line in f:lines() do if line ~= "" then edited[line] = true end end; f:close() end
+end
 for _, job in ipairs(jobs) do
   local spec = job[1]
+  if edited[spec.file .. ".dsy"] and os.getenv("FORCE") ~= "1" then
+    print(string.format("%-20s kept (edited in developer mode; FORCE=1 to write it again)", spec.name))
+    goto continue
+  end
   local s = job[2](spec)
   trimSends(s)
   -- levels: the mix renders unclipped at the default master volume (0.45)
@@ -868,5 +1041,6 @@ for _, job in ipairs(jobs) do
   print(string.format("%-20s %3d BPM  %d:%02d  %2d patterns  %2d orders  peak %.2f  rms %.3f  %d user presets  [%s]",
     spec.name, spec.bpm, floor(secs / 60), floor(secs) % 60, #s.patterns, #s.order, peak, rms, #s.presets, table.concat(used, ", ")))
   total = total + 1
+  ::continue::
 end
 print(total .. " demo songs written to " .. OUT)

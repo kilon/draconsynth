@@ -13,21 +13,24 @@ Every action has a d-pad/button route, a button combo, or a menu entry.
 * **Tracker:** 16 tracks (8 on screen at a time, the view follows the cursor), patterns up to 128 rows, 99 patterns, an order list with a pattern matrix, and undo/redo
 * **Opens other trackers' modules:** ProTracker/NoiseTracker **MOD**, Scream Tracker 3 **S3M**, FastTracker 2 / MilkyTracker **XM**, Impulse Tracker / Schism / OpenMPT **IT** and **MPTM**, with their samples
 * **Renoise-style editing:** block select, copy, cut, paste, mix-paste, transpose, interpolate, humanize, expand and shrink pattern
-* **Instrument:** this screen is laid out like an 80s synth: a green-screen display, knobs, a modular **RACK**, two green CRT monitors and a **piano**. Drag knobs up or down (hold Shift for fine control), and right-click or double-click a knob to reset it. Hold the mouse on the waveform CRT, or click and drag across the piano keys, to hear the instrument; the mouse wheel on the piano changes its octave. On the Brick, hold **Y** to play the note marked on the piano, and press **left/right** (semitone) or **up/down** (octave) while holding Y to play other notes. The keys light up while the instrument plays, in the preview or in the song. While it plays, the envelope CRT follows the note and the waveform CRT becomes a live oscilloscope.
+* **Instrument:** this screen is laid out like an 80s synth: a green-screen display, knobs, a modular **RACK**, two green CRT monitors and a **piano**. Drag knobs up or down (hold Shift for fine control), and right-click or double-click a knob to reset it. Hold the mouse on the waveform CRT, or click and drag across the piano keys, to hear the instrument; the mouse wheel on the piano changes its octave. On the Brick, hold **Y** to play the note marked on the piano, and press **left/right** (semitone) or **up/down** (octave) while holding Y to play other notes. The keys light up while the instrument plays, in the preview or in the song. While it plays, both CRTs keep their view (the oscilloscope in the header shows the sound), a dot follows the note on the AMP envelope, and **modulation animates**: every knob a mod-matrix route or the MOD envelope moves (cutoff, resonance, drive, volume, pan, detune, table position, LFO rates, FX mixes) lights its tick ring to the live value and shows it as its number, while the pointer stays on the value you set and you can still turn it. The wavetable CRT and its frame thumbnails follow the live table position, the filter response draws a second, bright curve for the live cutoff, the FM matrix shows live feedback, and the envelope CRT draws a bright **ghost envelope** for modulation of its target (level on AMP, cutoff on FILTER, pitch on PITCH).
 * **Modular rack (per layer):** the RACK panel holds the layer's modules in slots. AUDIO row, in signal order: **OSC > FILTER > FX1 … FX6**. MOD row: **LFO1 … LFO6** and the **MATRIX**. Click a slot (or pick it with left/right on the RACK control) to open its editor below; an empty slot (`+`) asks what to load. Tap A (or right-click) on a slot to load, change or unload its module, MENU unloads it, and FX slots can be moved left/right (or dragged onto each other) to re-order the chain.
 * **Filter module:** LP, HP, BP and NOTCH, with four models: CLEAN 12 dB, CLEAN 24 dB, LADDER 24 dB and MS-20 style 12 dB. Cutoff, resonance, drive, envelope amount and key tracking, with a frequency response display. An unloaded filter is bypassed.
 * **Effects (6 per layer, in series):** distortion (soft / hard / fold), ring modulator (fixed Hz or following the key), bitcrusher, chorus, flanger, phaser, ping-pong delay (free or tempo-synced), reverb, compressor, 3-band EQ and tremolo / auto-pan. Every effect has a MIX and up to 4 parameters. Reverb and delay tails keep ringing after the note.
 * **LFOs (6 per layer):** sine, triangle, saw, ramp, square, sample & hold and smooth random; rate in Hz or synced to the tempo (4/1 … 1/32, triplets, dotted), delay, fade in, start phase, and RETRIG / FREE / ONE SHOT modes. The editor draws the shape.
 * **FM module (like FM8):** 8 operators, each with a wave (sine, triangle, saw, square), a frequency ratio (x0.5 … x16), fine tune and its own envelope (attack, decay, sustain, release). The **operator matrix** wires them: a cell at row *A*, column *B* is how strongly operator A phase-modulates operator B (0-100); a cell on the diagonal (A, A) is A's feedback, and the **OUT** column is how loud each operator is heard. Any routing works, loops included. **ALGORITHM** fills the matrix with one of 17 classic routings (2>1 up to 8-operator stacks, pairs and an 8-carrier organ) and keeps the amounts you already set. The module CRT draws the routing (click an operator box to edit it). Mouse: drag a cell up/down, wheel, double-click toggles 0 / 50. Brick: OPERATOR picks the row, TARGET the column, AMOUNT sets the cell. Songs from older versions, where FM layers modulated other layers, are converted: those layers become operators and are switched off.
-* **Modulation matrix (6 x 6 per layer):** 6 sources (LFO 1-6, AMP / FILTER / PITCH / MOD envelopes, velocity, key, random) as rows, 6 destinations (pitch, fine tune, cutoff, resonance, drive, level, pan, wavetable position, FM feedback, LFO rates, FX mixes) as columns, and an amount from -100 to +100 in every cell. On the Brick: ROW and COLUMN pick the cell, SOURCE / DEST change the row / column, AMOUNT sets it.
+* **Modulation matrix (16 x 16 per layer):** 16 sources (LFO 1-6, AMP / FILTER / PITCH / MOD envelopes, velocity, key, random) as rows, 16 destinations as columns, and an amount from -100 to +100 in every cell. Destinations: pitch, fine tune, cutoff, resonance, drive, level, pan, wavetable position, FM feedback, LFO rates, FX mixes and every **envelope stage** (attack, decay, sustain and release of the AMP, FILTER, PITCH and MOD envelopes, so velocity can shorten an attack or a LFO can move a release). On the Brick: ROW and COLUMN pick the cell, SOURCE / DEST change the row / column, AMOUNT sets it.
+* **Modulation rings:** a knob that is modulated gets a second, **green ring** outside it: the dim part is the range the modulation can reach, the bright part runs from your setting to where the modulation is now, and a dot marks the current value. It moves even when no note plays (a preview: the LFOs run, and the envelopes play a virtual note); when you play a note, the ring follows that note instead. Displays without knobs (wavetable thumbnails, envelope CRT, filter curve, FM feedback cells) preview the same way.
+  * **Right-click a knob** (or a wavetable thumbnail, an envelope point, an FM feedback cell) for its modulation menu: pick a source (LFO 1-6, the envelopes, velocity, key, random) to route it in the matrix, remove a route, open the matrix, or reset. On the Brick: **MENU > Modulate X (pick sources)...** on the selected control.
+  * **Drag the green ring** up or down to set how much the source moves the knob (the matrix amount). On the Brick: **hold B + left/right** changes the amount by 5, **hold B + up/down** chooses which source's amount (when several modulate the knob). Tapping B alone still pastes.
 * **Mixer:** each track has volume, pan, a resonant low-pass filter, a delay send, mute and solo. The master has a ping-pong delay and volume
-* **Oscillator modules:** each layer picks its oscillator from the MODULE drop-down: **VA** (6 oscillators, each with wave, level, coarse and fine tune, switched with tabs 1-6), **WAVETABLE** (10 built-in tables with position and scan, or your own WAVs in `samples/wavetables/`), **ADDITIVE** (32 partials you draw on the CRT), **FM** (8 operators and an operator matrix, see below) and **SAMPLE** (single sample or SFZ/SF2 multi-sample).
+* **Oscillator modules:** each layer picks its oscillator from the MODULE drop-down: **VA** (6 oscillators, each with wave, level, coarse and fine tune, switched with tabs 1-6), **WAVETABLE** (256 built-in tables in families such as analog, PWM, sync, fold, FM, formant, vocal, harmonic, spectral, organ, bell, metal, instruments, digital, morph and texture, or your own WAVs in `samples/wavetables/`; tap A on TABLE, or click it, for the family menu; click or drag across the frame thumbnails to set the position smoothly). **SCAN MODE** picks how the scan moves through the table: **one shot** (once, then it stays at the end), **loop** (starts again) or **ping-pong** (back and forth); Brick: up/down to SCAN MODE, then left/right, **ADDITIVE** (32 partials you draw on the CRT), **FM** (8 operators and an operator matrix, see below) and **SAMPLE** (single sample or SFZ/SF2 multi-sample).
 * **Envelopes on the CRT:** the envelope CRT has its own AMP / FILTER / PITCH / MOD tabs; drag the points (attack, decay + sustain level, release) with the mouse, or use ATTACK DECAY SUSTAIN RELEASE and AMOUNT on the D-pad. PITCH has an amount in semitones, MOD a destination (table position, level, pan, fine tune, cutoff or FM feedback).
-* **240 factory presets** (using the filters, LFOs, matrix and effects) in 15 categories (bass, lead, pad, keys, bell, brass, strings, pluck, organ, chip, FX, drums, and for ambient music: AMBIENT pads, TEXTURE beds and SOUNDSCAPE drones, 40 each, built with the FM operator matrix, wavetables, additive and VA), always there and read-only, plus **user presets** that are saved inside each song (and can be imported from another song). MENU on the Instrument screen (or the PRESETS / USER buttons) opens them.
-* **24 demo songs**, each over 6 minutes: 12 in different styles (synthwave, orchestral march, chiptune, ambient, 80s FM pop, acid, funk, pentatonic, rock, swing organ jazz, trance, ballad) and 12 ambient pieces (13 to 24: slow drones, chords, textures, bells and soundscapes made with the ambient presets). Each uses factory presets and its own user presets. They are on the FILE screen (DEMO SONGS, or in the directory list); DraconSynth starts with the first one.
+* **616 factory presets** (using the filters, LFOs, matrix and effects) in 37 categories (bass, lead, pad, keys, bell, brass, strings, pluck, organ, chip, FX, drums; for ambient music: AMBIENT pads, TEXTURE beds and SOUNDSCAPE drones, 40 each; for synthwave: SW BASS, SW LEAD, SW PAD, SW ARP, SW KEYS and SW DRUMS, 20 each; all built with the FM operator matrix, wavetables, additive and VA; and **256 multi-layer presets** with 2 to 4 layers each, 16 in each of LAYERED PADS, STRINGS, BRASS, KEYS, ORGANS, BELLS, LEADS, BASS, SPLITS, VELOCITY, DRUM KITS, PERC KITS, CHOIRS, CINEMATIC, MOTION and ORCHESTRA: string and choir sections spread over the keyboard, velocity layers, keyboard splits, attack and breath layers, and drum kits whose 4 layers each cover a range of keys and play at the key's pitch (C-3 kick, lower keys deeper; D-3 snare or clap; F#3 closed hat; A#3 open hat, higher keys brighter); each layer has its own effects), always there and read-only, plus **user presets** that are saved inside each song (and can be imported from another song). MENU on the Instrument screen (or the PRESETS / USER buttons) opens them.
+* **36 demo songs**, each over 6 minutes: 12 in different styles (synthwave, orchestral march, chiptune, ambient, 80s FM pop, acid, funk, pentatonic, rock, swing organ jazz, trance, ballad), 12 ambient pieces (13 to 24: slow drones, chords, textures, bells and soundscapes made with the ambient presets) and 12 synthwave tracks (25 to 36: gated drums, rolling basses, arpeggios and supersaw leads made with the synthwave presets). Each uses factory presets and its own user presets. They are on the FILE screen (DEMO SONGS, or in the directory list); DraconSynth starts with the first one.
 * **New songs** start with a kit of 12 factory presets (drums, basses, pad, keys, lead, pluck, strings).
 * **Floppy drive sound** when a song or module loads.
-* **Instruments (64), each with up to 16 layers:** every layer is a full sound (any oscillator module) with its own key range, velocity range and transpose, so one instrument can be a keyboard split, a velocity switch, or a stack of sounds
+* **Instruments (64), each with up to 4 layers:** every layer is a full sound (any oscillator module) with its own key range, velocity range and transpose, so one instrument can be a keyboard split, a velocity switch, or a stack of sounds
 * **Autosampler:** records multi-samples from a hardware synth through your computer, then downloads them to the Brick over Wi-Fi
 * **WAV export** of the whole song
 
@@ -102,9 +105,9 @@ Put your files in `gamedata/samples/`:
   The KEY MAP panel shows the zones.
 * The pattern volume column also sets **velocity** (volume 64 = velocity 127), so velocity layers work, both in your multi-samples and in the instrument's own layers.
 
-### Layers (up to 16 per instrument)
+### Layers (up to 4 per instrument)
 
-The **LAYERS** panel (top right of INSTR) has 16 layer buttons. The whole panel (type, knobs, envelope, sample,
+The **LAYERS** panel (top right of INSTR) has 4 layer buttons. The whole panel (type, knobs, envelope, sample,
 both CRTs) edits the selected layer. Layer 1 is the instrument's own sound, so existing songs sound the same.
 A note plays every layer that is **on** and whose **key range** (KEY LO–KEY HI) and **velocity range**
 (VEL LO–VEL HI) contain it. **TRANSP** shifts a layer by semitones (for example +12 for an octave doubling).
@@ -120,6 +123,11 @@ left to right and velocity bottom to top. The patch list shows `x3` beside an in
 
 With the mouse: click a layer button (double-click turns it on or off) and drag the zone knobs.
 Layer playback is capped at 24 extra voices across all tracks, which keeps the Brick's CPU safe.
+An instrument has at most 4 layers, so it stays light enough for the Brick. Songs from older versions with more
+layers load with their first 4 (imported modules keep the first 4 key zones of an instrument). Effects cost more
+than layers: every layer with effects runs its own effect unit for each track that holds a note, and a reverb costs
+more than a whole extra oscillator layer. The layered factory presets keep reverb, delay and chorus on layer 1 when
+the other layers sound together with it.
 
 ## Opening modules from other trackers
 
@@ -273,7 +281,7 @@ Everything can also be done with the mouse. Once you use it, the bottom line of 
 * **Instrument layers:** click a layer button (double-click turns it on/off), drag KEY LO/HI, VEL LO/HI and TRANSP.
 * **Instrument rack:** click a slot to open it (an empty one asks what to load), right-click for its menu, drag one FX tile onto another to swap them, drag envelope points on the CRT, drag matrix cells up/down (double-click = 0).
 * **Mixer:** drag the faders and value bars, use the wheel, click MUTE or SOLO, and right-click to reset a value. The track bar under the strips (16 tracks + M), its arrows, the `<` `>` buttons on the master strip and Shift + wheel scroll through all the tracks.
-* **File:** click to choose, then click again to do it.
+* **File:** click a button to use it; click a song in the directory to load it (with unsaved changes the first click warns you and a second click loads).
 
 ## Files
 
@@ -283,7 +291,11 @@ Everything can also be done with the mouse. Once you use it, the bottom line of 
 | `gamedata/exports/` | WAV exports (22 kHz, 16-bit, stereo) |
 | `gamedata/samples/` | Your samples, SFZ folders and SF2 files. Imported modules put their samples in a folder here |
 
+**Long lists** (menus, the wavetable list, PATCH MEMORY, the preset browser, the FILE directory, the sampler library) have a **scroll bar**: drag its thumb, click the track to jump, or use the wheel. On the Brick, **left/right in a menu moves a page** (23 lines) up or down.
+
 An unsaved song is autosaved to `songs/_autosave.dsy` every 90 seconds and when you quit.
+
+**Genres.** Every song can be tagged with a music genre (Pop, Rock, Synthwave, Ambient, Trance, Chiptune, Jazz and more). The FILE screen shows it next to each song in the directory list and in the DEMO SONGS menu, so you can see at a glance which songs are synthwave, ambient or another style. Set it on the SONG screen: L1/R1 to the settings, D-pad down to GENRE, then left/right steps through the genres, or tap A for the whole list (mouse: click the GENRE button, or use the wheel on it). The genre is saved with the song.
 
 ## For developers
 
@@ -292,4 +304,15 @@ tools/test.sh                   # all tests (needs luajit and python3 with numpy
 tools/build.sh                  # every package into dist/
 tools/publish.sh "message"      # optimize + test + build, then commit and push
 tools/release.sh patch          # publish, tag and create a GitHub release with all packages
+luajit tools/level_layered.lua  # measure the layered presets, write gamedata/presets_layered_levels.lua
 ```
+
+**Developer mode** (for improving the factory sounds and songs): start DraconSynth from the source folder with
+`DRACONSYNTH_DEV=1` set, for example `DRACONSYNTH_DEV=1 love gamedata`. It never turns on in the packages (a .love file
+or the Windows exe). Then:
+
+* **Instrument screen, MENU > DEV: save over factory preset NAME** writes the instrument over the factory preset with
+  the same name (into `gamedata/presets_dev.lua`, which replaces the definition by name); **DEV: revert** brings the
+  original back. Name an instrument like a factory preset to save over that preset.
+* **FILE > DEV: save over this factory song** writes the song over the demo it was loaded from (`gamedata/demos/`) and
+  lists it in `gamedata/demos/edited.txt`, so `tools/make_demos.lua` keeps your version (`FORCE=1` writes it again).

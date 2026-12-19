@@ -11,15 +11,15 @@ It looks like Scream Tracker 3 in a dragon's lair, borrows from Renoise, and is 
 ## Features
 
 * **Tracker:** 16 tracks, patterns up to 128 rows, order list and pattern matrix, Renoise-style block editing, undo/redo
-* **Synth per instrument:** 64 instruments, each with up to 16 layers (key and velocity splits, stacks)
-* **Modular rack per layer:** OSC > FILTER > 6 effects, plus 6 LFOs and a 6x6 modulation matrix; load, unload and re-order modules
-* **Oscillators:** virtual analog (6 oscillators), wavetable, additive (32 partials), FM (8 operators with an FM8-style operator matrix), sample / SFZ / SF2
+* **Synth per instrument:** 64 instruments, each with up to 4 layers (key and velocity splits, stacks)
+* **Modular rack per layer:** OSC > FILTER > 6 effects, plus 6 LFOs and a 16x16 modulation matrix (envelope stages are destinations too); green modulation rings on the knobs, right-click to modulate, drag the ring for the amount; load, unload and re-order modules
+* **Oscillators:** virtual analog (6 oscillators), wavetable (256 tables, one shot / loop / ping-pong scan), additive (32 partials), FM (8 operators with an FM8-style operator matrix), sample / SFZ / SF2
 * **Filters:** LP, HP, BP, notch; clean 12/24 dB, ladder and MS-20 style models, with drive and key tracking
 * **Effects:** distortion, ring mod, bitcrusher, chorus, flanger, phaser, delay, reverb, compressor, EQ, tremolo/auto-pan
 * **Envelopes:** amp, filter, pitch and mod, edited by dragging points on a green CRT screen
 * **Piano** on the instrument screen to preview notes (mouse, or hold Y + d-pad on the Brick)
-* **240 factory presets** in 15 categories (120 of them ambient pads, textures and soundscapes), plus user presets saved in each song
-* **24 demo songs** (12 of them ambient), each over 6 minutes
+* **616 factory presets** in 37 categories (120 ambient, 120 synthwave, and 256 multi-layer presets with 2-4 layers: sections, splits, velocity layers, drum kits, orchestras), plus user presets saved in each song
+* **36 demo songs** (12 ambient, 12 synthwave), each over 6 minutes; every song can carry a genre, shown in the FILE list
 * **Mixer:** volume, pan, filter, delay send, mute and solo per track; master ping-pong delay
 * **Imports** MOD, S3M, XM, IT and MPTM modules with their samples
 * **Autosampler:** a companion app samples your hardware synth into multi-samples and sends them to the Brick over Wi-Fi

@@ -321,7 +321,7 @@ function love.load()
   local demos = A.listDemos()
   if not (demos[1] and A.loadDemo(demos[1])) then A.newSong() end
   if A.floppy then A.floppy:stop() end
-  A.say("Welcome to DraconSynth - START plays the demo, SELECT switches screens, FILE has 24 demo songs")
+  A.say("Welcome to DraconSynth - START plays the demo, SELECT switches screens, FILE has 36 demo songs")
 end
 
 function love.update(dt)

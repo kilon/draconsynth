@@ -602,7 +602,10 @@ local function drawLibrary()
   local top = S.download and 64 or 30
   local rowH = 22
   local nVis = floor((h - 42 - top - 6) / rowH)
-  local first = max(1, min(S.libSel - floor(nVis / 2), #S.library - nVis + 1))
+  -- the list centres the selection when it changes; the scroll bar can move it in between
+  if S.lastLib ~= S.libSel or not S.libFirst then S.libFirst, S.lastLib = S.libSel - floor(nVis / 2), S.libSel end
+  S.libFirst = max(1, min(S.libFirst, #S.library - nVis + 1))
+  local first = S.libFirst
   W.crt(x, y, w, h, "LIBRARY ON COMPUTER", col, function(cw, ch)
     W.crtText(S.col == 2 and "A: DOWNLOAD   Y: REFRESH" or "LIBRARY", 10, 6, col, 0.8)
     if S.download then
@@ -633,7 +636,7 @@ local function drawLibrary()
   for i = first, min(#S.library, first + nVis - 1) do
     local it = S.library[i]
     local ry = sy + top + (i - first) * rowH
-    A.hit(sx + 6, ry - 1, w - 40, rowH - 2, {
+    A.hit(sx + 6, ry - 1, w - 58, rowH - 2, {
       click = function(b, _, _, double)
         S.col, S.libSel = 2, i
         if b == 1 and double and not S.download then S.startDownload(it) end
@@ -641,6 +644,7 @@ local function drawLibrary()
       wheel = function(dy) S.col = 2; S.libSel = clamp(S.libSel - dy, 1, max(1, #S.library), 1) end,
     })
   end
+  A.scrollBar(x + w - 40, sy + top, 12, nVis * rowH - 2, #S.library, nVis, first, function(f) S.libFirst = f end)
 end
 
 function S.draw()

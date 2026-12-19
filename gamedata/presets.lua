@@ -1,4 +1,4 @@
--- presets.lua : the 120 factory presets (read-only, always present) and helpers for user presets.
+-- presets.lua : the 616 factory presets (read-only, always present) and helpers for user presets.
 -- A factory preset is a list of fields laid over a fresh instrument; `layers` adds layers 2..16
 -- (extra oscillators, drum parts). User presets are whole instruments kept in song.presets.
 local Song = require("song")
@@ -7,7 +7,11 @@ local Synth = require("synth")
 local Presets = {}
 
 Presets.CATEGORIES = { "BASS", "LEAD", "PAD", "KEYS", "BELL", "BRASS", "STRINGS", "PLUCK", "ORGAN", "CHIP", "FX", "DRUMS",
-  "AMBIENT", "TEXTURE", "SOUNDSCAPE" }      -- the last three: 120 ambient pads (presets_ambient.lua)
+  "AMBIENT", "TEXTURE", "SOUNDSCAPE",       -- 120 ambient pads (presets_ambient.lua)
+  "SW BASS", "SW LEAD", "SW PAD", "SW ARP", "SW KEYS", "SW DRUMS",   -- 120 synthwave sounds (presets_synthwave.lua)
+  "LAYERED PADS", "LAYERED STRINGS", "LAYERED BRASS", "LAYERED KEYS", "LAYERED ORGANS", "LAYERED BELLS", "LAYERED LEADS",
+  "LAYERED BASS", "SPLITS", "VELOCITY", "DRUM KITS", "PERC KITS", "CHOIRS", "CINEMATIC", "MOTION",
+  "ORCHESTRA" }   -- 256 multi-layer sounds (presets_layered.lua)
 
 local list = {}
 Presets.list = list
@@ -338,7 +342,7 @@ local function rack(p, t)
       m.amt[r][c] = rt[3]
     end
     -- unused rows and columns keep useful defaults for editing
-    local defS, defD = { "lfo1", "lfo2", "lfo3", "menv", "vel", "key" }, { "fine", "cut", "level", "pan", "wtpos", "res" }
+    local defS, defD = Song.MX_DEFAULT_SRC, Song.MX_DEFAULT_DST
     for r = 1, Song.MX_SIZE do
       if m.src[r] == "none" then for _, s in ipairs(defS) do local used = false
         for q = 1, Song.MX_SIZE do if m.src[q] == s then used = true end end
@@ -512,12 +516,130 @@ R("Rimshot", { fx = { { "eq", 100, 40, 60, 55, 70 } } })
 R("FM Perc", { fx = { { "reverb", 15, 45, 40, 80, 0 } } })
 R("Crash", { fon = true, ftype = "hp", cut = 60, fx = { { "reverb", 25, 65, 40, 95, 0 } } })
 
+------------------------------------------------------------------ builders for the preset sets in other files
+-- FM with a free operator matrix (FM8 style).
+-- ops = { {ratio, fine, wave, a, d, s, r}, ... } (operators 1..8), mods = { {src, dst, amount}, ... }
+-- (src == dst = feedback), out = { [op] = level } (the carriers)
+local function FMX(ops, mods, out, t)
+  FM(1, t)
+  for k, op in ipairs(ops) do
+    local d = t.fmOps[k]
+    d.ratio, d.fine, d.wave = Song.nearestRatio(op[1]), op[2] or 0, op[3] or "sine"
+    d.a, d.d, d.s, d.r = op[4] or 0, op[5] or 0, op[6] or 100, op[7] or 2000
+  end
+  for _, m in ipairs(mods) do t.fmMx[m[1]][m[2]] = m[3] end
+  t.fmOut = { 0, 0, 0, 0, 0, 0, 0, 0 }
+  for k, v in pairs(out) do t.fmOut[k] = v end
+  return t
+end
+-- a preset: sound + rack (+ extra layers, each { sound, rack }; a layer's vol is a percentage of layer 1's).
+-- rack.gain = make-up gain in dB (an EQ lifting all three bands, at most +12; first in the chain, or after a compressor)
+local function P(cat, name, snd, rk, ls)
+  add(cat, name, snd)
+  if rk and rk.gain then
+    local g = math.floor(50 + math.min(12, rk.gain) * 100 / 24 + 0.5)
+    table.insert(rk.fx, (rk.fx[1] and rk.fx[1][1] == "comp") and 2 or 1, { "eq", 100, g, g, g, 50 })
+    rk.gain = nil
+  end
+  if rk then rack(snd, rk) end
+  if ls then
+    local t = {}
+    for k, l in pairs(ls) do
+      l[1].on = true
+      l[1].vol = math.max(1, math.min(64, math.floor(snd.vol * (l[1].vol or 100) / 100 + 0.5)))
+      t[k] = l[2] and rack(l[1], l[2]) or l[1]
+    end
+    layers(snd, t)
+  end
+end
+
+-- amp envelope fields in one call: E(a, d, s, r, { other fields })
+local function E(a, d, s, r, t)
+  t = t or {}
+  t.a, t.d, t.s, t.r = a, d, s, r
+  return t
+end
+local B = { add = add, o = o, VA = VA, WT = WT, ADD = ADD, FM = FM, layers = layers, rack = rack, parts = parts,
+  FMX = FMX, P = P, E = E }
 -- 120 ambient pads, textures and soundscapes
-require("presets_ambient")({ add = add, o = o, VA = VA, WT = WT, ADD = ADD, FM = FM, layers = layers, rack = rack, parts = parts })
-assert(#list == 240, "factory presets: " .. #list)
+require("presets_ambient")(B)
+-- 120 synthwave basses, leads, pads, arps, keys and drums
+require("presets_synthwave")(B)
+-- 256 multi-layer presets (2..16 layers: stacks, key splits, velocity layers, drum kits)
+require("presets_layered")(B)
+assert(#list == 616, "factory presets: " .. #list)
 do
   local seen = {}
   for _, p in ipairs(list) do assert(not seen[p.name], "duplicate preset " .. p.name); seen[p.name] = true end
+end
+
+------------------------------------------------------------------ developer overrides
+-- presets_dev.lua (written in developer mode) replaces factory presets by name with edited instruments:
+-- return { ["Name"] = "<Song.serializeInstrument text>", ... }
+Presets.original = {}
+local function overrideFrom(i, text)
+  local fn = (loadstring or load)("return " .. text)
+  local ok, t = pcall(fn)
+  if not ok or type(t) ~= "table" then return false end
+  local it = Song.readInstrument(t)
+  local p = {}
+  for k, v in pairs(it) do p[k] = v end
+  Presets.original[i] = Presets.original[i] or list[i]
+  p.cat, p.name, p.dev = list[i].cat, list[i].name, true
+  list[i] = p
+  return true
+end
+do
+  local ok, dev = pcall(require, "presets_dev")
+  if ok and type(dev) == "table" then
+    for name, text in pairs(dev) do
+      for i, p in ipairs(list) do if p.name == name then overrideFrom(i, text) end end
+    end
+  end
+end
+
+-- write all overrides (name -> text) to gamedata/presets_dev.lua (developer mode only)
+local function writeOverrides(over)
+  local A = package.loaded["app"]
+  local names = {}
+  for n in pairs(over) do names[#names + 1] = n end
+  table.sort(names)
+  local o = { "-- presets_dev.lua : factory presets edited in developer mode (DRACONSYNTH_DEV=1); they replace the\n",
+    "-- definitions in presets*.lua by name. Written by DraconSynth - edit in the app, not by hand.\nreturn {\n" }
+  for _, n in ipairs(names) do o[#o + 1] = string.format("  [%q] = %q,\n", n, over[n]) end
+  o[#o + 1] = "}\n"
+  package.loaded["presets_dev"] = over
+  return A and A.devWrite and A.devWrite("presets_dev.lua", table.concat(o)) or false
+end
+local function currentOverrides()
+  local ok, dev = pcall(require, "presets_dev")
+  local t = {}
+  if ok and type(dev) == "table" then for k, v in pairs(dev) do t[k] = v end end
+  return t
+end
+
+-- save instrument `it` over factory preset i (developer mode)
+function Presets.devSave(it, i)
+  local p = list[i]
+  if not p then return false end
+  local over = currentOverrides()
+  local c = Song.copyInstrument(it)
+  c.name = p.name:sub(1, 24)
+  over[(Presets.original[i] or p).name] = Song.serializeInstrument(c)
+  if not writeOverrides(over) then return false end
+  return overrideFrom(i, over[(Presets.original[i] or p).name])
+end
+
+-- back to the definition in presets*.lua
+function Presets.devRevert(i)
+  local orig = Presets.original[i]
+  if not orig then return false end
+  local over = currentOverrides()
+  over[orig.name] = nil
+  if not writeOverrides(over) then return false end
+  list[i] = orig
+  Presets.original[i] = nil
+  return true
 end
 
 -- category -> list of preset indexes

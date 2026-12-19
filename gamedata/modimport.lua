@@ -900,7 +900,7 @@ function Import.convert(m, opts)
       if k > 0 then insCount = insCount + 1
       else it.on = false end                   -- an instrument without a sample stays silent
       if #(ins.zones or {}) > Song.MAX_LAYERS then
-        report.notes[#report.notes + 1] = string.format("instrument %d has %d key zones: kept 16", i, #ins.zones)
+        report.notes[#report.notes + 1] = string.format("instrument %d has %d key zones: kept %d", i, #ins.zones, Song.MAX_LAYERS)
       end
     end
   end

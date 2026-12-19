@@ -51,6 +51,8 @@ function Engine.new(song, rate)
   self.voices = {}
   for i = 1, PREVIEW do self.voices[i] = newVoice() end
   self.mute, self.solo = {}, {}
+  -- watchL: the layer table the instrument screen edits; renderVoice writes its live modulation into mon
+  self.watchL, self.mon = nil, { n = 0, dv = {} }
   self.sampleCache, self.multiCache = {}, {}
   self.loadSample, self.loadMulti = nil, nil
   self.master = 0.45
@@ -226,6 +228,7 @@ function Engine:setupVoice(v, L, note, vol, vel)
     end
   end
   if L.a <= 0 then v.env, v.stage = 1, 2 else v.env, v.stage = 0, 1 end
+  v.relLvl, v.frl, v.prl, v.mrl = nil, nil, nil, nil
   v.active = true
   return true
 end
@@ -235,8 +238,11 @@ local SRC_ID = { lfo1 = 1, lfo2 = 2, lfo3 = 3, lfo4 = 4, lfo5 = 5, lfo6 = 6, aen
   vel = 11, key = 12, rand = 13 }
 local DST_ID = { pitch = 1, fine = 2, cut = 3, res = 4, drive = 5, level = 6, pan = 7, wtpos = 8, fmfb = 9,
   lfo1rate = 10, lfo2rate = 11, lfo3rate = 12, lfo4rate = 13, lfo5rate = 14, lfo6rate = 15,
-  fx1 = 16, fx2 = 17, fx3 = 18, fx4 = 19, fx5 = 20, fx6 = 21 }
-Engine.NUM_DST = 21
+  fx1 = 16, fx2 = 17, fx3 = 18, fx4 = 19, fx5 = 20, fx6 = 21,
+  -- envelope stages (22..37): AMP, FILTER, PITCH, MOD x attack, decay, sustain, release
+  ampA = 22, ampD = 23, ampS = 24, ampR = 25, fltA = 26, fltD = 27, fltS = 28, fltR = 29,
+  pitA = 30, pitD = 31, pitS = 32, pitR = 33, modA = 34, modD = 35, modS = 36, modR = 37 }
+Engine.NUM_DST = 37
 Engine.SRC_ID, Engine.DST_ID = SRC_ID, DST_ID
 
 -- the LFO frequency in Hz (tempo sync: 4 rows per beat at speed 6)
@@ -375,6 +381,9 @@ local function releaseOne(self, v, ms)
   local r = ms or (L and L.r) or 50
   v.stage = 4
   v.relStep = v.env / max(1, r * self.rate / 1000)
+  -- the levels the release starts from (release-time modulation recomputes the steps from them)
+  if ms then v.relLvl, v.frl, v.prl, v.mrl = nil, nil, nil, nil
+  else v.relLvl, v.frl, v.prl, v.mrl = v.env, v.fe, v.pe, v.me end
   -- the other envelopes fall from where they are
   local bm = 16000 / self.rate
   v.fst, v.frs = 4, v.fe / max(1, (ms or L.fr or 200) / bm)
@@ -575,6 +584,18 @@ for i = 1, 16 do S[i] = 0 end
 local sqrt, tan, PI = math.sqrt, math.tan, math.pi
 local Synth = require("synth")
 
+-- an envelope stage under modulation (j: 1 attack, 2 decay, 3 sustain %, 4 release; d = matrix sum -1..1).
+-- Times move along the knob's square-law curve, so +1 sweeps the whole knob; sustain moves in percent.
+local ENV_HI = { 5000, 8000, 100, 8000 }
+local function envMod(base, j, d)
+  if d == 0 then return base end
+  if j == 3 then return min(100, max(0, base + d * 100)) end
+  local hi = ENV_HI[j]
+  local f = min(1, max(0, sqrt(max(0, base) / hi) + d))
+  return hi * f * f
+end
+Engine.envMod = envMod
+
 -- naive VA waveforms (same levels as the original single oscillator)
 local function vaPass(w, m, phase, inc, g, noise, add)
   if w == "noise" then
@@ -764,7 +785,14 @@ function Engine:renderVoice(v, outL, outR, i0, n)
   -- modulation matrix
   local nroutes, routes, dv, srcv, luse, lfos = v.nroutes or 0, v.routes, v.dv, v.srcv, v.luse, L.lfos
   local modCutRes = false
-  for i = 1, nroutes do local d = routes[i].d; if d >= 3 and d <= 5 then modCutRes = true end end
+  -- live values for the instrument screen (only the layer it edits): knobs and CRTs animate with them
+  local mon = L == self.watchL and self.mon or nil
+  local envModOn = false
+  for i = 1, nroutes do
+    local d = routes[i].d
+    if d >= 3 and d <= 5 then modCutRes = true elseif d >= 22 then envModOn = true end
+  end
+  local sus0 = sus
   local filterOn = L.fon ~= false and (ftype ~= 1 or fmodel ~= 1 or cut0 < 100 or fenvAmt ~= 0 or drive0 > 0 or modCutRes
     or (menv ~= 0 and mdest == "cut"))
 
@@ -779,6 +807,11 @@ function Engine:renderVoice(v, outL, outR, i0, n)
   elseif osc == "add" then
     atbl = Synth.additiveTable(L)
   elseif osc == "fm" then
+    if not v.oe then
+      -- the module was switched to FM while the note plays: start the operators now
+      v.fph, v.fo1, v.fo2, v.oe, v.ost, v.ors = {}, {}, {}, {}, {}, {}
+      for j = 1, Song.NUM_OPS do v.fph[j], v.fo1[j], v.fo2[j], v.oe[j], v.ost[j], v.ors[j] = 0, 0, 0, 0, 1, 0 end
+    end
     fmSetup(v, L, rate)
   else
     oscs = L.oscs
@@ -794,9 +827,29 @@ function Engine:renderVoice(v, outL, outR, i0, n)
     local m = min(16, n - k0)
     -- envelopes and pitch for this block
     local fe, pe, me
-    fe, v.fst = envStep(v.fe, v.fst, v.frs, fa, fd, fs, bm); v.fe = fe
-    pe, v.pst = envStep(v.pe, v.pst, v.prs, pa, pd, ps, bm); v.pe = pe
-    me, v.mst = envStep(v.me, v.mst, v.mrs, ma, md, ms, bm); v.me = me
+    local efa, efd, efs, epa, epd, eps, ema, emd, ems = fa, fd, fs, pa, pd, ps, ma, md, ms
+    if envModOn then
+      -- envelope stages under modulation (the matrix sums of the previous block)
+      att = 1 / max(1, envMod(L.a, 1, dv[22]) * rate / 1000)
+      sus = envMod(L.s, 3, dv[24]) / 100
+      dec = (1 - sus) / max(1, envMod(L.d, 2, dv[23]) * rate / 1000)
+      if stage == 3 and dv[24] ~= 0 then env = sus end
+      if stage == 4 and v.relLvl and dv[25] ~= 0 then
+        relStep = v.relLvl / max(1, envMod(L.r, 4, dv[25]) * rate / 1000); v.relStep = relStep
+      end
+      efa, efd, efs = envMod(fa, 1, dv[26]), envMod(fd, 2, dv[27]), envMod(fs * 100, 3, dv[28]) / 100
+      epa, epd, eps = envMod(pa, 1, dv[30]), envMod(pd, 2, dv[31]), envMod(ps * 100, 3, dv[32]) / 100
+      ema, emd, ems = envMod(ma, 1, dv[34]), envMod(md, 2, dv[35]), envMod(ms * 100, 3, dv[36]) / 100
+      if v.fst == 3 and dv[28] ~= 0 then v.fe = efs end
+      if v.pst == 3 and dv[32] ~= 0 then v.pe = eps end
+      if v.mst == 3 and dv[36] ~= 0 then v.me = ems end
+      if v.fst == 4 and v.frl and dv[29] ~= 0 then v.frs = v.frl / max(1, envMod(L.fr or 200, 4, dv[29]) / bm) end
+      if v.pst == 4 and v.prl and dv[33] ~= 0 then v.prs = v.prl / max(1, envMod(L.pr or 100, 4, dv[33]) / bm) end
+      if v.mst == 4 and v.mrl and dv[37] ~= 0 then v.mrs = v.mrl / max(1, envMod(L.mr or 200, 4, dv[37]) / bm) end
+    end
+    fe, v.fst = envStep(v.fe, v.fst, v.frs, efa, efd, efs, bm); v.fe = fe
+    pe, v.pst = envStep(v.pe, v.pst, v.prs, epa, epd, eps, bm); v.pe = pe
+    me, v.mst = envStep(v.me, v.mst, v.mrs, ema, emd, ems, bm); v.me = me
     local age = v.sweepT
     -- LFOs and the modulation matrix (dv[d] = sum of source x amount for destination d)
     if nroutes > 0 then
@@ -805,7 +858,7 @@ function Engine:renderVoice(v, outL, outR, i0, n)
         if luse[k] then srcv[k] = lfoStep(self, v, lfos[k], k, bm, dv[9 + k], tms) end
       end
       srcv[7], srcv[8], srcv[9], srcv[10] = env, fe, pe, me
-      for j = 1, 21 do dv[j] = 0 end
+      for j = 1, 37 do dv[j] = 0 end
       for i = 1, nroutes do
         local e = routes[i]
         dv[e.d] = dv[e.d] + srcv[e.s] * e.a
@@ -826,6 +879,14 @@ function Engine:renderVoice(v, outL, outR, i0, n)
       pan = pan + dv[7] * 0.5
     end
     pan = min(1, max(0, pan))
+    if mon then
+      -- raw terms: the matrix sums dv[1..21], the MOD envelope (md), the filter envelope (fet), the table scan
+      mon.n = mon.n + 1
+      local mdv = mon.dv
+      if nroutes > 0 then for j = 1, 37 do mdv[j] = dv[j] end else for j = 1, 37 do mdv[j] = 0 end end
+      mon.md, mon.fet, mon.amp = mod, fenvAmt * fe, env
+      mon.scan = (L.wtScan or 0) * Song.scanProgress(L.wtScanMode, age / max(1, (L.wtScanMs or 1000) * rate / 1000))
+    end
     local lg = min(1, 2 * (1 - pan)) * lvl * master
     local rg = min(1, 2 * pan) * lvl * master
     v.sweepT = age + m
@@ -865,7 +926,7 @@ function Engine:renderVoice(v, outL, outR, i0, n)
           A, B, ff = atbl, atbl, 0
         else
           local nf = tbl.n
-          local wp = (L.wtPos or 0) + (L.wtScan or 0) * min(1, age / max(1, (L.wtScanMs or 1000) * rate / 1000))
+          local wp = (L.wtPos or 0) + (L.wtScan or 0) * Song.scanProgress(L.wtScanMode, age / max(1, (L.wtScanMs or 1000) * rate / 1000))
           if mdest == "wtpos" then wp = wp + mod * 100 end
           if nroutes > 0 then wp = wp + dv[8] * 100 end
           wp = min(100, max(0, wp))
@@ -949,7 +1010,7 @@ function Engine:renderVoice(v, outL, outR, i0, n)
         env = env - relStep
         if env <= 0 then env = 0; stage = 0 end
       end
-      if stage == 3 and sus <= 0 then stage = 0 end
+      if stage == 3 and sus0 <= 0 then stage = 0 end
       if stage == 0 then break end
       local s = S[k]
       if dg then s = sat(s * dg) * dn end

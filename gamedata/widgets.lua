@@ -3,7 +3,7 @@
 local A = require("app")
 
 local W = {}
-local floor, min, max, sin, cos, pi = math.floor, math.min, math.max, math.sin, math.cos, math.pi
+local floor, min, max, sin, cos, pi, abs = math.floor, math.min, math.max, math.sin, math.cos, math.pi, math.abs
 
 -- phosphor colours: bright yellow-green traces and green text, like a green-screen monitor
 W.AMBER = { 0.82, 1.00, 0.25 }
@@ -244,7 +244,10 @@ function W.knob(cx, cy, r, frac, opts)
   local dim = opts.dim
   local ang = START + frac * SWEEP
   local a0 = opts.bipolar and (START + SWEEP / 2) or START
-  local lo, hi = min(a0, ang), max(a0, ang)
+  -- modulated (opts.mod = the live value as a fraction): the lit ring follows it, the pointer stays on the set value
+  local mang = opts.mod and (START + max(0, min(1, opts.mod)) * SWEEP)
+  local ring = mang or ang
+  local lo, hi = min(a0, ring), max(a0, ring)
   -- tick ring
   local NT = 22
   lg.setLineWidth(2)
@@ -253,10 +256,16 @@ function W.knob(cx, cy, r, frac, opts)
     local lit = not dim and a >= lo - 0.01 and a <= hi + 0.01 and hi - lo > 0.01
     local long = k == 0 or k == NT or k == NT / 2
     local r1, r2 = r + 4, r + (long and 10 or 8)
-    if lit then lg.setColor(1.0, 0.80, 0.22)
+    if lit then
+      if mang then lg.setColor(1.0, 0.95, 0.55) else lg.setColor(1.0, 0.80, 0.22) end
     elseif dim then lg.setColor(0.45, 0.20, 0.10, 0.35)
     else lg.setColor(0.70, 0.30, 0.06, 0.75) end
     lg.line(cx + cos(a) * r1, cy + sin(a) * r1, cx + cos(a) * r2, cy + sin(a) * r2)
+  end
+  if mang then
+    -- a glowing dot at the exact modulated position
+    lg.setColor(1.0, 0.95, 0.55, 0.35); lg.circle("fill", cx + cos(mang) * (r + 7), cy + sin(mang) * (r + 7), 4.5)
+    lg.setColor(1.0, 1.0, 0.80); lg.circle("fill", cx + cos(mang) * (r + 7), cy + sin(mang) * (r + 7), 2.2)
   end
   lg.setLineWidth(1)
   -- body: shadow, dark rim, maroon dome with a warm highlight
@@ -277,6 +286,22 @@ function W.knob(cx, cy, r, frac, opts)
     lg.setColor(C.cursor[1], C.cursor[2], C.cursor[3], 0.95); lg.setLineWidth(2)
     lg.circle("line", cx, cy, r + 14); lg.setLineWidth(1)
   end
+  -- modulation ring (opts.modArc = { lo, hi, now } as fractions): green, outside the selection ring.
+  -- Dim = the range the modulation reaches, bright = from the set value to where it is now.
+  local ma = opts.modArc
+  if ma and not dim then
+    local G = W.GREEN
+    local R = r + 19
+    local a1, a2, an = START + ma[1] * SWEEP, START + ma[2] * SWEEP, START + max(0, min(1, ma[3])) * SWEEP
+    lg.setLineWidth(3)
+    lg.setColor(G[1], G[2], G[3], 0.25); lg.arc("line", "open", cx, cy, R, a1, a2)
+    if abs(an - ang) > 0.01 then
+      lg.setColor(G[1], G[2], G[3], 0.95); lg.arc("line", "open", cx, cy, R, min(ang, an), max(ang, an))
+    end
+    lg.setLineWidth(1)
+    lg.setColor(G[1], G[2], G[3], 0.3); lg.circle("fill", cx + cos(an) * R, cy + sin(an) * R, 5)
+    lg.setColor(0.8, 1, 0.75); lg.circle("fill", cx + cos(an) * R, cy + sin(an) * R, 2.5)
+  end
   -- label and value
   lg.setFont(A.small)
   if opts.label then
@@ -286,7 +311,7 @@ function W.knob(cx, cy, r, frac, opts)
   end
   if opts.value then
     local vw = A.small:getWidth(opts.value)
-    lg.setColor(dim and C.dim2 or C.label)
+    lg.setColor(dim and C.dim2 or (opts.mod and { 1.0, 0.95, 0.55 } or C.label))
     lg.print(opts.value, floor(cx - vw / 2), cy + r + 29)
   end
 end

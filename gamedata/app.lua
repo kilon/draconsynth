@@ -271,6 +271,7 @@ function A.curCell() return Song.getCell(A.curPat(), A.row, A.ch) end
 
 function A.setSong(s, fileName)
   A.song = s
+  A.demoFile = nil
   A.engine:setSong(s)
   A.fileName = fileName
   A.dirty = false
@@ -316,17 +317,76 @@ function A.playFloppy()
   A.floppyPlayed = (A.floppyPlayed or 0) + 1
 end
 
--- the 24 demo songs that come with DraconSynth (gamedata/demos, read-only)
+------------------------------------------------------------------ developer mode
+-- DRACONSYNTH_DEV=1 while running from the source folder (gamedata/, not a .love or a fused exe): the factory
+-- presets and the demo songs can be saved over (into gamedata/presets_dev.lua and gamedata/demos/).
+function A.detectDev()
+  A.devDir = nil
+  local env = os.getenv("DRACONSYNTH_DEV")
+  if not env or env == "" or env == "0" then return end
+  local fs = love.filesystem
+  if fs.isFused and fs.isFused() then return end
+  local src = fs.getSource and fs.getSource()
+  if not src or src:match("%.love$") then return end
+  local f = io.open(src .. "/presets.lua", "r")
+  if f then f:close(); A.devDir = src end
+end
+A.detectDev()
+function A.isDev() return A.devDir ~= nil end
+
+function A.devWrite(rel, text)
+  if not A.devDir then return false end
+  local f = io.open(A.devDir .. "/" .. rel, "w")
+  if not f then return false end
+  f:write(text); f:close()
+  return true
+end
+
+-- save the song over the demo it was loaded from (developer mode); the demo is listed in demos/edited.txt so
+-- tools/make_demos.lua leaves it alone when it writes the demos again
+function A.devSaveDemo()
+  if not A.devDir then A.say("Developer mode is off (DRACONSYNTH_DEV=1, run from the source folder)"); return false end
+  if not A.demoFile then A.say("Load a demo song first (FILE > Demo songs)"); return false end
+  if not A.devWrite("demos/" .. A.demoFile, Song.serialize(A.song)) then A.say("Could not write demos/" .. A.demoFile); return false end
+  local f = io.open(A.devDir .. "/demos/edited.txt", "r")
+  local txt = f and f:read("*a") or ""
+  if f then f:close() end
+  if not ("\n" .. txt):find("\n" .. A.demoFile .. "\n", 1, true) then
+    A.devWrite("demos/edited.txt", txt .. A.demoFile .. "\n")
+  end
+  A.dirty = false
+  A.say("DEV: factory song saved over demos/" .. A.demoFile)
+  return true
+end
+
+-- the 36 demo songs that come with DraconSynth (gamedata/demos, read-only)
 function A.listDemos()
   return A.listFiles("demos", { dsy = true }, 1)
 end
 function A.demoTitle(f) return (f:gsub("%.dsy$", "")) end
+
+-- the genre a song file is tagged with ("" when it has none, or it is not a .dsy song); only the first
+-- line is read (Song.serialize writes the genre there), and the answer is kept until the file changes
+local genreCache = {}
+function A.songGenre(path)
+  if not path:lower():match("%.dsy$") then return "" end
+  local info = love.filesystem.getInfo(path)
+  if not info then return "" end
+  local key = path .. ":" .. tostring(info.size) .. ":" .. tostring(info.modtime)
+  if genreCache[key] == nil then
+    local head = love.filesystem.read(path, 1024) or ""
+    local g = head:match('genre="([^"\n]*)"') or ""
+    genreCache[key] = g:sub(1, 16)
+  end
+  return genreCache[key]
+end
 
 function A.loadDemo(file)
   local data = love.filesystem.read("demos/" .. file)
   local s = data and Song.deserialize(data)
   if not s then A.say("Could not read demo " .. file); return false end
   A.setSong(s, nil)
+  A.demoFile = file
   A.playFloppy()
   A.say(string.format("Demo: %s  (%d:%02d)  START plays it - Save keeps your own copy", s.name,
     math.floor(A.songSeconds() / 60), math.floor(A.songSeconds()) % 60))
@@ -342,7 +402,7 @@ function A.newSong()
   for i = 1, Song.MAX_INS do s.instruments[i] = Song.newInstrument("square", "Empty") end
   for i, name in ipairs(A.NEW_KIT) do s.instruments[i] = Presets.make(Presets.find(name)) end
   A.setSong(s, nil)
-  A.say("New song: instruments 1-12 are factory presets (MENU on the INSTR screen for all 240)")
+  A.say("New song: instruments 1-12 are factory presets (MENU on the INSTR screen for all 360)")
 end
 
 function A.loadSong(file)
@@ -506,7 +566,10 @@ function A.menuDir(d)
   local m = A.menu
   local n = #m.items
   if d == "up" then m.sel = (m.sel - 2) % n + 1
-  elseif d == "down" then m.sel = m.sel % n + 1 end
+  elseif d == "down" then m.sel = m.sel % n + 1
+  -- left / right: a page up / down in long lists
+  elseif d == "left" then m.sel = math.max(1, m.sel - 23)
+  elseif d == "right" then m.sel = math.min(n, m.sel + 23) end
 end
 
 -- long menus scroll: at most MENU_ROWS items show, the window follows the selection
@@ -554,7 +617,7 @@ function A.drawMenu()
   for i = m.first, m.first + vis - 1 do
     local it = m.items[i]
     local yy = top + (i - m.first) * 26
-    A.hit(x + 6, yy - 2, w - 12, 24, {
+    A.hit(x + 6, yy - 2, w - (scroll and 34 or 12), 24, {
       hover = function() m.sel = i end,
       click = function(b) if b == 1 then m.sel = i; A.menuPress("a") end end,
       wheel = function(dy) A.menuDir(dy > 0 and "up" or "down") end,
@@ -566,6 +629,45 @@ function A.drawMenu()
     lg.setColor(i == m.sel and { 1, 0.95, 0.55 } or (it.dim and C.dim or C.text))
     lg.print(it.label, x + 18, yy + 2)
   end
+  if scroll then A.scrollBar(x + w - 22, top - 2, 14, vis * 26 - 2, #m.items, vis, m.first, function(first)
+    m.first = first
+    m.sel = math.max(first, math.min(first + vis - 1, m.sel))
+  end) end
+end
+
+-- a scroll bar for any long list: track at x, y (w x h), n items, vis shown, first = the top one.
+-- Click on the track jumps there, drag the thumb, wheel scrolls; set(first) moves the list.
+-- Returns the thumb geometry (for tests).
+function A.scrollBar(x, y, w, h, n, vis, first, set)
+  if n <= vis then return end
+  local lg = love.graphics
+  local C = A.COL
+  local th = math.max(22, h * vis / n)
+  local span = n - vis
+  local ty = y + (h - th) * (first - 1) / span
+  lg.setColor(0.06, 0.03, 0.05); lg.rectangle("fill", x, y, w, h, 4, 4)
+  lg.setColor(C.line[1], C.line[2], C.line[3], 0.7); lg.rectangle("line", x + 0.5, y + 0.5, w - 1, h - 1, 4, 4)
+  local hot = A.sbGrab and A.sbGrab.y0 == y
+  lg.setColor(hot and C.cursor or { C.cursor[1], C.cursor[2], C.cursor[3], 0.75 })
+  lg.rectangle("fill", x + 2, ty + 2, w - 4, th - 4, 3, 3)
+  lg.setColor(1, 0.95, 0.55, 0.5)
+  for k = -1, 1 do lg.line(x + 4, ty + th / 2 + k * 4, x + w - 4, ty + th / 2 + k * 4) end
+  local function to(my, off)
+    local f = (my - off - y) / math.max(1, h - th)
+    set(math.max(1, math.min(span + 1, 1 + math.floor(f * span + 0.5))))
+  end
+  A.hit(x - 4, y, w + 8, h, {
+    click = function(b, mx, my)
+      if b ~= 1 then return end
+      local off = (my >= ty and my <= ty + th) and (my - ty) or th / 2
+      A.sbGrab = { off = off, y0 = y }
+      to(my, off)
+    end,
+    drag = function(mx, my) if A.sbGrab then to(my, A.sbGrab.off) end end,
+    up = function() A.sbGrab = nil end,
+    wheel = function(dy) set(math.max(1, math.min(span + 1, first - dy * 3))) end,
+  })
+  return ty, th
 end
 
 A.clamp = clamp

@@ -1,54 +1,15 @@
 -- presets_ambient.lua : 120 factory presets for ambient music, in three categories of 40:
 -- AMBIENT (pads), TEXTURE (moving, grainy and noisy beds) and SOUNDSCAPE (drones, places, weather).
 -- They use every oscillator module (FM operator matrix, wavetables, additive, VA) with the rack:
--- filters, LFOs, the mod matrix and effects. presets.lua calls this file with its builders.
+-- filters, LFOs, the mod matrix and effects. presets.lua calls this file with its builders (B).
 local Song = require("song")
 
 return function(B)
   local add, o, VA, WT, ADD, FM, layers, rack = B.add, B.o, B.VA, B.WT, B.ADD, B.FM, B.layers, B.rack
 
-  -- FM with a free operator matrix (FM8 style).
-  -- ops = { {ratio, fine, wave, a, d, s, r}, ... } (operators 1..8), mods = { {src, dst, amount}, ... }
-  -- (src == dst = feedback), out = { [op] = level } (the carriers)
-  local function FMX(ops, mods, out, t)
-    FM(1, t)
-    for k, op in ipairs(ops) do
-      local d = t.fmOps[k]
-      d.ratio, d.fine, d.wave = Song.nearestRatio(op[1]), op[2] or 0, op[3] or "sine"
-      d.a, d.d, d.s, d.r = op[4] or 0, op[5] or 0, op[6] or 100, op[7] or 2000
-    end
-    for _, m in ipairs(mods) do t.fmMx[m[1]][m[2]] = m[3] end
-    t.fmOut = { 0, 0, 0, 0, 0, 0, 0, 0 }
-    for k, v in pairs(out) do t.fmOut[k] = v end
-    return t
-  end
-  -- a preset: sound + rack (+ extra layers, each { sound, rack }; a layer's vol is a percentage of layer 1's).
-  -- rack.gain = make-up gain in dB (an EQ in the first effect slot lifting all three bands, at most +12)
-  local function P(cat, name, snd, rk, ls)
-    add(cat, name, snd)
-    if rk and rk.gain then
-      local g = math.floor(50 + math.min(12, rk.gain) * 100 / 24 + 0.5)
-      table.insert(rk.fx, 1, { "eq", 100, g, g, g, 50 })
-      rk.gain = nil
-    end
-    if rk then rack(snd, rk) end
-    if ls then
-      local t = {}
-      for k, l in pairs(ls) do
-        l[1].on = true
-        l[1].vol = math.max(1, math.min(64, math.floor(snd.vol * (l[1].vol or 100) / 100 + 0.5)))
-        t[k] = l[2] and rack(l[1], l[2]) or l[1]
-      end
-      layers(snd, t)
-    end
-  end
+  local FMX, P, E = B.FMX, B.P, B.E
 
-  -- envelopes and effects used again and again
-  local function E(a, d, s, r, t)
-    t = t or {}
-    t.a, t.d, t.s, t.r = a, d, s, r
-    return t
-  end
+  -- effects used again and again
   local HALL  = { "reverb", 42, 85, 45, 100, 15 }     -- big dark hall
   local SPACE = { "reverb", 50, 95, 35, 100, 25 }     -- huge, bright, long
   local ROOM  = { "reverb", 32, 65, 45, 90, 10 }
