@@ -1347,6 +1347,48 @@ if okMain then
     eq(#A.song.order, n - 1, "A+B deletes the order entry"); eq(A.screen, "song")
     A.doUndo()
   end)
+  test("Brick VOLUME buttons set the master volume with a slider overlay that goes away", function()
+    local V = require("volume")
+    local brick = {
+      getID = function() return 98 end, isGamepad = function() return true end,
+      getName = function() return "TRIMUI Brick Controller" end, getButtonCount = function() return 17 end,
+      getGamepadMapping = function(_, inp)
+        local map = { a = 5, b = 6, x = 7, y = 8, leftshoulder = 9, rightshoulder = 10, back = 11, start = 12, guide = 13,
+          dpup = 14, dpdown = 15, dpleft = 16, dpright = 17 }
+        if map[inp] then return "button", map[inp] end
+      end,
+    }
+    A.goScreen("pattern"); A.ch, A.chOff = 1, 0; frame()
+    A.settings.master = 45; A.engine.master = 0.45
+    love.joystickpressed(brick, 2); love.joystickreleased(brick, 2); frame()
+    eq(A.settings.master, 50, "VOLUME UP: +5"); eq(A.engine.master, 0.5, "the engine follows")
+    ok(V.visible(), "the overlay shows")
+    eq(A.ch, 1, "no page turned"); ok(not A.menu)
+    love.joystickpressed(brick, 1); love.joystickreleased(brick, 1); frame()
+    eq(A.settings.master, 45, "VOLUME DOWN: -5")
+    -- holding repeats
+    love.joystickpressed(brick, 2)
+    for _ = 1, 60 do love.update(1 / 60) end
+    love.joystickreleased(brick, 2)
+    ok(A.settings.master >= 60, "held: repeats (" .. A.settings.master .. ")")
+    for _ = 1, 40 do love.joystickpressed(brick, 2); love.joystickreleased(brick, 2) end
+    eq(A.settings.master, 100, "at most 100")
+    -- the mixer's master strip shows the same value
+    eq(A.screens.mixer.value and A.screens.mixer.value(Song.NUM_CH + 1, 1) or A.settings.master, 100)
+    -- it disappears after a few seconds, the settings are saved then
+    V.shownAt = love.timer.getTime() - V.SHOW - 1
+    frame()
+    ok(not V.visible(), "hidden again")
+    ok(love.filesystem.read("settings.txt"):find("master=100"), "saved")
+    -- keys too (some firmware sends them as keys)
+    local ob = A.onBrick; A.onBrick = true
+    love.keypressed("volumedown", "volumedown"); love.keyreleased("volumedown", "volumedown")
+    eq(A.settings.master, 95, "key VOLUMEDOWN")
+    A.onBrick = ob
+    A.settings.master = 45; A.engine.master = 0.45
+    V.shownAt = nil
+  end)
+
   test("Brick buttons: volume keys (raw buttons outside the mapping) do nothing; face buttons go by their labels", function()
     local fake = {
       getID = function() return 99 end, isGamepad = function() return true end, getName = function() return "fake" end,

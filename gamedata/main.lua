@@ -197,6 +197,7 @@ local function dispatch(kind, btn)
 end
 
 local Kbd = require("kbd")
+local Volume = require("volume")
 
 local function press(btn)
   -- the note keyboard takes every button while it is open (not inside a menu)
@@ -288,11 +289,14 @@ function love.keypressed(key, scancode, isrepeat)
   if A.ctrlDown() and (scancode == "0" or scancode == "kp0") then A.resetWindow(); return end
   if Transport.keypressed(key, scancode, isrepeat) then return end
   if isrepeat then return end
+  -- the Brick may also send its volume buttons as keys
+  if A.onBrick and (key == "volumeup" or key == "volumedown") then Volume.press(key == "volumeup" and 1 or -1); return end
   local b = KEYMAP[scancode]
   if b then press(b) end
 end
 function love.keyreleased(key, scancode)
   scancode = scancode or key
+  if key == "volumeup" or key == "volumedown" then Volume.release() end
   if Transport.keyreleased(key, scancode) then return end
   local b = KEYMAP[scancode]
   if b then release(b) end
@@ -321,9 +325,14 @@ local function rawPageButtons(joy)
   end
   local free = {}
   for i = 1, joy:getButtonCount() do if not used[i] then free[#free + 1] = i end end
-  -- raw buttons outside the SDL mapping are NOT used: on the Brick they are the volume keys (the system
-  -- handles them). They are only logged, to map the LED buttons once their numbers are known.
+  -- raw buttons outside the SDL mapping: on the Brick the first two are VOLUME DOWN / UP (key codes 114 / 115
+  -- come first). They set the master volume with an overlay (volume.lua); the system's volume keeps working.
+  -- Other raw buttons are only logged, to map the LED buttons once their numbers are known.
   local map = {}
+  if (joy:getName() or ""):find("Brick") then
+    if free[1] then map[free[1]] = "voldown" end
+    if free[2] then map[free[2]] = "volup" end
+  end
   rawPage[id] = map
   print(string.format("DraconSynth: joystick %s, %d buttons, unmapped raw buttons: %s", joy:getName(),
     joy:getButtonCount(), table.concat(free, " ")))
@@ -336,7 +345,12 @@ function love.joystickpressed(joy, button)
     rawSeen[button] = true
     print("DraconSynth: joystick button " .. button .. (b and (" -> " .. b) or ""))
   end
-  if b then press(b) end
+  if b == "volup" or b == "voldown" then Volume.press(b == "volup" and 1 or -1)
+  elseif b then press(b) end
+end
+function love.joystickreleased(joy, button)
+  local b = rawPageButtons(joy)[button]
+  if b == "volup" or b == "voldown" then Volume.release() end
 end
 
 function love.gamepadaxis(joy, axis, value)
@@ -524,6 +538,7 @@ function love.load()
 end
 
 function love.update(dt)
+  Volume.update(dt)
   for d in pairs(DIRS) do
     if A.held[d] and A.rep[d] and not A.export then
       A.rep[d] = A.rep[d] - dt
@@ -752,6 +767,7 @@ function love.draw()
   else drawHeader(); drawFooter() end
   if A.menu then A.drawMenu() end
   if A.export then drawExport() end
+  Volume.draw(W, H, big and 60 or A.HEAD_H)
   lg.setCanvas()
   lg.clear(0, 0, 0)
   view.ox, view.oy, view.sc = floor((ww - W * sc) / 2), floor((wh - H * sc) / 2), sc

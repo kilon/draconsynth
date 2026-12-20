@@ -35,6 +35,7 @@ It started as "BrickTracker" and was renamed.
 | scr_song.lua | order list + pattern matrix, song settings |
 | scr_instr.lua | instrument editor: MODULE drop-down, per-module panels and CRTs, envelope tabs AMP/FILTER/PITCH/MOD, menu with presets and FM algorithms (fill the operator matrix) |
 | devpresets.lua | rack device presets (DP): factory presets per effect type / filter / LFO, oscillator module presets = the module fields of the factory instruments with that module (Presets.make), user device presets in device_presets.txt (save dir, all songs); DP.kind(L, slot) = device key, DP.apply / current / label ("Hall *" = changed) / saveUser / deleteUser. scr_instr control "devPreset" (right after RACK) + the patch display in the device header |
+| volume.lua | the Brick's VOLUME buttons: master volume steps of 5 (hold = repeat), MASTER VOLUME slider overlay drawn on top of everything, gone 2.5 s after the last press; settings saved then |
 | afx.lua | per-layer audio effects (drive, ring, crush, chorus, flanger, phaser, delay, reverb, comp, eq, trem); AFX.process works in place on a stereo block, FFI delay lines |
 | synth.lua | built-in wavetables (256 x 16 frames, Synth.FAMILIES, TABLE_BY_NAME) + WAV tables from samples/wavetables/, additive table cache, partial shapes |
 | presets.lua | 616 read-only factory presets (37 categories), user-preset helpers (user presets live in song.presets), the builders (FMX, P, E) passed to the preset files below, developer overrides (presets_dev.lua) |
@@ -66,8 +67,10 @@ companion/dragon_sampler.py runs on the computer:
   their options; the preset browser and the rack slot go up = previous). Only the pattern keeps edit mode
   (P.editing, blinking cursor): left/right walk the fields and wrap rows, A on the effect letter = effect list.
   **Brick face buttons:** SDL names them by Xbox position, the Brick prints Nintendo labels, so A.padSwapped() =
-  settings.swap XOR A.onBrick swaps a<->b, x<->y. Raw joystick buttons outside the SDL mapping are the Brick's
-  VOLUME keys: never map them (they are only logged); LED buttons: leftstick/rightstick if they come that way.
+  settings.swap XOR A.onBrick swaps a<->b, x<->y. Raw joystick buttons outside the SDL mapping on the
+  "TRIMUI Brick Controller": the first two are VOLUME DOWN / UP (key codes 114/115) -> volume.lua: master volume
+  (A.settings.master, = the mixer's MASTER) + slider overlay for 2.5 s; never map them to anything else. Others are
+  only logged; LED buttons: leftstick/rightstick if they come that way.
 - **No audio glitches from edits:** A.edit's undo snapshot (Song.serialize, ~150 ms on the Brick) is made in the
   background while the song plays (A.snapStep, a coroutine, ~3 ms a frame); edits close together while playing join
   one undo step; A.audioCushion fills all 8 audio slots (normally 4 queued) before a slow step (undo/redo).
