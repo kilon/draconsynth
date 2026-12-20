@@ -1393,6 +1393,111 @@ if okMain then
     V.shownAt = nil
   end)
 
+  test("Online sample library: green CRT browser, preview before download, download and use (pad only)", function()
+    local OL = require("onlinelib")
+    local Wav = require("wav")
+    local I = A.screens.instrument
+    -- helpers: names, notes, URLs, sources
+    eq(OL.noteFromName("Upright1_Sus_C4_vl2_rr1.wav"), 48, "C4 = 48")
+    eq(OL.noteFromName("glass1_D#4_Slow_1_Decay.wav"), 51, "D#4")
+    eq(OL.noteFromName("C3_pad.wav"), 36, "at the start")
+    eq(OL.noteFromName("snare_hit.wav"), nil, "no note")
+    eq(OL.safeName('a"b$c`d;e #1.wav'), "a_b_c_d_e #1.wav", "no shell characters")
+    eq(OL.fileURL(OL.DEFAULT_SOURCES[1], "A b/C#4, x.wav"),
+      "https://raw.githubusercontent.com/sgossner/VCSL/master/A%20b/C%234%2C%20x.wav", "URL encoding")
+    love.filesystem.write(OL.SOURCE_FILE, "# my libraries\nMine  someone/samples  main  CC-BY\n")
+    local srcs = OL.sources()
+    eq(#srcs, 2); eq(srcs[2].repo, "someone/samples"); eq(srcs[2].license, "CC-BY")
+    love.filesystem.remove(OL.SOURCE_FILE)
+    -- a fake internet: the catalog JSON and small WAVs
+    local data = {}
+    for i = 1, 400 do data[i] = math.sin(i * 0.2) * 0.5 end
+    local wavBytes = Wav.encodeMono(data, 400, 22050)
+    local tree = { tree = {
+      { path = "Keys", type = "tree" },
+      { path = "Keys/Piano/Piano_C4_soft.wav", type = "blob", size = #wavBytes },
+      { path = "Keys/Piano/Piano_G4_soft.wav", type = "blob", size = #wavBytes },
+      { path = "Keys/Piano/readme.txt", type = "blob", size = 10 },
+      { path = "Drums/Kick 1.wav", type = "blob", size = #wavBytes },
+    } }
+    local requests = {}
+    OL.fake = function(r, rel)
+      requests[#requests + 1] = r.url
+      if r.url:find("api.github.com", 1, true) then A.writeFile(rel, require("json").encode(tree))
+      else A.writeFile(rel, wavBytes) end
+      return { id = r.id, ok = true }
+    end
+    OL.trees, OL.path, OL.sel = {}, {}, 1
+    love.filesystem.remove(OL.CACHE .. "/VCSL.txt")
+    -- open it from the instrument screen: the SAMPLE list's first entry
+    A.goScreen("instrument"); I.layer = 1; frame()
+    I.dropdown("sample")
+    ok(A.menu and A.menu.items[1].label:find("ONLINE LIBRARY"), "first entry of the sample list")
+    A.menu.sel = 1; key("x"); frame()
+    ok(OL.on, "the browser is open")
+    frame()
+    ok(OL.tree(), "catalog loaded"); eq(OL.tree().count, 3, "audio files only")
+    ok(love.filesystem.getInfo(OL.CACHE .. "/VCSL.txt"), "catalog cached")
+    love.draw()
+    -- folders first (sorted): Drums, Keys
+    eq(OL.items()[1].dir.name, "Drums"); eq(OL.items()[2].dir.name, "Keys")
+    key("down"); key("x"); frame()          -- A opens Keys
+    eq(OL.path[1], "Keys"); key("x"); frame()   -- Piano
+    eq(OL.path[2], "Piano"); eq(#OL.items(), 2)
+    -- X = preview: downloads into the cache once, then plays
+    local n0 = #requests
+    key("s"); frame()
+    eq(#requests, n0 + 1, "the preview was fetched")
+    ok(OL.playing and OL.playing.file.name == "Piano_C4_soft.wav", "playing")
+    ok(OL.wave and #OL.wave.peaks > 0, "waveform on the CRT")
+    love.draw()
+    key("s"); frame(); ok(not OL.playing, "X again stops")
+    key("s"); frame(); eq(#requests, n0 + 1, "second preview: from the cache")
+    -- Y menu: download and use on this layer (copied from the preview cache, no new request)
+    key("a"); frame()
+    ok(A.menu, "menu")
+    local pick
+    for i, it in ipairs(A.menu.items) do if it.label:find("use on instrument") then pick = i end end
+    ok(pick, "download and use entry"); A.menu.sel = pick; key("x"); frame()
+    eq(#requests, n0 + 1, "no second download")
+    ok(love.filesystem.getInfo("samples/online/Piano_C4_soft.wav"), "saved in samples/online/")
+    local L = A.song.instruments[A.ins]
+    eq(L.sample, "online/Piano_C4_soft.wav", "the layer uses it"); eq(L.osc, "sample"); eq(L.root, 48, "root note from the name")
+    ok(not OL.on, "closed after use")
+    A.doUndo(); frame()
+    ok(A.song.instruments[A.ins].sample ~= "online/Piano_C4_soft.wav", "undo restores the layer")
+    -- A downloads the other file; B goes up; B at the top closes
+    require("onlinelib").open(); frame()
+    eq(OL.path[2], "Piano", "opens where it was")
+    key("down"); key("x"); frame()
+    eq(#requests, n0 + 2, "downloaded")
+    ok(love.filesystem.getInfo("samples/online/Piano_G4_soft.wav"))
+    key("x"); frame(); eq(#requests, n0 + 2, "already there: not again")
+    key("z"); key("z"); eq(#OL.path, 0, "B: up"); key("z"); ok(not OL.on, "B at the top closes")
+    -- the sample list shows the downloads
+    I.dropdown("sample")
+    local found
+    for _, it in ipairs(A.menu.items) do if it.label:find("online/Piano_G4_soft.wav", 1, true) then found = true end end
+    ok(found, "in the SAMPLE list"); A.menu = nil
+    -- FILE screen button and AUTO SAMPLER menu open it too
+    A.goScreen("file"); frame()
+    local F = A.screens.file
+    for i = 1, F.NITEMS do F.sel = i; if F.label() == "Online sample library..." then break end end
+    key("x"); frame()
+    ok(OL.on, "FILE: ONLINE SAMPLES button"); OL.close()
+    A.goScreen("sampler"); frame(); key("a"); frame()
+    local e
+    for i, it in ipairs(A.menu.items) do if it.label:find("Online sample library") then e = i end end
+    ok(e, "AUTO SAMPLER menu entry"); A.menu.sel = e; key("x"); frame(); ok(OL.on); OL.close()
+    -- network failure: a message, no file
+    OL.fake = function(r) return { id = r.id, ok = false, err = "download failed" } end
+    OL.open(); OL.path = { "Drums" }; OL.sel = 1
+    key("s"); frame()
+    ok(not OL.playing and A.msg:find("Preview failed"), "failure reported")
+    OL.close(); OL.fake = nil
+    A.goScreen("pattern"); frame()
+  end)
+
   test("Brick buttons: volume keys (raw buttons outside the mapping) do nothing; face buttons go by their labels", function()
     local fake = {
       getID = function() return 99 end, isGamepad = function() return true end, getName = function() return "fake" end,
@@ -1963,17 +2068,17 @@ if okMain then
   end)
   test("file: buttons act on one click, quit and unsaved changes ask twice", function()
     A.setSong(Song.demo(), nil); A.dirty = false; A.goScreen("file"); frame()
-    click(200, 290 + 2 * 60 + 20); eq(A.song.name, "untitled", "NEW SONG")
+    click(200, 290 + 2 * A.screens.file.BTN_STEP + 20); eq(A.song.name, "untitled", "NEW SONG")
     eq(A.song.instruments[1].name, "Kick", "a new song starts with the factory kit")
     eq(A.song.instruments[12].name, "Strings"); eq(A.song.instruments[13].name, "Empty")
     A.dirty = true
-    click(200, 290 + 3 * 60 + 20); ok(A.menu and A.menu.title:match("DEMO"), "DEMO SONGS opens the list")
+    click(200, 290 + 3 * A.screens.file.BTN_STEP + 20); ok(A.menu and A.menu.title:match("DEMO"), "DEMO SONGS opens the list")
     key("x"); frame(); ok(A.menu and A.menu.title:match("UNSAVED"), "unsaved changes: asks first")
     eq(A.song.name, "untitled", "not loaded yet")
     key("x"); frame(); eq(A.song.name, "Dragon's Dawn", "loads the first demo")
     stats.quit = false
-    click(200, 290 + 5 * 60 + 20); ok(not stats.quit, "first QUIT click only asks")
-    click(200, 290 + 0 * 60 + 20)                                 -- SAVE (also disarms quit)
+    click(200, 290 + (A.screens.file.NITEMS - 1) * A.screens.file.BTN_STEP + 20); ok(not stats.quit, "first QUIT click only asks")
+    click(200, 290 + 0 * A.screens.file.BTN_STEP + 20)                                 -- SAVE (also disarms quit)
     ok(love.filesystem.read("songs/demo.dsy") or #A.screens.file.files > 0, "saved")
   end)
   test("demo songs: 36 of them (12 ambient, 12 synthwave), each at least 6 minutes, factory + user presets, loaded with the pad", function()
@@ -2070,7 +2175,7 @@ if okMain then
     ok(k, "test.dsy listed")
     local nd = #A.screens.file.demos
     k = k + nd                                    -- the demo songs come first in the directory
-    A.screens.file.sel = 6 + k; frame()
+    A.screens.file.sel = A.screens.file.NITEMS + k; frame()
     local nVis = math.floor((A.H - 136 - 42 - 40 - 40) / 22)
     local first = math.max(1, math.min(k - math.floor(nVis / 2), #files + nd - nVis + 1))
     local y = 76 + 12 + 40 + (k - first) * 22 + 8

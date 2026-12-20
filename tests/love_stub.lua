@@ -108,7 +108,10 @@ return function(GAME, SAVE)
     end,
     getInfo = function(rel)
       local p = resolve(rel); if not p then return nil end
-      return { type = isDir(p) and "directory" or "file" }
+      if isDir(p) then return { type = "directory" } end
+      local f, size = io.open(p, "rb"), nil
+      if f then size = f:seek("end"); f:close() end
+      return { type = "file", size = size }
     end,
     getDirectoryItems = function(rel)
       local seen, out = {}, {}

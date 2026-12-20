@@ -198,6 +198,7 @@ end
 
 local Kbd = require("kbd")
 local Volume = require("volume")
+local OL = require("onlinelib")
 
 local function press(btn)
   -- the note keyboard takes every button while it is open (not inside a menu)
@@ -218,6 +219,12 @@ local function press(btn)
   if A.menu then
     if DIRS[btn] then A.rep[btn] = 0.28; A.menuDir(btn) else A.menuPress(btn) end
     A.menuEat = true
+    return
+  end
+  -- the online sample library takes every button while it is open
+  if OL.on then
+    if DIRS[btn] then A.rep[btn] = 0.28 end
+    OL.press(btn)
     return
   end
   if DIRS[btn] and A.held.select then
@@ -254,6 +261,10 @@ local function release(btn)
   if not A.held[btn] then return end
   A.held[btn] = nil
   A.rep[btn] = nil
+  if OL.on then
+    if A.menuEat and not next(A.held) then A.menuEat = false end
+    return
+  end
   if btn == "select" then
     if not A.selUsed and not A.menu and not A.export then A.nextScreen(A.held.x and -1 or 1) end
     A.selUsed = true
@@ -544,7 +555,7 @@ function love.update(dt)
       A.rep[d] = A.rep[d] - dt
       if A.rep[d] <= 0 then
         A.rep[d] = 0.05
-        if A.menu then A.menuDir(d) else dispatch("dir", d) end
+        if A.menu then A.menuDir(d) elseif OL.on then OL.press(d) else dispatch("dir", d) end
       end
     end
   end
@@ -582,6 +593,7 @@ function love.update(dt)
 
   A.screens.sampler.update(dt)
   require("sampedit").update(dt)
+  OL.update(dt)
   A.screens.monitor.update(dt)
 
   if A.export then stepExport() else fillAudio() end
@@ -683,7 +695,7 @@ local function drawFooter()
   Widgets.frameBar(0, W, H - FH, 4)
   Widgets.knot(3, H - FH + 2, 5); Widgets.knot(W - 3, H - FH + 2, 5)
   lg.setFont(A.small)
-  sc = A.helpOverride and { help = A.helpOverride, status = sc.status, mouseHelp = sc.mouseHelp } or sc
+  sc = A.helpOverride and { help = A.helpOverride, status = sc.status, mouseHelp = OL.on and OL.mouseHelp or sc.mouseHelp } or sc
   local line1 = sc.help[1]
   local status = sc.status and sc.status()
   if A.tip then lg.setColor(C.cursor); line1 = A.tip
@@ -758,10 +770,11 @@ function love.draw()
   lg.setCanvas(canvas)
   lg.clear(C.bg)
   A.shift(0, A.SCREEN_DY)
-  if big then A.screens[A.screen].drawBig() else A.screens[A.screen].draw() end
-  if Kbd.on then Kbd.draw() end
+  if OL.on then OL.draw(big)
+  elseif big then A.screens[A.screen].drawBig() else A.screens[A.screen].draw() end
+  if Kbd.on and not OL.on then Kbd.draw() end
   A.unshift()
-  A.helpOverride = Kbd.on and Kbd.HELP or nil
+  A.helpOverride = (OL.on and OL.HELP) or (Kbd.on and Kbd.HELP) or nil
   drawSides()
   if big then Big.drawHeader(W); Big.drawFooter(W, H)
   else drawHeader(); drawFooter() end

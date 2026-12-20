@@ -14,11 +14,14 @@ local ITEMS = {
   { id = "saveas", label = "Save as new file" },
   { id = "new", label = "New empty song", confirm = true },
   { id = "demo", label = "Demo songs (36)..." },
+  { id = "online", label = "Online sample library..." },
   { id = "export", label = "Export song to WAV" },
   { id = "quit", label = "Quit DraconSynth", confirm = true },
 }
 -- developer mode (DRACONSYNTH_DEV=1 from the source folder): save over the loaded demo song
 if A.isDev() then table.insert(ITEMS, 5, { id = "devsave", label = "DEV: save over this factory song" }) end
+F.NITEMS = #ITEMS     -- the buttons come before the directory entries
+F.BTN_STEP = 52       -- desktop: button spacing (y = 290 + (i - 1) * step)
 
 -- " [Genre]" after a song's name, when its file is tagged with one
 local function genreTag(path)
@@ -78,6 +81,7 @@ local function activate(e)
   elseif e.id == "saveas" then A.saveSong(true); F.enter()
   elseif e.id == "new" then A.newSong()
   elseif e.id == "demo" then F.demoMenu()
+  elseif e.id == "online" then F.busyUntil = nil; require("onlinelib").open()
   elseif e.id == "loaddemo" then A.loadDemo(e.file)
   elseif e.id == "devsave" then A.devSaveDemo()
   elseif e.id == "export" then A.startExport()
@@ -132,7 +136,7 @@ F.help = {
 }
 
 local BUTTON_LABEL = { save = "SAVE", saveas = "SAVE AS NEW FILE", new = "NEW SONG", demo = "DEMO SONGS (36)",
-  export = "EXPORT TO WAV", quit = "QUIT" }
+  online = "ONLINE SAMPLES", export = "EXPORT TO WAV", quit = "QUIT" }
 
 -- a click runs the entry (buttons, and songs in the directory: one click loads; with unsaved changes the
 -- first click warns and a second one loads). The second click of a double-click does not load it again.
@@ -182,9 +186,10 @@ function F.draw()
   local name = (A.fileName or "untitled"):upper():gsub("%.DSY$", "")
   W.lcd(40, 206, 364, 66, { ("SONG " .. name):sub(1, 18), (A.dirty and "MODIFIED" or "SAVED") ..
     string.rep(" ", 18 - #(A.dirty and "MODIFIED" or "SAVED") - #tostring(files) - 6) .. files .. " FILES" }, 18)
+  local step = F.BTN_STEP
   for i = 1, #ITEMS do
     local e = list[i]
-    local y = 290 + (i - 1) * 60
+    local y = 290 + (i - 1) * step
     local armed = F.confirm == e.id .. ":"
     W.ledButton(40, y, 364, 42, armed and (BUTTON_LABEL[e.id] .. "  -  CLICK AGAIN") or BUTTON_LABEL[e.id],
       armed or (e.id == "export" and A.export ~= nil), { selected = F.sel == i })

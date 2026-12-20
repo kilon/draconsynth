@@ -2,9 +2,23 @@
 -- Runs inside a love.thread (started with "thread") so downloads never freeze the tracker.
 -- Also usable directly: require("netthread") returns the perform function (no threads).
 
-local mode = ...
+local mode, reqName, resName = ...
+
+-- HTTPS downloads (the online sample library): curl into r.saveTo (a ".part" file renamed when complete)
+local function curl(r)
+  local out = r.saveTo
+  local tmp = out .. ".part"
+  local cmd = string.format('curl -sSfL --connect-timeout 10 --max-time %d -A DraconSynth -o "%s" "%s"',
+    r.timeout or 120, tmp, r.url)
+  if package.config:sub(1, 1) == "\\" then cmd = '"' .. cmd .. '"' end   -- Windows cmd.exe quoting
+  local rc = os.execute(cmd)
+  local ok = rc == 0 or rc == true
+  if ok then os.remove(out); ok = os.rename(tmp, out) and true or false else os.remove(tmp) end
+  return { id = r.id, ok = ok, err = not ok and "download failed (no internet, or curl missing)" or nil }
+end
 
 local function perform(r)
+  if r.curl then return curl(r) end
   local ok, http = pcall(require, "socket.http")
   local ok2, ltn12 = pcall(require, "ltn12")
   if not ok or not ok2 then return { id = r.id, ok = false, err = "no network library" } end
@@ -32,8 +46,8 @@ local function perform(r)
 end
 
 if mode == "thread" then
-  local req = love.thread.getChannel("dragon_net_req")
-  local res = love.thread.getChannel("dragon_net_res")
+  local req = love.thread.getChannel(reqName or "dragon_net_req")
+  local res = love.thread.getChannel(resName or "dragon_net_res")
   while true do
     local r = req:demand()
     if r == "quit" then break end

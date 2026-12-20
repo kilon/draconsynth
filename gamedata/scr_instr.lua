@@ -734,9 +734,14 @@ function I.dropdown(p)
   if p.kind == "sample" or p.kind == "multi" then
     -- the files in samples/ (and its folders: recorded/, edited/, imported modules)
     local list = p.kind == "sample" and sampleList() or multiList()
-    if #list == 0 then A.say("No files in samples/ yet: RECORD one, or copy files there"); return end
+    if #list == 0 and p.kind ~= "sample" then A.say("No files in samples/ yet: RECORD one, or copy files there"); return end
     local now = cur()[p.kind]
     local items = {}
+    local off = 0
+    if p.kind == "sample" then
+      items[1] = { label = "  ONLINE LIBRARY...  (browse, preview, download)", fn = I.openLibrary }
+      off = 1
+    end
     for _, f in ipairs(list) do
       items[#items + 1] = { label = (f == now and "> " or "  ") .. f, fn = function()
         change(function(L)
@@ -750,7 +755,7 @@ function I.dropdown(p)
       end }
     end
     A.openMenu((p.kind == "sample" and "SAMPLE FILE" or "MULTI-SAMPLE") .. string.format("   (layer %d)", I.layer), items)
-    for i, f in ipairs(list) do if f == now then A.menu.sel = i end end
+    for i, f in ipairs(list) do if f == now then A.menu.sel = i + off end end
     return
   end
   local o = optsOf(p)
@@ -1225,6 +1230,24 @@ local function userMenu()
   A.openMenu(string.format("USER PRESETS OF THIS SONG (%d)", #(s.presets or {})), items)
 end
 
+-- the online sample library (onlinelib.lua): "use on layer" puts the download on the edited layer,
+-- with the root note from the file name when it has one (Piano_C4.wav)
+function I.openLibrary()
+  local OL = require("onlinelib")
+  OL.open({ useLabel = "Download and use on instrument " .. A.ins .. " layer " .. I.layer, onUse = function(file, root)
+    change(function(L)
+      L.sample = file
+      if L.osc ~= "gran" then L.wave, L.osc = "sample", "sample" end
+      if root then L.root = root end
+      setName(L, baseName(file))
+    end)
+    A.forgetFile(file)
+    if not A.engine:getSample(file) then A.say("Could not load " .. file) end
+    OL.close()
+    A.say("Layer " .. I.layer .. " plays " .. file .. (root and ("  (root " .. Song.noteName(root) .. ")") or ""))
+  end })
+end
+
 function I.openMenu()
   if SE.active() then SE.menu(); return end
   if I.pen then I.drawMenu(); return end
@@ -1300,6 +1323,7 @@ function I.openMenu()
       A.say("Layer " .. I.layer .. " plays from " .. Song.noteName(it.keyLo) .. " up") end },
     { label = "Reset to empty", fn = function()
       A.edit(); A.song.instruments[A.ins] = Song.newInstrument("square", "Empty"); I.layer = 1 end },
+    { label = "Online sample library (browse, preview, download)...", fn = I.openLibrary },
   }) do items[#items + 1] = x end
 end
 

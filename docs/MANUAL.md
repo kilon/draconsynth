@@ -245,6 +245,40 @@ plays the keys up to half way to its neighbours. A take on a note that is alread
 On the Brick the microphone is read with `arecord` from the built-in codec (DraconSynth switches the codec's
 MIC1 boost on first; without it the codec gives no sound).
 
+### Online sample library (free samples from the internet)
+
+A green CRT browser for free sample libraries on the internet. Look around, **hear a sample before you download
+it**, then download it or put it straight on the layer you are editing. It needs Wi-Fi (on the Brick) or an
+internet connection, and uses `curl` (built into the Brick, Linux and Windows 10/11).
+
+Open it from:
+- the instrument screen: the **SAMPLE** list (tap A on SAMPLE, first entry **ONLINE LIBRARY...**) or MENU >
+  **Online sample library**;
+- the FILE screen: **ONLINE SAMPLES** button;
+- the AUTO SAMPLER menu.
+
+| Button | Action |
+|---|---|
+| up / down | choose a folder or a sample |
+| left / right, L1 / R1 | a page up / down |
+| A | open the folder / download the sample |
+| X | preview: the sample plays and its waveform shows on the CRT (X again stops) |
+| B | up one folder; at the top it closes the browser |
+| Y (MENU) | **Download and use on instrument N layer L** (the root note comes from the file name, e.g. `Piano_C4.wav`), other libraries, refresh the catalog, close |
+
+Mouse: click to choose, double-click to open or download, right-click to preview, and the buttons under the CRT.
+
+Downloads go to `samples/online/`; they appear in the SAMPLE list (SAMPLE and GRANULAR layers). A preview is
+downloaded once and kept for a while, so downloading it afterwards is instant.
+
+The default library is the **Versilian Community Sample Library** (VCSL, CC0 public domain: free for any use):
+pianos, organs, harpsichords, strings, winds, mallets, drums and percussion, about 4,500 samples. The list of samples
+(the catalog) is fetched once and kept; MENU > **Refresh the catalog** gets it again.
+
+**More libraries:** any sample collection on GitHub. Add a line to `library_sources.txt` in your user folder
+(next to `settings.txt`): `Name  owner/repository  branch  licence`, for example
+`MyDrums  someone/free-drums  main  CC0`. It then shows up in the browser's MENU.
+
 ### The sample editor (a CRT)
 
 **EDIT** (A) opens the layer's sample on a full-size CRT: the waveform, an overview with the visible part,
@@ -472,7 +506,7 @@ Everything can also be done with the mouse. Once you use it, the bottom line of 
 |---|---|
 | `gamedata/songs/` | Songs (`.dsy`, plain text). Old `.btk` songs (and old 8-track songs) load too. MOD/S3M/XM/IT/MPTM modules to import |
 | `gamedata/exports/` | WAV exports (22 kHz, 16-bit, stereo) |
-| `gamedata/samples/` | Your samples, SFZ folders and SF2 files. Imported modules put their samples in a folder here |
+| `gamedata/samples/` | Your samples, SFZ folders and SF2 files. Imported modules put their samples in a folder here; the online library downloads into `samples/online/` |
 
 **Long lists** (menus, the wavetable list, PATCH MEMORY, the preset browser, the FILE directory, the sampler library) have a **scroll bar**: drag its thumb, click the track to jump, or use the wheel. On the Brick, **left/right in a menu moves a page** (23 lines) up or down.
 

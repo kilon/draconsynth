@@ -737,6 +737,7 @@ function S.openMenu()
   items[#items + 1] = { label = "Connect to the computer found", fn = ROWS[1].action }
   items[#items + 1] = { label = "Refresh the library", fn = function()
     if S.connected then fetchLibrary(); A.say("Refreshing library") else A.say("Connect first") end end }
+  items[#items + 1] = { label = "Online sample library (free samples on the internet)...", fn = function() require("onlinelib").open() end }
   A.openMenu("AUTO SAMPLER", items)
 end
 
