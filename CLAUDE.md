@@ -39,7 +39,7 @@ It started as "BrickTracker" and was renamed.
 | volume.lua | the Brick's VOLUME buttons change the DEVICE volume (KNULLI's triggerhappy runs /usr/bin/volume-button = knulli-audio setSystemVolume +-5 by itself); DraconSynth never changes its master for them, it only draws the VOLUME slider overlay (on top of everything, gone 2.5 s after the last press): level predicted at once, then read with `knulli-audio getSystemVolume` in a love.thread (V.reader in tests) |
 | afx.lua | per-layer audio effects (drive, ring, crush, chorus, flanger, phaser, delay, reverb, comp, eq, trem); AFX.process works in place on a stereo block, FFI delay lines |
 | synth.lua | built-in wavetables (256 x 16 frames, Synth.FAMILIES, TABLE_BY_NAME) + WAV tables from samples/wavetables/, additive table cache, partial shapes |
-| presets.lua | 616 read-only factory presets (37 categories), user-preset helpers (user presets live in song.presets), the builders (FMX, P, E) passed to the preset files below, developer overrides (presets_dev.lua) |
+| presets.lua | 632 read-only factory presets (38 categories; the last, MORPH, 16 sounds built with MORPH() in presets.lua), user-preset helpers (user presets live in song.presets), the builders (FMX, P, E) passed to the preset files below, developer overrides (presets_dev.lua) |
 | presets_layered.lua | the 256 multi-layer presets (16 categories x 16, 2..4 layers: sections on key zones, velocity layers, splits, drum kits with 4 key-range layers C-3 kick / D-3 snare / F#3 hat / A#3 open hat, orchestras; special() puts a defining extra layer in place of the least important one); K.* sound blocks, Z() zones, PL() scales every layer by presets_layered_levels.lua (written by `luajit tools/level_layered.lua`; re-run after changing a layered preset), TWEAK[name] = per-preset touches. CPU: a layer whose zone overlaps layer 1 loses reverb/delay/chorus (each layer with FX runs an FX unit per note channel; reverb is the costliest) |
 | presets_dev.lua | developer-mode overrides: name -> serialized instrument (normally `return {}`) |
 | wavetables.lua | the 246 generated wavetables (families) added to synth.lua's 10 classic ones = 256 |
@@ -90,6 +90,11 @@ companion/dragon_sampler.py runs on the computer:
   screen one empty "+ NEW" slot after the last (A.newInsSlot, A.insSeq(withNew), A.stepIns(from, d, withNew, wrap)).
   Empty slot = I.emptySlot(): the editor is replaced by the + NEW INSTRUMENT / + NEW FROM A PRESET panel
   (I.createIns), I.pages = { "NEW INSTRUMENT" }. Pattern instrument field, pattern + roll L2/R2: used ones only.
+- MORPH module (osc "morph", C osc 7, Dec 2026): the VA oscillators (oscs) morphed in order instead of mixed;
+  morphMode (Song.MORPH_MODES: forward/backward/loop/loopback/pingpong/hold), morphMs (one pass), morphPos (start
+  0..100); Song.morphProgress + the pair choice (Song.morphPair for the UI) are identical in engine.lua and dscore.c
+  (ds_layer morphPos/morphMs/morphMode at the end; DS_VERSION 5); mdest/matrix "wtpos" moves the position; mon.scan =
+  position. UI: scr_instr I.drawMorph (sequence cells), I.morphNow, cycleAt; device "Shapeshifter".
 - 64 instruments; each has up to 4 layers (Song.MAX_LAYERS = 4 since v0.4, for the Brick's CPU; older songs keep their first 4,
   Song.OLD_MAX_LAYERS = 16 only for converting old FM layers). Layer 1 is the instrument table itself, layers 2..4 are
   `ins.layers[k]` with the same sound fields plus zone fields (on, keyLo, keyHi, velLo, velHi, transpose).
@@ -174,7 +179,7 @@ companion/dragon_sampler.py runs on the computer:
   labelled area. CRTs and the layout are unchanged; other screens keep the dragon look.
 - HALL reverb (afx type "hall", C FX_HALL, Dec 2026): Mutable Instruments Rings reverb (MIT, licenses/LICENSE.MutableInstruments.txt),
   float lines scaled from 48 kHz (AFX.hallGeo / hallGeo must match), state in existing ds_fx fields (ao/an, co/cn, w, ph, fl,
-  hl, hr, lpl, lpr). DS_VERSION 4. The old "reverb" stays as it was so old songs sound the same.
+  hl, hr, lpl, lpr). DS_VERSION 4 (5 since MORPH). The old "reverb" stays as it was so old songs sound the same.
   Factory presets and demos use the hall: Presets.hallFromReverb converts every { "reverb", ... } spec in rack() and
   make_demos.lua applyRack (TIME = (size - 62) * 2, same mix; hall input gain 0.45 = the old reverb's level).
 - Rack slots shown (Dec 2026): only loaded FX / LFOs + one ADD place (I.addSlot: first empty after the last loaded),

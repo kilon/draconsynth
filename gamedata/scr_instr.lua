@@ -247,6 +247,12 @@ field("wtScanMs", "wtScanMs", { label = "Scan time", short = "SCAN TIME", lo = 1
 field("wtScanMode", "wtScanMode", { label = "Scan mode", short = "SCAN MODE", kind = "enum", opts = Song.SCAN_MODES,
   optLabel = function(v) return Song.SCAN_MODE_LABEL[v] or "ONE SHOT" end,
   get = function(it) return it.wtScanMode or "once" end })
+-- MORPH: how the sound moves through the oscillators (Song.morphProgress)
+field("morphMode", "morphMode", { label = "Morph mode", short = "MORPH", kind = "enum", opts = Song.MORPH_MODES,
+  optLabel = function(v) return Song.MORPH_MODE_LABEL[v] or "PING-PONG" end,
+  get = function(it) return it.morphMode or "pingpong" end })
+field("morphMs", "morphMs", { label = "Morph time (one pass)", short = "MORPH TIME", lo = 10, hi = 20000, step = 10, big = 250, curve = 2, fmt = ms })
+field("morphPos", "morphPos", { label = "Morph start position", short = "POSITION", lo = 0, hi = 100, step = 1, big = 10 })
 
 -- ADDITIVE
 def("addShape", { label = "Partial shape", short = "SHAPE", kind = "action",
@@ -529,6 +535,7 @@ I.P = P
 
 local MODULE_PARAMS = {
   va = { "vaTab", "oscWave", "vaDraw", "oscOn", "oscLevel", "oscCoarse", "oscFine" },
+  morph = { "morphMode", "morphMs", "morphPos", "vaTab", "oscWave", "vaDraw", "oscOn", "oscLevel", "oscCoarse", "oscFine" },
   wt = { "wt", "wtPos", "wtScan", "wtScanMs", "wtScanMode" },
   add = { "addShape", "partial", "partialLevel" },
   fm = { "fmAlgo", "fmOp", "fmWave", "fmRatio", "fmFine", "fmA", "fmD", "fmS", "fmR", "fmCol", "fmAmt" },
@@ -993,7 +1000,7 @@ local PEN_STEP = 1 / 16
 
 function I.openDraw()
   local L = cur(true)
-  if L.osc ~= "va" then A.say("Wave drawing is for VA oscillators (MODULE: VA)"); return end
+  if L.osc ~= "va" and L.osc ~= "morph" then A.say("Wave drawing is for VA and MORPH oscillators (MODULE: VA)"); return end
   local o = L.oscs[I.vaTab]
   A.edit()
   if o.wave ~= "draw" then
@@ -1914,7 +1921,32 @@ end
 I.vaWave = vaWave
 
 -- one cycle of the edited layer's oscillator at phase 0..1 (VA sum, table, additive)
+-- MORPH position now: the playing note's (engine monitor), else a repeating preview note
+function I.morphNow(it)
+  local e = A.engine
+  local m = e and e.mon
+  if m and e.watchL == it and I.monT and love.timer.getTime() - I.monT < 0.15 and m.scan then return m.scan, true end
+  local T = max(0.01, (it.morphMs or 2000) / 1000)
+  local mode = it.morphMode or "pingpong"
+  local cyc = (mode == "pingpong" and 2.6 or (Song.MORPH_CYCLIC[mode] and 2 or 1.5)) * T + 0.6
+  local t = (love.timer.getTime() % cyc)
+  return min(1, max(0, Song.morphProgress(mode, (it.morphPos or 0) / 100, t / T))), false
+end
+
 local function cycleAt(it, ph, tbl, fi, ff)
+  if it.osc == "morph" then
+    local u = I.morphNow(it)
+    local ja, wa, jb, wb = Song.morphPair(it.oscs, u, Song.MORPH_CYCLIC[it.morphMode])
+    local s = 0
+    for _, jw in ipairs({ { ja, wa }, { jb, wb } }) do
+      local o = jw[1] and it.oscs[jw[1]]
+      if o and jw[2] > 0 then
+        local r = 2 ^ ((o.coarse + o.fine / 100) / 12)
+        s = s + vaWave(o.wave, (ph * r) % 1, o) * o.level / 100 * jw[2]
+      end
+    end
+    return s
+  end
   if it.osc == "va" then
     local s, n = 0, 0
     for _, o in ipairs(it.oscs) do if o.on and o.level > 0 then n = n + 1 end end
@@ -2168,6 +2200,7 @@ local function drawVA(it)
   knob("oscLevel", 400, 284, 17, it)
   knob("oscCoarse", 490, 284, 17, it)
   knob("oscFine", 580, 284, 17, it)
+  if it.osc == "morph" then I.drawMorph(it); return end
   -- overview of all six
   lg.setFont(A.small)
   for j = 1, Song.NUM_VA do
@@ -2179,6 +2212,41 @@ local function drawVA(it)
     lg.print(txt, 280, y + 1)
     A.hit(272, y - 1, 400, 18, { click = function(b) if b == 1 then I.vaTab = j; I.sel = "vaTab" end end })
   end
+end
+
+-- MORPH: mode, time and start position, and the sequence of the oscillators that are on with the position
+function I.drawMorph(it)
+  local lg = love.graphics
+  local C = A.COL
+  if W.rack then W.rackSection(270, 334, 404, 136) end
+  strip("morphMode", 276, 342, 262, it)
+  knob("morphMs", 580, 352, 12, it)
+  knob("morphPos", 645, 352, 12, it)
+  local u, live = I.morphNow(it)
+  local cyc = Song.MORPH_CYCLIC[it.morphMode]
+  local ja, wa, jb, wb, n = Song.morphPair(it.oscs, u, cyc)
+  -- one cell per oscillator; the ones that are on are lit by how much of them sounds now
+  local x0, y0, cw, chh = 276, 420, 64, 40
+  lg.setFont(A.small)
+  for j = 1, Song.NUM_VA do
+    local o = it.oscs[j]
+    local x = x0 + (j - 1) * (cw + 3)
+    local on = o.on and o.level > 0
+    local w = (j == ja and wa or 0) + (j == jb and wb or 0)
+    lg.setColor(0.03, 0.03, 0.04, 0.9); lg.rectangle("fill", x, y0, cw, chh, 3, 3)
+    if on then
+      lg.setColor(0.2, 0.95, 0.45, 0.12 + 0.75 * w); lg.rectangle("fill", x + 2, y0 + 2, cw - 4, chh - 4, 2, 2)
+    end
+    lg.setColor(j == I.vaTab and C.cursor or C.line); lg.rectangle("line", x + 0.5, y0 + 0.5, cw - 1, chh - 1, 3, 3)
+    lg.setColor(on and (w > 0.5 and { 0.02, 0.08, 0.03 } or C.text) or C.dim2)
+    lg.print(tostring(j), x + 5, y0 + 3)
+    lg.print(on and (WAVE_LABEL[o.wave] or o.wave:upper()) or "off", x + 5, y0 + 24)
+    A.hit(x, y0, cw, chh, { click = function(b) if b == 1 then I.vaTab = j; I.sel = "vaTab" end end })
+  end
+  lg.setColor(live and C.cursor or C.dim)
+  local where = n == 0 and "NO OSCILLATOR ON" or
+    (jb and wb > 0 and string.format("OSC %d > %d  %d%%", ja, jb, floor(wb * 100 + 0.5)) or string.format("OSC %d", ja or 0))
+  lg.print(string.format("%s   %s", live and "NOW" or "PREVIEW", where), 276, 400)
 end
 
 local function drawWT(it)
@@ -2489,7 +2557,7 @@ local function drawOscEditor(it)
   local lg = love.graphics
   local C = A.COL
   A.shift(0, EY - MY)
-  if it.osc == "va" then
+  if it.osc == "va" or it.osc == "morph" then
     lg.setFont(A.small); lg.setColor(I.sel == "vaTab" and C.cursor or C.text)
     lg.print("OSC 1-6:", 276, 194)
     drawVA(it)
@@ -2842,6 +2910,7 @@ I.DEVICE = {
   va = { "Wyrm", "Virtual Analog Synth" }, wt = { "Scale Table", "Wavetable Oscillator" },
   add = { "Hoard", "Additive Oscillator" }, fm = { "Fire FM", "8-Operator FM" },
   sample = { "Lair Sampler", "Sample Player" }, gran = { "Ember Grains", "Granular Oscillator" },
+  morph = { "Shapeshifter", "Morph Oscillator" },
   filter = { "Claw", "Filter" }, lfo = { "Pulse", "LFO" }, matrix = { "Rune Matrix", "Modulation Matrix" },
   off = { "Empty Slot", "Load an effect" },
   drive = { "Inferno", "Distortion" }, ring = { "Ouroboros", "Ring Modulator" }, crush = { "Bonecrusher", "Bitcrusher" },
@@ -3343,7 +3412,7 @@ local function drawModuleCRT(it, mx, my, mw, mh)
       else
         W.crtText("NO SAMPLE LOADED", 8, mid - 8, col)
       end
-    elseif I.pen and it.osc == "va" then
+    elseif I.pen and (it.osc == "va" or it.osc == "morph") then
       -- draw mode: the oscillator's points, the pen and its value
       local t = Song.drawTable(it.oscs[I.vaTab])
       local x0, ww = 10, w - 20
@@ -3363,13 +3432,27 @@ local function drawModuleCRT(it, mx, my, mw, mh)
         8, 4, col, 0.95)
     else
       local pts = {}
+      -- MORPH blends shapes of different loudness: its display is scaled to fill the screen
+      local gain = 1
+      if it.osc == "morph" then
+        local pk = 0
+        for k = 0, 63 do pk = max(pk, abs(cycleAt(it, k / 64))) end
+        if pk > 0.02 then gain = 0.9 / pk end
+      end
       for k = 0, w - 1, 2 do
-        pts[#pts + 1] = k; pts[#pts + 1] = mid - cycleAt(it, (k / w * 2) % 1) * h * 0.4
+        pts[#pts + 1] = k; pts[#pts + 1] = mid - cycleAt(it, (k / w * 2) % 1) * gain * h * 0.4
       end
       W.glowLine(pts, col)
       local n = 0
       for _, o in ipairs(it.oscs) do if o.on and o.level > 0 then n = n + 1 end end
-      W.crtText(string.format("VA  %d OSCILLATOR%s", n, n == 1 and "" or "S"), 8, 4, col, 0.9)
+      if it.osc == "morph" then
+        local u = I.morphNow(it)
+        local ja, wa, jb, wb = Song.morphPair(it.oscs, u, Song.MORPH_CYCLIC[it.morphMode])
+        W.crtText(string.format("MORPH  %d OSC   %s", n, ja and (jb and wb > 0 and string.format("%d > %d", ja, jb) or tostring(ja)) or "-"),
+          8, 4, col, 0.9)
+      else
+        W.crtText(string.format("VA  %d OSCILLATOR%s", n, n == 1 and "" or "S"), 8, 4, col, 0.9)
+      end
     end
   end)
   if not zoneView and it.osc == "add" then
@@ -3391,7 +3474,7 @@ local function drawModuleCRT(it, mx, my, mw, mh)
       up = function() I.painting = false end,
       wheel = function(dy) I.sel = "partialLevel"; adjust(dy > 0 and "right" or "left") end,
     })
-  elseif not zoneView and it.osc == "va" then
+  elseif not zoneView and (it.osc == "va" or it.osc == "morph") then
     -- EDIT button on the screen: the pen (draw mode); in draw mode the mouse draws too
     local bx, by = sx + sw - 62, sy + sh - 26
     if I.pen then

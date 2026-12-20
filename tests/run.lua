@@ -180,6 +180,40 @@ test("native core sounds like the Lua engine: presets of every module, effect an
   ok(n > 40, "compared " .. n .. " presets")
 end)
 
+test("MORPH oscillator: the C core and the Lua engine agree in every mode; it moves through the oscillators", function()
+  for _, mode in ipairs(Song.MORPH_MODES) do
+    local it = Song.newInstrument("saw", "Morph")
+    it.osc, it.morphMode, it.morphMs, it.morphPos = "morph", mode, 300, mode == "hold" and 40 or 10
+    local o = it.oscs
+    o[1].on, o[1].wave, o[1].level = true, "saw", 100
+    o[2].on, o[2].wave, o[2].level, o[2].coarse = true, "square", 80, 12
+    o[3].on, o[3].wave, o[3].level = false, "sine", 100            -- off: skipped by the morph
+    o[4].on, o[4].wave, o[4].level, o[4].fine = true, "tri", 90, 20
+    o[5].on, o[5].wave, o[5].level = true, "noise", 30
+    o[6].on, o[6].wave, o[6].level = true, "draw", 100
+    o[6].table = {}
+    for i = 1, Song.DRAW_N do o[6].table[i] = math.sin(i / Song.DRAW_N * 6.283) ^ 3 end
+    if mode == "hold" then it.mdest, it.menv, it.md = "wtpos", 50, 400 end
+    local s = Song.new(); s.instruments[1] = it
+    local md, ra, rb = compareEngines(s, function(e, b)
+      if b == 0 then e:trigger(e.voices[1], 1, 48, 56); e:trigger(e.voices[2], 1, 55, 50) end
+      if b == 45 then e:release(e.voices[1]); e:release(e.voices[2]) end
+    end)
+    ok(ra > 0.01, mode .. ": it sounds (" .. ra .. ")")
+    ok(md < 1e-4, mode .. ": C = Lua (largest difference " .. md .. ")")
+  end
+  -- the position: forward goes 0 -> 1, backward 1 -> 0, loop wraps, pingpong comes back
+  eq(Song.morphProgress("forward", 0, 0.5), 0.5); eq(Song.morphProgress("forward", 0, 3), 1)
+  eq(Song.morphProgress("backward", 0, 0.25), 0.75); eq(Song.morphProgress("loop", 0, 1.25), 0.25)
+  eq(Song.morphProgress("loopback", 0, 0.25), 0.75); eq(Song.morphProgress("pingpong", 0, 1.5), 0.5)
+  eq(Song.morphProgress("hold", 0.3, 9), 0.3)
+  -- old songs: the new fields get their defaults; they save and load
+  local it = Song.newInstrument("saw", "M"); it.osc, it.morphMode, it.morphMs, it.morphPos = "morph", "loopback", 750, 20
+  local s = Song.new(); s.instruments[2] = it
+  local back = Song.deserialize(Song.serialize(s)).instruments[2]
+  eq(back.osc, "morph"); eq(back.morphMode, "loopback"); eq(back.morphMs, 750); eq(back.morphPos, 20)
+end)
+
 test("HALL reverb (Rings / Dattorro): the C core and the Lua engine agree, it rings, every setting is stable", function()
   local AFX = require("afx")
   local base, len, size = AFX.hallGeo(22050)
@@ -1563,6 +1597,38 @@ if okMain then
     A.doUndo(); A.newSong(); A.dirty = false; A.ins = 1; I.sel = "module"; I.browse = "song"; I.autoBrowse = false
   end)
 
+  test("MORPH module with the pad: MODULE list, morph mode / time / position, oscillators, both layouts draw", function()
+    local I = A.screens.instrument
+    A.newSong(); A.dirty = false
+    A.goScreen("instrument"); A.ins = 2; I.layer = 1; I.slot = "osc"; I.sel = "module"; frame()
+    key("x"); frame()
+    ok(A.menu, "MODULE list")
+    local k
+    for i, it in ipairs(A.menu.items) do if it.label:find("MORPH") then k = i end end
+    ok(k, "MORPH in the module list"); A.menu.sel = k; key("x"); frame()
+    local L = A.song.instruments[2]
+    eq(L.osc, "morph")
+    key("right"); frame(); eq(I.sel, "morphMode", "first MORPH control: the mode")
+    local m0 = L.morphMode
+    key("down"); frame(); ok(L.morphMode ~= m0, "down: next mode (" .. tostring(L.morphMode) .. ")")
+    key("right"); frame(); eq(I.sel, "morphMs")
+    local t0 = L.morphMs; key("up"); frame(); ok(L.morphMs > t0, "up: longer")
+    key("right"); frame(); eq(I.sel, "morphPos")
+    key("up"); frame(); eq(L.morphPos, 1)
+    key("right"); frame(); eq(I.sel, "vaTab", "then the oscillators, as on VA")
+    for _ = 1, 3 do love.draw() end
+    A.bigUI = true
+    local pages = I.pages()
+    local found
+    for i, p in ipairs(pages) do if p:find("OSC") then found = i end end
+    ok(found, "OSC page"); I.setPage(found)
+    for _ = 1, 3 do love.draw() end
+    A.bigUI = false
+    -- a note plays through the engine
+    A.engine:previewOn(2, 48); for _ = 1, 20 do frame() end; A.engine:previewOff()
+    A.newSong(); A.dirty = false; A.ins = 1; I.sel = "module"
+  end)
+
   test("Brick buttons: volume keys (raw buttons outside the mapping) do nothing; face buttons go by their labels", function()
     local fake = {
       getID = function() return 99 end, isGamepad = function() return true end, getName = function() return "fake" end,
@@ -1688,7 +1754,7 @@ if okMain then
     eq(Presets.importUser(other, t), 1, "import into another song")
     ok(Presets.loadUser(other, other.instruments[1], 1) and other.instruments[1].name == "E.Piano", "load a user preset")
     ok(Presets.deleteUser(other, 1) and #other.presets == 0, "delete a user preset")
-    eq(#Presets.list, 616, "616 factory presets, always there")
+    eq(#Presets.list, 632, "632 factory presets, always there")
   end)
   test("preset browser: Brick buttons (PRESET control) step presets and categories", function()
     local I = A.screens.instrument
@@ -1703,11 +1769,11 @@ if okMain then
     eq(A.song.instruments[4].name, "Saw Lead", "A+down: next category (LEAD)")
     love.keypressed("x", "x"); key("up"); love.keyreleased("x", "x"); frame()
     eq(A.song.instruments[4].name, "Sub Bass", "A+up: back to the start of BASS")
-    key("up"); frame(); eq(A.song.instruments[4].name, "Full Orchestra", "up from the first preset wraps to the last")
+    key("up"); frame(); eq(A.song.instruments[4].name, "Drone Shifter", "up from the first preset wraps to the last")
     key("x"); frame(); ok(A.menu and A.menu.title:match("CATEGORIES"), "A: category list")
     for _ = 1, 4 do key("down") end; key("x"); frame()
     eq(A.song.instruments[4].name, "Tubular Bell", "BELL category starts at Tubular Bell")
-    A.doUndo(); eq(A.song.instruments[4].name, "Full Orchestra", "every preset change is one undo step")
+    A.doUndo(); eq(A.song.instruments[4].name, "Drone Shifter", "every preset change is one undo step")
     for _ = 1, 60 do frame() end
   end)
   test("preset browser: mouse - tabs, click a preset, next/prev buttons, user presets", function()
@@ -2002,7 +2068,7 @@ if okMain then
     eq(i2.lfos[3].wave, "sh"); eq(i2.lfos[3].on, true); eq(i2.mx.amt[4][5], -37); eq(i2.fon, false); eq(i2.fmodel, "ladder")
     eq(Song.readInstrument({ name = "old" }).afx[1].type, "off", "old instruments get empty slots")
   end)
-  test("engine: all 616 factory presets play cleanly and use the rack", function()
+  test("engine: all 632 factory presets play cleanly and use the rack", function()
     local Presets = require("presets")
     local withFx, withLfo = 0, 0
     for i, p in ipairs(Presets.list) do

@@ -23,12 +23,13 @@ end
 Song.WAVES = { "square", "pulse25", "pulse12", "saw", "tri", "sine", "noise", "sample", "multi" }
 
 -- oscillator modules: every layer has one
-Song.MODULES = { "va", "wt", "add", "fm", "sample", "gran" }
-Song.MODULE_LABEL = { va = "VA", wt = "WAVETABLE", add = "ADDITIVE", fm = "FM", sample = "SAMPLE", gran = "GRANULAR" }
+Song.MODULES = { "va", "wt", "add", "fm", "sample", "gran", "morph" }
+Song.MODULE_LABEL = { va = "VA", wt = "WAVETABLE", add = "ADDITIVE", fm = "FM", sample = "SAMPLE", gran = "GRANULAR",
+  morph = "MORPH" }
 -- GRANULAR: grain window shapes (smooth = hann-like (4x(1-x))^2, tri, square = flat with short edges)
 Song.GRAIN_WINDOWS = { "smooth", "tri", "square" }
 Song.MAX_GRAINS = 16
-Song.MODULE_SHORT = { va = "VA", wt = "WT", add = "ADD", fm = "FM", sample = "SMP", gran = "GRN" }
+Song.MODULE_SHORT = { va = "VA", wt = "WT", add = "ADD", fm = "FM", sample = "SMP", gran = "GRN", morph = "MRF" }
 Song.VA_WAVES = { "square", "pulse25", "pulse12", "saw", "tri", "sine", "noise", "draw" }
 -- "draw": the oscillator's own wave, o.table = DRAW_N points in -1..1 (drawn on the instrument screen)
 Song.DRAW_N = 64
@@ -124,7 +125,7 @@ function Song.fmUsed(L)
 end
 -- where the modulation envelope goes
 Song.MOD_DESTS = { "wtpos", "level", "pan", "fine", "cut", "fb" }
-Song.MOD_DEST_LABEL = { wtpos = "WT POSITION", level = "LEVEL / FM DEPTH", pan = "PAN", fine = "FINE TUNE",
+Song.MOD_DEST_LABEL = { wtpos = "WT / MORPH POSITION", level = "LEVEL / FM DEPTH", pan = "PAN", fine = "FINE TUNE",
   cut = "FILTER CUTOFF", fb = "FM FEEDBACK" }
 local MDSET = {}
 for _, d in ipairs(Song.MOD_DESTS) do MDSET[d] = true end
@@ -159,6 +160,43 @@ end
 -- modulation matrix: 6 sources (rows) x 6 destinations (columns); every cell is an amount -100..100
 Song.MX_SIZE = 16
 
+-- MORPH: the 6 VA oscillators (the ones on) are not mixed but morphed one into the next, in order. The morph
+-- position u (0..1 over the sequence) moves from morphPos over morphMs (one pass through the sequence):
+-- hold (stays at morphPos; the mod matrix can move it), forward 1 > 6 once, backward 6 > 1 once, loop 1 > 6 again
+-- and again (the last fades into the first), loopback 6 > 1 again and again, pingpong 1 > 6 > 1 ...
+Song.MORPH_MODES = { "forward", "backward", "loop", "loopback", "pingpong", "hold" }
+Song.MORPH_MODE_LABEL = { forward = "FORWARD 1>6", backward = "BACKWARD 6>1", loop = "LOOP 1>6", loopback = "LOOP 6>1",
+  pingpong = "PING-PONG", hold = "HOLD" }
+Song.MORPH_CYCLIC = { loop = true, loopback = true }
+-- u (0..1) at x = time / morph time, start = morphPos / 100 (before modulation)
+function Song.morphProgress(mode, start, x)
+  if mode == "hold" then return start end
+  if mode == "forward" then return math.min(1, start + x) end
+  if mode == "backward" then return 1 - math.min(1, start + x) end
+  local t = start + x
+  if mode == "loop" then return t - math.floor(t) end
+  if mode == "loopback" then return 1 - (t - math.floor(t)) end
+  local f = t % 2
+  return f > 1 and 2 - f or f
+end
+
+-- the two oscillators under morph position u (0..1) and their weights: ja, wa, jb, wb, n (= oscillators on);
+-- the same choice the engines make (engine.lua MORPH, dscore.c osc 7)
+function Song.morphPair(oscs, u, cyclic)
+  local on = {}
+  for j = 1, #oscs do local o = oscs[j]; if o.on and o.level > 0 then on[#on + 1] = j end end
+  local n = #on
+  if n == 0 then return nil, 0, nil, 0, 0 end
+  local x = cyclic and u * n or u * (n - 1)
+  local a = math.floor(x)
+  local fr = x - a
+  if cyclic then a = a % n end
+  if a >= n - 1 and not cyclic then a, fr = n - 1, 0 end
+  local b = cyclic and (a + 1) % n or math.min(n - 1, a + 1)
+  if a == b then return on[a + 1], 1, on[b + 1], 0, n end
+  return on[a + 1], 1 - fr, on[b + 1], fr, n
+end
+
 -- wavetable scan: how the position travels over the scan time (x = time / scan time)
 Song.SCAN_MODES = { "once", "loop", "pingpong" }
 Song.SCAN_MODE_LABEL = { once = "ONE SHOT", loop = "LOOP", pingpong = "PING-PONG" }
@@ -176,7 +214,7 @@ Song.MX_DESTS = { "none", "pitch", "fine", "cut", "res", "drive", "level", "pan"
   "lfo1rate", "lfo2rate", "lfo3rate", "lfo4rate", "lfo5rate", "lfo6rate", "fx1", "fx2", "fx3", "fx4", "fx5", "fx6",
   "ampA", "ampD", "ampS", "ampR", "fltA", "fltD", "fltS", "fltR", "pitA", "pitD", "pitS", "pitR", "modA", "modD", "modS", "modR" }
 Song.MX_DEST_LABEL = { none = "---", pitch = "PITCH", fine = "FINE", cut = "CUTOFF", res = "RESO", drive = "DRIVE",
-  level = "LEVEL", pan = "PAN", wtpos = "WT POS", fmfb = "FM FB",
+  level = "LEVEL", pan = "PAN", wtpos = "WT/MORPH", fmfb = "FM FB",
   lfo1rate = "LFO1 RATE", lfo2rate = "LFO2 RATE", lfo3rate = "LFO3 RATE", lfo4rate = "LFO4 RATE", lfo5rate = "LFO5 RATE",
   lfo6rate = "LFO6 RATE", fx1 = "FX1 MIX", fx2 = "FX2 MIX", fx3 = "FX3 MIX", fx4 = "FX4 MIX", fx5 = "FX5 MIX", fx6 = "FX6 MIX",
   ampA = "AMP ATK", ampD = "AMP DEC", ampS = "AMP SUS", ampR = "AMP REL", fltA = "FLT ATK", fltD = "FLT DEC", fltS = "FLT SUS",
@@ -348,6 +386,8 @@ function Song.newInstrument(wave, name)
     wt = "BASIC", wtPos = 0,                   -- WAVETABLE: table name, position 0..100
     wtScan = 0, wtScanMs = 1000,               --   position moves by wtScan (-100..100) over wtScanMs after note on
     wtScanMode = "once",                       --   once / loop (forward, again and again) / pingpong (forward, back)
+    morphMode = "pingpong", morphMs = 2000,    -- MORPH (the VA oscillators morphed in order): mode, time of one pass
+    morphPos = 0,                              --   start position 0..100 along the sequence
     partials = Song.defaultPartials(),         -- ADDITIVE: 32 levels 0..100
     -- FM: fmOps, fmMx, fmOut (Song.defaultFm)
     wave = isSmp and wave or "sample",         -- SAMPLE: "sample" (one file) or "multi" (SFZ / SF2)
@@ -394,7 +434,7 @@ end
 ------------------------------------------------------------------ layers
 Song.MAX_LAYERS = 4          -- layer 1 + 3 (more layers cost too much CPU on the Brick)
 Song.OLD_MAX_LAYERS = 16     -- songs from before v0.4 could have 16: layers 5..16 are dropped when they load
-Song.SOUND_FIELDS = { "osc", "oscs", "wt", "wtPos", "wtScan", "wtScanMs", "wtScanMode", "grPos", "grSpray", "grSize", "grDens", "grJit", "grScan", "grRev", "grWin", "partials", "fmOps", "fmMx", "fmOut",
+Song.SOUND_FIELDS = { "osc", "oscs", "wt", "wtPos", "wtScan", "wtScanMs", "wtScanMode", "morphMode", "morphMs", "morphPos", "grPos", "grSpray", "grSize", "grDens", "grJit", "grScan", "grRev", "grWin", "partials", "fmOps", "fmMx", "fmOut",
   "wave", "sample", "loop", "root", "multi", "preset", "vol", "a", "d", "s", "r",
   "sweep", "sweepMs", "detune", "pan", "loopStart", "loopEnd",
   "cut", "res", "fa", "fd", "fs", "fr", "fenv", "pa", "pd", "ps", "pr", "penv", "ma", "md", "ms", "mr", "menv", "mdest",
@@ -578,7 +618,7 @@ local function q(v)
   return tostring(v)
 end
 
-local INS_FIELDS = { "name", "osc", "oscs", "wt", "wtPos", "wtScan", "wtScanMs", "wtScanMode", "grPos", "grSpray", "grSize", "grDens", "grJit", "grScan", "grRev", "grWin", "partials", "fmOps", "fmMx", "fmOut", "wave", "sample", "loop", "root", "multi", "preset", "vol", "a", "d", "s", "r", "sweep", "sweepMs", "detune", "pan",
+local INS_FIELDS = { "name", "osc", "oscs", "wt", "wtPos", "wtScan", "wtScanMs", "wtScanMode", "morphMode", "morphMs", "morphPos", "grPos", "grSpray", "grSize", "grDens", "grJit", "grScan", "grRev", "grWin", "partials", "fmOps", "fmMx", "fmOut", "wave", "sample", "loop", "root", "multi", "preset", "vol", "a", "d", "s", "r", "sweep", "sweepMs", "detune", "pan",
   "loopStart", "loopEnd",
   "cut", "res", "fa", "fd", "fs", "fr", "fenv", "pa", "pd", "ps", "pr", "penv", "ma", "md", "ms", "mr", "menv", "mdest",
   "ftype", "fmodel", "drive", "ktrack", "fon", "lfos", "mx", "afx",
@@ -702,6 +742,9 @@ local function readLayer(src, it)
   it.wtScan   = clamp(src.wtScan, -100, 100, 0)
   it.wtScanMs = clamp(src.wtScanMs, 10, 10000, 1000)
   it.wtScanMode = Song.SCAN_MODE_LABEL[src.wtScanMode] and src.wtScanMode or "once"
+  it.morphMode = Song.MORPH_MODE_LABEL[src.morphMode] and src.morphMode or "pingpong"
+  it.morphMs  = clamp(src.morphMs, 10, 20000, 2000)
+  it.morphPos = clamp(src.morphPos, 0, 100, 0)
   it.partials = Song.defaultPartials()
   if type(src.partials) == "table" then
     for k = 1, Song.NUM_PARTIALS do it.partials[k] = clamp(src.partials[k], 0, 100, 0) end

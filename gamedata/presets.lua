@@ -1,4 +1,4 @@
--- presets.lua : the 616 factory presets (read-only, always present) and helpers for user presets.
+-- presets.lua : the 632 factory presets (read-only, always present) and helpers for user presets.
 -- A factory preset is a list of fields laid over a fresh instrument; `layers` adds layers 2..16
 -- (extra oscillators, drum parts). User presets are whole instruments kept in song.presets.
 local Song = require("song")
@@ -11,7 +11,8 @@ Presets.CATEGORIES = { "BASS", "LEAD", "PAD", "KEYS", "BELL", "BRASS", "STRINGS"
   "SW BASS", "SW LEAD", "SW PAD", "SW ARP", "SW KEYS", "SW DRUMS",   -- 120 synthwave sounds (presets_synthwave.lua)
   "LAYERED PADS", "LAYERED STRINGS", "LAYERED BRASS", "LAYERED KEYS", "LAYERED ORGANS", "LAYERED BELLS", "LAYERED LEADS",
   "LAYERED BASS", "SPLITS", "VELOCITY", "DRUM KITS", "PERC KITS", "CHOIRS", "CINEMATIC", "MOTION",
-  "ORCHESTRA" }   -- 256 multi-layer sounds (presets_layered.lua)
+  "ORCHESTRA",     -- 256 multi-layer sounds (presets_layered.lua)
+  "MORPH" }        -- 16 MORPH oscillator sounds
 
 local list = {}
 Presets.list = list
@@ -578,7 +579,65 @@ require("presets_ambient")(B)
 require("presets_synthwave")(B)
 -- 256 multi-layer presets (2..16 layers: stacks, key splits, velocity layers, drum kits)
 require("presets_layered")(B)
-assert(#list == 616, "factory presets: " .. #list)
+-- 16 MORPH presets: the VA oscillators morphed one into the next (Song.MORPH_MODES)
+local function MORPH(oscs, mode, ms, t)
+  t.osc = "morph"
+  local full = {}
+  for j = 1, Song.NUM_VA do full[j] = oscs[j] or { on = false, wave = "saw", level = 100, coarse = 0, fine = 0 } end
+  t.oscs, t.morphMode, t.morphMs, t.morphPos = full, mode, ms, t.morphPos or 0
+  return t
+end
+local function M(name, snd, rk) add("MORPH", name, snd); if rk then rack(list[#list], rk) end end
+M("Morph Bass", MORPH({ o("saw", 100), o("square", 90, -12), o("pulse25", 80) }, "forward", 450,
+  { vol = 52, a = 1, d = 350, s = 70, r = 80, cut = 42, res = 30, fenv = 35, fd = 260, fs = 10 }),
+  { fmodel = "ladder", drive = 15, fx = { { "comp", 100, 40, 40, 10, 30 } } })
+M("Shape Lead", MORPH({ o("saw", 100), o("square", 90), o("pulse25", 85), o("pulse12", 80) }, "loop", 1400,
+  { vol = 48, a = 5, d = 300, s = 85, r = 160, cut = 70, res = 20, detune = 6 }),
+  { lfo = { [1] = VIB }, mod = { { "lfo1", "fine", 10 } }, fx = { { "delay", 22, 55, 35, 40, 100 } } })
+M("Glass Morph", MORPH({ o("sine", 100), o("tri", 80), o("sine", 70, 12), o("tri", 60, 19) }, "pingpong", 6000,
+  { vol = 46, a = 600, d = 900, s = 85, r = 1500, cut = 75 }),
+  { fx = { { "chorus", 35, 40, 50, 30, 50 }, { "reverb", 40, 85, 40 } } })
+M("Wobble Morph", MORPH({ o("saw", 100), o("square", 100, -12), o("tri", 90, -12) }, "loop", 260,
+  { vol = 50, a = 1, d = 200, s = 90, r = 90, cut = 48, res = 40 }),
+  { fmodel = "ladder", drive = 25, fx = { { "comp", 100, 40, 40, 10, 30 } } })
+M("Vowel Sweep", MORPH({ o("tri", 100), o("saw", 85), o("pulse12", 75), o("square", 80) }, "pingpong", 3000,
+  { vol = 46, a = 80, d = 500, s = 80, r = 400, cut = 60, res = 45 }),
+  { ftype = "bp", fx = { { "chorus", 30, 40, 50, 30, 50 } } })
+M("Octave Climb", MORPH({ o("sine", 100), o("sine", 90, 12), o("sine", 80, 24), o("sine", 70, 36) }, "forward", 2000,
+  { vol = 50, a = 2, d = 1200, s = 50, r = 900 }),
+  { fx = { { "delay", 25, 60, 40, 45, 100 }, { "reverb", 30, 80, 40 } } })
+M("Falling Star", MORPH({ o("sine", 100), o("tri", 90, 12), o("sine", 80, 24), o("tri", 70, 36) }, "backward", 1500,
+  { vol = 48, a = 2, d = 1600, s = 30, r = 1400 }),
+  { fx = { { "delay", 30, 62, 45, 45, 100 }, { "reverb", 35, 85, 40 } } })
+M("Morph Keys", MORPH({ o("tri", 100), o("sine", 100), o("sine", 40, 12) }, "forward", 350,
+  { vol = 54, a = 2, d = 900, s = 40, r = 400, cut = 80 }),
+  { fx = { { "chorus", 25, 40, 50, 30, 50 } } })
+M("Pulse Walk", MORPH({ o("square", 100), o("pulse25", 100), o("pulse12", 100) }, "pingpong", 900,
+  { vol = 46, a = 5, d = 400, s = 80, r = 250, cut = 72, res = 15 }),
+  { fx = { { "chorus", 30, 40, 50, 30, 50 } } })
+M("Breath Morph", MORPH({ o("noise", 35), o("sine", 100), o("tri", 70) }, "forward", 600,
+  { vol = 50, a = 40, d = 400, s = 80, r = 300, cut = 65, res = 10 }),
+  { lfo = { [1] = VIB }, mod = { { "lfo1", "fine", 8 } }, fx = { { "reverb", 25, 70, 40 } } })
+M("Morph Arp", MORPH({ o("square", 100), o("square", 100, 4), o("square", 100, 7), o("square", 100, 12) }, "loop", 240,
+  { vol = 40, a = 1, d = 300, s = 70, r = 120, cut = 80 }),
+  { fx = { { "delay", 20, 50, 35, 40, 100 } } })
+M("Fifth Shifter", MORPH({ o("saw", 100), o("saw", 90, 7), o("saw", 85, 12), o("saw", 80, 19) }, "loop", 2400,
+  { vol = 44, a = 300, d = 800, s = 85, r = 900, cut = 55, res = 20, detune = 8 }),
+  { fx = { { "chorus", 35, 40, 50, 30, 50 }, { "reverb", 30, 80, 40 } } })
+M("LFO Morph Pad", MORPH({ o("saw", 100), o("square", 90), o("tri", 100), o("sine", 100) }, "hold", 2000,
+  { vol = 46, a = 500, d = 800, s = 90, r = 1200, cut = 62, res = 15 }),
+  { lfo = { [1] = { "tri", 25 } }, mod = { { "lfo1", "wtpos", 70 } }, fx = { { "chorus", 30, 40, 50, 30, 50 }, { "reverb", 35, 85, 40 } } })
+M("Velo Morph Keys", MORPH({ o("sine", 100), o("tri", 90), o("saw", 75) }, "hold", 2000,
+  { vol = 52, a = 2, d = 1000, s = 45, r = 450, cut = 78 }),
+  { mod = { { "vel", "wtpos", 100 } }, fx = { { "chorus", 20, 40, 50, 30, 50 } } })
+M("Env Morph Pluck", MORPH({ o("sine", 100), o("tri", 90), o("square", 80), o("saw", 100) }, "hold", 2000,
+  { vol = 52, a = 1, d = 500, s = 25, r = 300, cut = 75, menv = 100, mdest = "wtpos", ma = 0, md = 450, ms = 0, mr = 300 }),
+  { fx = { { "delay", 18, 55, 35, 40, 100 } } })
+M("Drone Shifter", MORPH({ o("sine", 100), o("tri", 90), o("saw", 70), o("square", 65), o("pulse25", 60), o("pulse12", 55) }, "loopback", 12000,
+  { vol = 42, a = 1500, d = 1000, s = 90, r = 2500, cut = 55, res = 20, detune = 10 }),
+  { fx = { { "chorus", 40, 40, 50, 30, 50 }, { "reverb", 45, 90, 40 } } })
+
+assert(#list == 632, "factory presets: " .. #list)
 do
   local seen = {}
   for _, p in ipairs(list) do assert(not seen[p.name], "duplicate preset " .. p.name); seen[p.name] = true end

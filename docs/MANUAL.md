@@ -33,7 +33,7 @@ Every action has a d-pad/button route, a button combo, or a menu entry.
 * **Mixer:** each track has volume, pan, a resonant low-pass filter, a delay send, mute and solo. The master has a ping-pong delay and volume
 * **Oscillator modules:** each layer picks its oscillator from the MODULE drop-down: **VA** (6 oscillators, each with wave, level, coarse and fine tune, switched with tabs 1-6; the **DRW** wave is one you draw yourself, see below), **WAVETABLE** (256 built-in tables in families such as analog, PWM, sync, fold, FM, formant, vocal, harmonic, spectral, organ, bell, metal, instruments, digital, morph and texture, or your own WAVs in `samples/wavetables/`; tap A on TABLE, or click it, for the family menu; click or drag across the frame thumbnails to set the position smoothly). **SCAN MODE** picks how the scan moves through the table: **one shot** (once, then it stays at the end), **loop** (starts again) or **ping-pong** (back and forth); Brick: D-pad to SCAN MODE, A, then up/down, **ADDITIVE** (32 partials you draw on the CRT), **FM** (8 operators and an operator matrix, see below) and **SAMPLE** (single sample or SFZ/SF2 multi-sample).
 * **Envelopes on the CRT:** the envelope CRT has its own AMP / FILTER / PITCH / MOD tabs; drag the points (attack, decay + sustain level, release) with the mouse, or use ATTACK DECAY SUSTAIN RELEASE and AMOUNT on the D-pad. PITCH has an amount in semitones, MOD a destination (table position, level, pan, fine tune, cutoff or FM feedback).
-* **616 factory presets** (using the filters, LFOs, matrix and effects) in 37 categories (bass, lead, pad, keys, bell, brass, strings, pluck, organ, chip, FX, drums; for ambient music: AMBIENT pads, TEXTURE beds and SOUNDSCAPE drones, 40 each; for synthwave: SW BASS, SW LEAD, SW PAD, SW ARP, SW KEYS and SW DRUMS, 20 each; all built with the FM operator matrix, wavetables, additive and VA; and **256 multi-layer presets** with 2 to 4 layers each, 16 in each of LAYERED PADS, STRINGS, BRASS, KEYS, ORGANS, BELLS, LEADS, BASS, SPLITS, VELOCITY, DRUM KITS, PERC KITS, CHOIRS, CINEMATIC, MOTION and ORCHESTRA: string and choir sections spread over the keyboard, velocity layers, keyboard splits, attack and breath layers, and drum kits whose 4 layers each cover a range of keys and play at the key's pitch (C-3 kick, lower keys deeper; D-3 snare or clap; F#3 closed hat; A#3 open hat, higher keys brighter); each layer has its own effects), always there and read-only, plus **user presets** that are saved inside each song (and can be imported from another song). MENU on the Instrument screen (or the PRESETS / USER buttons) opens them.
+* **632 factory presets** (using the filters, LFOs, matrix and effects) in 38 categories (bass, lead, pad, keys, bell, brass, strings, pluck, organ, chip, FX, drums; for ambient music: AMBIENT pads, TEXTURE beds and SOUNDSCAPE drones, 40 each; for synthwave: SW BASS, SW LEAD, SW PAD, SW ARP, SW KEYS and SW DRUMS, 20 each; all built with the FM operator matrix, wavetables, additive and VA; and **256 multi-layer presets** with 2 to 4 layers each, 16 in each of LAYERED PADS, STRINGS, BRASS, KEYS, ORGANS, BELLS, LEADS, BASS, SPLITS, VELOCITY, DRUM KITS, PERC KITS, CHOIRS, CINEMATIC, MOTION and ORCHESTRA, and 16 MORPH sounds: string and choir sections spread over the keyboard, velocity layers, keyboard splits, attack and breath layers, and drum kits whose 4 layers each cover a range of keys and play at the key's pitch (C-3 kick, lower keys deeper; D-3 snare or clap; F#3 closed hat; A#3 open hat, higher keys brighter); each layer has its own effects), always there and read-only, plus **user presets** that are saved inside each song (and can be imported from another song). MENU on the Instrument screen (or the PRESETS / USER buttons) opens them.
 * **36 demo songs**, each over 6 minutes: 12 in different styles (synthwave, orchestral march, chiptune, ambient, 80s FM pop, acid, funk, pentatonic, rock, swing organ jazz, trance, ballad), 12 ambient pieces (13 to 24: slow drones, chords, textures, bells and soundscapes made with the ambient presets) and 12 synthwave tracks (25 to 36: gated drums, rolling basses, arpeggios and supersaw leads made with the synthwave presets). Each uses factory presets and its own user presets. They are on the FILE screen (DEMO SONGS, or in the directory list); DraconSynth starts with the first one.
 * **New songs** start with a kit of 12 factory presets (drums, basses, pad, keys, lead, pluck, strings).
 * **Floppy drive sound** when a song or module loads.
@@ -196,7 +196,7 @@ A parameter of 00 repeats the last value for D, E, F, G, H, J and R.
 ## Instruments and multi-samples
 
 The instrument screen looks like a hardware rack: every part is its own rack unit with its own colour.
-The oscillator module (VA red, WT teal, ADD amber, FM purple, SAMPLE green, GRANULAR magenta), the filter,
+The oscillator module (VA red, WT teal, ADD amber, FM purple, SAMPLE green, GRANULAR magenta, MORPH blue), the filter,
 each LFO and each effect have their own name plate and faceplate colour.
 
 **The song's instruments.** A song has room for 64 instruments, but the buttons only go through the ones it
@@ -311,6 +311,25 @@ crop, delete, trim silence, copy, paste, speed x2 / x0.5, **detect the root note
 steps), record a new take. Each change is saved at once. The original file is never changed: the first edit of a
 sample that is not your own recording writes a copy to `samples/edited/`, and a multi-sample (SFZ or SF2) is
 copied to `samples/edited/<name>.sfz` with one WAV per take when the editor opens it.
+
+### MORPH
+
+The **MORPH** module (*Shapeshifter*) has the same six oscillators as VA (wave, level, coarse, fine, and DRAW
+for a wave of your own), but instead of playing them all at once it **morphs from one into the next**, in order:
+oscillator 1 fades into 2, 2 into 3, and so on. Oscillators that are off are skipped.
+
+| Control | What it does |
+|---|---|
+| MORPH (mode) | **FORWARD 1>6** once, **BACKWARD 6>1** once, **LOOP 1>6** again and again (6 fades back into 1), **LOOP 6>1**, **PING-PONG** 1>6>1..., **HOLD** (stays at POSITION) |
+| MORPH TIME | how long one pass through the oscillators takes (10 ms to 20 s); every note starts its own morph |
+| POSITION | where the morph starts (0 = oscillator 1, 100 = the last one); in HOLD it is the sound |
+
+The mod matrix destination **WT/MORPH** (and the MOD envelope's WT / MORPH POSITION) moves the position too, so
+an LFO, the velocity or an envelope can morph the sound (try *LFO Morph Pad*, *Velo Morph Keys*, *Env Morph Pluck*).
+Different coarse values make the morph play notes: *Morph Arp* is an arpeggio. The desktop editor shows the
+sequence of oscillators, lit by how much each one sounds now, and the CRT draws the morphed wave. The **MORPH**
+preset category has 16 sounds to start from. On the pad: MODULE > MORPH, then left/right walk MORPH, MORPH TIME,
+POSITION and the oscillator controls; up/down change them.
 
 ### GRANULAR
 

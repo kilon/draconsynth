@@ -18,7 +18,7 @@ It looks like Scream Tracker 3 in a dragon's lair, borrows from Renoise, and is 
 * **Effects:** distortion, ring mod, bitcrusher, chorus, flanger, phaser, delay, reverb, compressor, EQ, tremolo/auto-pan
 * **Envelopes:** amp, filter, pitch and mod, edited by dragging points on a green CRT screen
 * **Piano** on the instrument screen to preview notes (mouse, or hold Y + d-pad on the Brick)
-* **616 factory presets** in 37 categories (120 ambient, 120 synthwave, and 256 multi-layer presets with 2-4 layers: sections, splits, velocity layers, drum kits, orchestras), plus user presets saved in each song
+* **632 factory presets** in 38 categories (120 ambient, 120 synthwave, 16 MORPH, and 256 multi-layer presets with 2-4 layers: sections, splits, velocity layers, drum kits, orchestras), plus user presets saved in each song
 * **36 demo songs** (12 ambient, 12 synthwave), each over 6 minutes; every song can carry a genre, shown in the FILE list
 * **Mixer:** volume, pan, filter, delay send, mute and solo per track; master ping-pong delay
 * **Imports** MOD, S3M, XM, IT and MPTM modules with their samples

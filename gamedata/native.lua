@@ -38,6 +38,8 @@ typedef struct {
   float *vaTab[7];
   double grPos, grSpray, grSize, grDens, grJit, grScan, grRev;
   int grWin;
+  double morphPos, morphMs;
+  int morphMode;
 } ds_layer;
 
 typedef struct {
@@ -132,7 +134,7 @@ void ds_mixdown(ds_eng *e, int n);
 void ds_to_int16(const ds_eng *e, short *p, int n);
 ]]
 
-local VERSION = 4
+local VERSION = 5
 
 local ok = pcall(ffi.cdef, CDEF)
 if not ok then return nil end

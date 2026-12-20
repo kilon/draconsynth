@@ -1105,6 +1105,55 @@ function Engine:renderVoice(v, outL, outR, i0, n)
           S[k] = a * 0.7
         end
       end
+    elseif osc == "morph" then
+      -- MORPH: the oscillators that are on, morphed one into the next in order (Song.morphProgress); only the two
+      -- under the position sound, the others keep their phase running so every crossfade is smooth
+      local f = BASE_FREQ * 2 ^ ((p - 48) / 12)
+      local ph, nz = v.ph, v.nz
+      local u = Song.morphProgress(L.morphMode, (L.morphPos or 0) / 100, age / max(1, (L.morphMs or 2000) * rate / 1000))
+      if mdest == "wtpos" then u = u + mod end
+      if nroutes > 0 then u = u + dv[8] end
+      local cyc = Song.MORPH_CYCLIC[L.morphMode]
+      if cyc then u = u - floor(u) else u = min(1, max(0, u)) end
+      if mon then mon.scan = u end
+      local ja, jb, wa, wb = 0, 0, 0, 0
+      if nva > 0 then
+        local x = cyc and u * nva or u * (nva - 1)
+        local a = floor(x)
+        local fr = x - a
+        if cyc then a = a % nva end
+        if a >= nva - 1 and not cyc then a, fr = nva - 1, 0 end
+        local b = cyc and (a + 1) % nva or min(nva - 1, a + 1)
+        -- the a-th and b-th oscillator that are on (0-based)
+        local k = 0
+        for j = 1, #oscs do
+          local o = oscs[j]
+          if o.on and o.level > 0 then
+            if k == a then ja = j end
+            if k == b then jb = j end
+            k = k + 1
+          end
+        end
+        wa, wb = 1 - fr, fr
+        if ja == jb then wa, wb = 1, 0 end
+      end
+      local first = true
+      for j = 1, #oscs do
+        local o = oscs[j]
+        if o.on and o.level > 0 then
+          local fj = f * 2 ^ ((o.coarse + o.fine / 100) / 12)
+          local inc = (o.wave == "noise") and min(1, fj * 16 / rate) or fj / rate
+          local w = (j == ja and wa or 0) + (j == jb and wb or 0)
+          if w > 0 then
+            ph[j], nz[j] = vaPass(o.wave, m, ph[j], inc, o.level / 100 * w, nz[j], not first, o.table)
+            first = false
+          else
+            local q = ph[j] + inc * m
+            ph[j] = q - floor(q)
+          end
+        end
+      end
+      if first then for k = 1, m do S[k] = 0 end end
     else
       -- VA: up to 6 oscillators, mixed so one oscillator at level 100 plays at the original level
       local f = BASE_FREQ * 2 ^ ((p - 48) / 12)
@@ -1494,7 +1543,8 @@ end
 -- A layer's settings are copied into a ds_layer once per mix call (Engine:layerC); voices keep their DSP
 -- state in v.c (ds_voice) and get their control values (pitch, volume, pan...) before every render.
 
-local OSC_ID = { va = 1, wt = 2, add = 3, fm = 4, sample = 5, gran = 6 }
+local OSC_ID = { va = 1, wt = 2, add = 3, fm = 4, sample = 5, gran = 6, morph = 7 }
+local MORPHM = { forward = 1, backward = 2, loop = 3, loopback = 4, pingpong = 5, hold = 6 }
 local GWIN_ID = { smooth = 1, tri = 2, square = 3 }
 local MDEST_ID = { wtpos = 1, level = 2, pan = 3, fine = 4, cut = 5, fb = 6 }
 local VAW = { square = 1, pulse25 = 2, pulse12 = 3, saw = 4, tri = 5, sine = 6, noise = 7, draw = 8 }
@@ -1540,6 +1590,7 @@ function Engine:syncLayer(rec, L)
   c.wtPos, c.wtScan, c.wtScanMs, c.wtScanMode = L.wtPos or 0, L.wtScan or 0, L.wtScanMs or 1000, SCANM[L.wtScanMode] or 1
   c.grPos, c.grSpray, c.grSize, c.grDens = L.grPos or 30, L.grSpray or 0, L.grSize or 80, L.grDens or 30
   c.grJit, c.grScan, c.grRev, c.grWin = L.grJit or 0, L.grScan or 0, L.grRev or 0, GWIN_ID[L.grWin] or 1
+  c.morphPos, c.morphMs, c.morphMode = L.morphPos or 0, L.morphMs or 2000, MORPHM[L.morphMode] or 5
   rec.tbl = nil
   if osc == 2 then
     local tbl = Synth.getTable(L.wt or "BASIC", self.loadSample)
@@ -1562,7 +1613,7 @@ function Engine:syncLayer(rec, L)
       c.fmUsed[j], c.fmOut[j] = used[j] and true or false, out[j] or 0
       for i = 1, OPS do c.fmMx[i][j] = mx[i][j] end
     end
-  elseif osc == 1 then
+  elseif osc == 1 or osc == 7 then
     local oscs = L.oscs or EMPTY
     for j = 1, Song.NUM_VA do
       local o = oscs[j]

@@ -20,14 +20,14 @@ int _fltused = 0;
 #define EXPORT __attribute__((visibility("default")))
 #endif
 
-#define DS_VERSION 4
+#define DS_VERSION 5
 #define MAXN 2048
 #define NCH 16
 
 /* ------------------------------------------------------------------ structs (keep in step with native.lua) */
 
 typedef struct {
-  int osc;                    /* 1 va, 2 wt, 3 add, 4 fm, 5 sample, 6 gran */
+  int osc;                    /* 1 va, 2 wt, 3 add, 4 fm, 5 sample, 6 gran, 7 morph */
   double a, d, s, r;
   int mdest;                  /* 0 none, 1 wtpos, 2 level, 3 pan, 4 fine, 5 cut, 6 fb */
   double menv;
@@ -57,6 +57,9 @@ typedef struct {
   /* GRANULAR (osc 6): position/spray %, size ms, density /s, jitter cents, scan %, reverse %, window 1..3 */
   double grPos, grSpray, grSize, grDens, grJit, grScan, grRev;
   int grWin;
+  /* MORPH (osc 7): the VA oscillators morphed in order; mode 1 forward 2 backward 3 loop 4 loopback 5 pingpong 6 hold */
+  double morphPos, morphMs;
+  int morphMode;
 } ds_layer;
 #define DRAW_N 64
 
@@ -255,6 +258,18 @@ static double scanProgress(int mode, double x) {
   if (mode == 2) return x - dfloor(x);
   if (mode == 3) { double f = x - dfloor(x / 2) * 2; return f > 1 ? 2 - f : f; }
   return dmin(1, x);
+}
+
+/* Song.morphProgress: u (0..1 along the sequence) at x = time / morph time, start = morphPos / 100 */
+static double morphProgress(int mode, double start, double x) {
+  if (mode == 6) return start;
+  if (mode == 1) return dmin(1, start + x);
+  if (mode == 2) return 1 - dmin(1, start + x);
+  double t = start + x;
+  if (mode == 3) return t - dfloor(t);
+  if (mode == 4) return 1 - (t - dfloor(t));
+  double f = t - dfloor(t / 2) * 2;
+  return f > 1 ? 2 - f : f;
 }
 
 static double S[16];
@@ -631,6 +646,51 @@ EXPORT int ds_render_voice(ds_voice *v, const ds_layer *L, float *outL, float *o
           S[k] = a * 0.7;
         }
       }
+    } else if (osc == 7) {
+      /* MORPH: the oscillators that are on, morphed one into the next (engine.lua, step for step) */
+      double f = BASE_FREQ * dexp2((p - 48) / 12);
+      double u = morphProgress(L->morphMode, L->morphPos / 100, age / dmax(1, L->morphMs * rate / 1000));
+      if (mdest == 1) u += mod;
+      if (nroutes > 0) u += dv[8];
+      bool cyc = L->morphMode == 3 || L->morphMode == 4;
+      if (cyc) u = u - dfloor(u); else u = dmin(1, dmax(0, u));
+      if (mon) mon->scan = u;
+      int ja = 0, jb = 0;
+      double wa = 0, wb = 0;
+      if (nva > 0) {
+        double x = cyc ? u * nva : u * (nva - 1);
+        int a = (int)dfloor(x);
+        double fr = x - a;
+        if (cyc) a = a % nva;
+        if (a >= nva - 1 && !cyc) { a = nva - 1; fr = 0; }
+        int b = cyc ? (a + 1) % nva : (a + 1 < nva - 1 ? a + 1 : nva - 1);
+        int k = 0;
+        for (int j = 1; j <= 6; j++) {
+          if (L->vaOn[j] && L->vaLevel[j] > 0) {
+            if (k == a) ja = j;
+            if (k == b) jb = j;
+            k++;
+          }
+        }
+        wa = 1 - fr; wb = fr;
+        if (ja == jb) { wa = 1; wb = 0; }
+      }
+      bool first = 1;
+      for (int j = 1; j <= 6; j++) {
+        if (L->vaOn[j] && L->vaLevel[j] > 0) {
+          double fj = f * dexp2((L->vaCoarse[j] + L->vaFine[j] / 100) / 12);
+          double inc = L->vaWave[j] == 7 ? dmin(1, fj * 16 / rate) : fj / rate;
+          double w = (j == ja ? wa : 0) + (j == jb ? wb : 0);
+          if (w > 0) {
+            vaPass(L->vaWave[j], m, &v->ph[j], inc, L->vaLevel[j] / 100 * w, &v->nz[j], !first, L->vaTab[j]);
+            first = 0;
+          } else {
+            double q = v->ph[j] + inc * m;
+            v->ph[j] = q - dfloor(q);
+          }
+        }
+      }
+      if (first) for (int k = 0; k < m; k++) S[k] = 0;
     } else {
       double f = BASE_FREQ * dexp2((p - 48) / 12);
       double scale = nva > 0 ? 1 / dsqrt(nva) : 0;
