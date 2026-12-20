@@ -27,8 +27,8 @@ local C = A.COL
 
 function A.saveSettings()
   local s = A.settings
-  love.filesystem.write("settings.txt", string.format("swap=%d\nmaster=%d\nrpb=%d\nip=%s\nbig=%d\n",
-    s.swap and 1 or 0, s.master, s.rpb, s.ip, A.bigUI and 1 or 0))
+  love.filesystem.write("settings.txt", string.format("swap=%d\nmaster=%d\nrpb=%d\nip=%s\nbig=%d\nmono=%d\n",
+    s.swap and 1 or 0, s.master, s.rpb, s.ip, A.bigUI and 1 or 0, s.mono and 1 or 0))
 end
 
 local function loadSettings()
@@ -40,6 +40,7 @@ local function loadSettings()
   v = data:match("rpb=(%d+)"); if v then s.rpb = clamp(v, 2, 16, 4) end
   v = data:match("ip=([%d%.]+)"); if v then s.ip = v end
   v = data:match("big=(%d+)"); if v then A.bigUI = v == "1" end
+  v = data:match("mono=(%d+)"); if v then s.mono = v == "1" end
 end
 
 ------------------------------------------------------------------ audio out
@@ -87,6 +88,23 @@ function A.audioCushion()
   if A.source and not A.export and fillAudio then fillAudio(AUDIO_SLOTS) end
 end
 
+-- MONO output (master strip): both channels get (L + R) / 2 (a WAV export stays stereo)
+function A.monoOut(p, n)
+  if p then
+    for i = 0, n - 1 do
+      local m = (p[2 * i] + p[2 * i + 1]) / 2
+      m = m >= 0 and math.floor(m) or math.ceil(m)
+      p[2 * i], p[2 * i + 1] = m, m
+    end
+  else
+    local sd = A.sd
+    for i = 0, n - 1 do
+      local m = (sd:getSample(i, 1) + sd:getSample(i, 2)) / 2
+      sd:setSample(i, 1, m); sd:setSample(i, 2, m)
+    end
+  end
+end
+
 function fillAudio(ahead)
   local src = A.source
   local keepFree = AUDIO_SLOTS - (ahead or AUDIO_AHEAD)
@@ -118,6 +136,7 @@ function fillAudio(ahead)
         sd:setSample(i - 1, 2, R[i])
       end
     end
+    if A.settings.mono then A.monoOut(A.ptr, BUF) end
     src:queue(A.sd)
     guard = guard + 1
   end

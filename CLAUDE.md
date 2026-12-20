@@ -45,7 +45,7 @@ It started as "BrickTracker" and was renamed.
 | wavetables.lua | the 246 generated wavetables (families) added to synth.lua's 10 classic ones = 256 |
 | presets_ambient.lua | the 120 ambient presets (AMBIENT / TEXTURE / SOUNDSCAPE, 40 each); FMX() builds a free FM operator matrix, P() adds rack + layers (layer vol = % of layer 1), rack.gain = make-up EQ |
 | presets_synthwave.lua | the 120 synthwave presets (SW BASS / LEAD / PAD / ARP / KEYS / DRUMS, 20 each) |
-| scr_mixer.lua | 8 track strips + master |
+| scr_mixer.lua | 8 track strips + master; master STEREO/MONO switch (MASTER_PARAMS 5 = A.settings.mono, settings.txt mono=; main.lua A.monoOut mixes L+R into both channels of the output buffer only, exports stay stereo) |
 | scr_monitor.lua | system monitor: green CRT CPU + MEMORY, green CRT STORAGE, colour scope + spectrum CRT |
 | scr_sampler.lua | AUTO SAMPLER screen: Wi-Fi autosampler control, library download |
 | sampedit.lua | microphone / resample recorder and the CRT sample editor (SAMPLE and GRANULAR layers) |

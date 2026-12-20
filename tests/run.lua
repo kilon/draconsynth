@@ -898,6 +898,39 @@ if okMain then
     drag(xm + 34, 400, xm + 34, 318); eq(A.settings.master, 100, "master fader to the top")
     drag(xm + 34, 400, xm + 34, 318 + 110); eq(A.settings.master, 50, "master fader half way")
   end)
+  test("mixer: MASTER STEREO / MONO output switch (pad, menu, mouse), saved in the settings, both channels get L+R", function()
+    local M = A.screens.mixer
+    local ffi = require("ffi")
+    A.goScreen("mixer"); A.settings.mono = false
+    M.strip = 1; frame()
+    key("q"); frame(); eq(M.strip, 17, "L1 from track 1: MASTER")
+    M.param = 1
+    for _ = 1, 4 do key("right") end; frame(); eq(M.param, 5, "the last master control")
+    key("x"); frame(); ok(A.settings.mono, "A switches the output to MONO")
+    ok(love.filesystem.read("settings.txt"):match("mono=1"), "saved in settings.txt")
+    -- the output buffer: both channels carry (L + R) / 2
+    local p = ffi.new("int16_t[8]", { 1000, -200, 32767, 32767, -32768, -32768, 0, 300 })
+    A.monoOut(p, 4)
+    eq(p[0], 400); eq(p[1], 400); eq(p[2], 32767); eq(p[3], 32767); eq(p[4], -32768); eq(p[6], 150); eq(p[7], 150)
+    -- mixing a buffer in mono: left == right
+    -- the portable path (no FFI pointer): through SoundData getSample / setSample
+    local sdOld, buf = A.sd, { [0] = { 0.5, -0.1 }, { 0.2, 0.2 } }
+    A.sd = { getSample = function(_, i, c) return buf[i][c] end, setSample = function(_, i, c, v) buf[i][c] = v end }
+    A.monoOut(nil, 2); A.sd = sdOld
+    ok(math.abs(buf[0][1] - 0.2) < 1e-9 and buf[0][1] == buf[0][2] and buf[1][1] == 0.2, "SoundData path: L = R = (L + R) / 2")
+    -- drawn in both layouts
+    love.draw(); A.bigUI = true; love.draw(); A.bigUI = false
+    -- the menu entry switches back to stereo
+    key("a"); frame(); ok(A.menu, "menu")
+    local found
+    for i, it in ipairs(A.menu.items) do if it.label:match("STEREO") then found = i end end
+    ok(found, "menu: Output back to STEREO"); A.menu.sel = found; key("x"); frame()
+    ok(not A.settings.mono, "STEREO again"); ok(love.filesystem.read("settings.txt"):match("mono=0"))
+    -- A+B resets to stereo; the mouse
+    key("x"); ok(A.settings.mono)
+    love.keypressed("x", "x", false); key("z"); love.keyreleased("x", "x"); frame(); ok(not A.settings.mono, "A+B: back to STEREO")
+    M.strip, M.param = 1, 1; frame()
+  end)
   test("mixer: scroll through all 16 tracks + master (R1 and L2/R2 on the Brick, track bar and < > with the mouse)", function()
     local M = A.screens.mixer
     M.strip, M.off = 1, 0; frame()

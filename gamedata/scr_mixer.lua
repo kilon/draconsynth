@@ -76,13 +76,22 @@ local MASTER_PARAMS = {
   { key = "fb", label = "FEEDBK", lo = 0, hi = 95, step = 1, big = 10, unit = "%" },
   { key = "wet", label = "LEVEL", lo = 0, hi = 100, step = 2, big = 10, unit = "%" },
   { key = "master", label = "MASTER", lo = 5, hi = 100, step = 5, big = 20 },
+  { key = "mono", label = "MONO", toggle = true },   -- output in mono (both sides get L+R): a device setting
 }
+
+-- MONO on the master strip: the whole mix in both channels (headphones with one dead side); saved in settings.txt
+function M.setMono(on)
+  A.settings.mono = on and true or false
+  A.saveSettings()
+  A.say(on and "Output: MONO (left + right in both channels)" or "Output: STEREO")
+end
 
 local function params() return M.strip <= NUM_CH and TRACK_PARAMS or MASTER_PARAMS end
 
 local function getVal(p)
   if M.strip > NUM_CH then
     if p.key == "master" then return A.settings.master end
+    if p.key == "mono" then return A.settings.mono and true or false end
     return A.song.master[p.key]
   end
   if p.toggle then return A.engine[p.key][M.strip] and true or false end
@@ -94,6 +103,7 @@ local function change(d)
   local p = ps[min(M.param, #ps)]
   local sgn = d == "right" and 1 or -1
   if p.toggle then
+    if M.strip > NUM_CH then M.setMono(not A.settings.mono) return end
     A.engine[p.key][M.strip] = not A.engine[p.key][M.strip]
     return
   end
@@ -112,7 +122,7 @@ end
 
 -- set parameter p of strip s to v (used by the mouse)
 local function setValue(s, p, v)
-  if p.toggle then A.engine[p.key][s] = v; return end
+  if p.toggle then if s > NUM_CH then M.setMono(v) else A.engine[p.key][s] = v end; return end
   v = clamp(floor(v + 0.5), p.lo, p.hi, p.lo)
   if s > NUM_CH then
     if p.key == "master" then A.settings.master = v; A.engine.master = v / 100; A.saveSettings()
@@ -146,7 +156,8 @@ end
 -- the selected value back to its default (A+B, right-click)
 function M.resetSel()
     local p = params()[min(M.param, #params())]
-    if p.toggle then A.engine[p.key][M.strip] = false
+    if p.toggle then
+      if M.strip > NUM_CH then M.setMono(false) else A.engine[p.key][M.strip] = false end
     elseif M.strip <= NUM_CH then
       A.edit(); A.song.tracks[M.strip][p.key] = Song.newTrack()[p.key]
     elseif p.key ~= "master" then
@@ -177,7 +188,7 @@ M.mouseHelp = "Mouse: drag knobs and faders   wheel: change   track bar below: c
 
 M.help = {
   "L1/R1: choose track 1-16 or MASTER (the strips scroll along)   L2/R2: scroll the strips   left/right: control   up/down: change it (hold A: bigger)   A: switch   A+B: reset   B: back",
-  "X: mute track   X+Y: solo   Y: menu   START: play song   Effect Zxx in a pattern sweeps the track filter",
+  "X: mute track   X+Y: solo   Y: menu   START: play song   MASTER: last control = STEREO / MONO output (A)   Zxx sweeps the track filter",
 }
 
 local function fmt(p, v)
@@ -193,7 +204,10 @@ end
 local SHORT = { pan = "PAN", cut = "CUTOFF", res = "RESO", send = "DELAY", delay = "TIME", fb = "FEEDBK", wet = "LEVEL" }
 
 local function valueOf(s, p)
-  if s > NUM_CH then return p.key == "master" and A.settings.master or A.song.master[p.key] end
+  if s > NUM_CH then
+    if p.key == "mono" then return A.settings.mono and true or false end
+    return p.key == "master" and A.settings.master or A.song.master[p.key]
+  end
   if p.toggle then return A.engine[p.key][s] and true or false end
   return A.song.tracks[s][p.key]
 end
@@ -265,8 +279,13 @@ function M.draw()
       controlHit(s, i, p, kx - 24, ky - 24, 48, 80)
     end
     if master then
-      lg.setFont(A.small); lg.setColor(C.dim)
-      lg.print("PING", x + 62, 206); lg.print("PONG", x + 62, 220)
+      -- MONO / STEREO output switch (in the free fourth knob place)
+      local bx, by = x + 54, 196
+      W.ledButton(bx, by, 44, 36, A.settings.mono and "MONO" or "STEREO", A.settings.mono, { selected = selIdx == 5 })
+      A.hit(bx, by, 44, 36, { click = function(b)
+        select(s, 5)
+        if b == 1 then M.setMono(not A.settings.mono) elseif b == 2 then M.setMono(false) end
+      end })
     end
 
     -- fader and LED meter
@@ -427,8 +446,13 @@ function M.drawBig()
         end })
       end
     else
-      lg.setFont(A.small); lg.setColor(C.dim)
-      lg.print("PING-PONG", x + 10, bot - 28)
+      -- MONO / STEREO output switch
+      W.ledButton(x + 5, bot - 32, sw - 10, 24, A.settings.mono and "MONO" or "STEREO", A.settings.mono,
+        { selected = selIdx == 5 })
+      A.hit(x + 5, bot - 32, sw - 10, 24, { click = function(b)
+        select(s, 5)
+        if b == 1 then M.setMono(not A.settings.mono) elseif b == 2 then M.setMono(false) end
+      end })
     end
   end
 end
@@ -440,6 +464,10 @@ function M.openMenu()
     { label = (A.engine.playing and "Stop" or "Play song"), fn = function() A.toggleSong() end },
     { label = "Play / stop the pattern (loop)", fn = function() A.togglePattern() end },
   }
+  if s > NUM_CH then
+    items[#items + 1] = { label = A.settings.mono and "Output: back to STEREO" or "Output: MONO (left + right in both channels)",
+      fn = function() M.setMono(not A.settings.mono) end }
+  end
   if s <= NUM_CH then
     items[#items + 1] = { label = (A.engine.mute[s] and "Unmute" or "Mute") .. " track " .. s, fn = function() A.engine.mute[s] = not A.engine.mute[s] end }
     items[#items + 1] = { label = (A.engine.solo[s] and "Unsolo" or "Solo") .. " track " .. s, fn = function() A.engine.solo[s] = not A.engine.solo[s] end }

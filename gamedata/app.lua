@@ -10,7 +10,7 @@ local A = {
   last = { note = 48, vol = 48, fx = "J", fxp = 0x37 },
   held = {}, rep = {}, aUsed = false, aStamped = false, xUsed = true,
   follow = true, msg = "", msgT = 0, vu = {},
-  settings = { swap = false, master = 45, rpb = 4, ip = "192.168.1.10" },
+  settings = { swap = false, master = 45, rpb = 4, ip = "192.168.1.10", mono = false },
   autoT = 0, L = {}, R = {},
   sel = nil, undo = {}, redo = {}, gesture = 0, undoGesture = -1, editCount = 0,
   menu = nil,
