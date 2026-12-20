@@ -559,7 +559,10 @@ local okMain, errMain = pcall(dofile, GAME .. "/main.lua")
 test("main.lua loads", function() assert(okMain, errMain) end)
 if okMain then
   A = require("app")
-  local function key(k) love.keypressed(k, k, false); love.keyreleased(k) end
+  A.Y_MENU_DELAY = 0      -- tests expect a tapped Y's menu at once (the double-tap test sets the real delay)
+  -- key(): one key tap; taps are slow unless TAPS is on (else two X / Y taps in a row = the note keyboard)
+  local TAPS = false
+  local function key(k) love.keypressed(k, k, false); love.keyreleased(k); if not TAPS then A.tapBtn = nil end end
   local function frame() love.update(1 / 60); love.draw() end
   -- after random presses: no edit modes, pen, piano roll, menu or held buttons left over
   local function resetUI()
@@ -1630,6 +1633,7 @@ if okMain then
   end)
 
   test("double-tap Y opens the note keyboard on every screen (a single tap still opens the menu)", function()
+    TAPS = true
     local Kbd = require("kbd")
     local function wait(s) local t0 = love.timer.getTime(); while love.timer.getTime() - t0 < s do end end
     A.bigUI = false
@@ -1662,6 +1666,48 @@ if okMain then
     A.bigUI = true; A.goScreen("mixer"); frame()
     key("a"); key("a"); ok(Kbd.on, "Brick layout"); love.draw()
     key("return"); A.bigUI = false; A.menu = nil; A.goScreen("pattern"); frame()
+    TAPS = false
+  end)
+  test("double tap X (preview) / Y (menu): a single tap and a double tap are told apart", function()
+    local Kbd = require("kbd")
+    local function wait(s) local t0 = love.timer.getTime(); while love.timer.getTime() - t0 < s do end end
+    A.bigUI, A.Y_MENU_DELAY, TAPS = false, A.Y_DOUBLE, true
+    -- Y once: no menu until the double-tap time is over, then the menu; Y twice: only the keyboard
+    A.goScreen("pattern"); A.menu = nil; frame()
+    key("a"); frame(); ok(not A.menu and not Kbd.on, "single Y: the menu waits for a possible second tap")
+    wait(A.Y_DOUBLE + 0.05); frame(); ok(A.menu and not Kbd.on, "single Y: then the menu opens")
+    A.menu = nil; wait(0.4)
+    key("a"); frame(); key("a"); frame(); ok(Kbd.on, "Y twice: the note keyboard")
+    wait(A.Y_DOUBLE + 0.05); frame(); ok(not A.menu, "Y twice: the menu never shows")
+    key("return"); frame(); wait(0.4)
+    -- Y, then another button at once: the menu opens at once and takes that button
+    key("a"); key("down"); ok(A.menu, "Y then D-pad: the menu at once"); ok(not Kbd.on)
+    A.menu = nil; wait(0.4)
+    -- X once: previews; X twice: the note keyboard (preview stopped)
+    A.goScreen("instrument"); A.ins = 1; frame()
+    local offs = 0
+    local old = A.engine.previewOff
+    A.engine.previewOff = function(...) offs = offs + 1; return old(...) end
+    key("s"); frame(); ok(not Kbd.on and not A.menu, "single X: no keyboard, no menu")
+    wait(0.4); key("s"); frame(); ok(not Kbd.on, "a slow second X: still no keyboard")
+    wait(0.4); offs = 0
+    key("s"); frame(); key("s"); frame(); ok(Kbd.on, "X twice: the note keyboard"); ok(offs > 0, "the preview stops")
+    A.engine.previewOff = old
+    key("return"); frame(); wait(0.4)
+    key("s"); key("a"); frame(); ok(not Kbd.on, "X then Y: no keyboard")
+    wait(A.Y_DOUBLE + 0.05); frame(); A.menu = nil; wait(0.4)
+    -- the Brick: buttons come as SDL gamepad buttons with swapped labels (Brick Y = SDL x, Brick X = SDL y)
+    local brick = A.onBrick; A.onBrick = true
+    A.goScreen("pattern"); frame()
+    love.gamepadpressed(nil, "x"); love.gamepadreleased(nil, "x"); frame()
+    love.gamepadpressed(nil, "x"); love.gamepadreleased(nil, "x"); frame()
+    ok(Kbd.on, "the Brick's Y twice: the note keyboard"); love.gamepadpressed(nil, "start"); love.gamepadreleased(nil, "start"); frame()
+    ok(not Kbd.on); wait(0.4)
+    love.gamepadpressed(nil, "y"); love.gamepadreleased(nil, "y"); frame()
+    love.gamepadpressed(nil, "y"); love.gamepadreleased(nil, "y"); frame()
+    ok(Kbd.on, "the Brick's X twice: the note keyboard"); Kbd.close(); A.engine:previewOff()
+    A.onBrick, A.Y_MENU_DELAY, TAPS = brick, 0, false
+    A.menu = nil; A.goScreen("pattern"); frame(); wait(0.4)
   end)
 
   test("Brick buttons: volume keys (raw buttons outside the mapping) do nothing; face buttons go by their labels", function()
@@ -1695,7 +1741,7 @@ if okMain then
     ok(not A.menu, "X opens no menu")
     love.gamepadpressed(nil, "x"); love.gamepadreleased(nil, "x"); frame()
     ok(A.menu, "the Brick's Y (SDL x) opens the pop-up menu")
-    A.yTapT = nil -- a slow second tap (a quick one opens the note keyboard)
+    A.tapBtn = nil -- a slow second tap (a quick one opens the note keyboard)
     love.gamepadpressed(nil, "x"); love.gamepadreleased(nil, "x"); frame()
     ok(not A.menu, "Y again closes it")
     A.settings.swap = true; ok(not A.padSwapped(), "the SWAP setting turns it back")

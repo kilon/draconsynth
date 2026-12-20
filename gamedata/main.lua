@@ -200,24 +200,33 @@ local Kbd = require("kbd")
 local Volume = require("volume")
 local OL = require("onlinelib")
 
-A.Y_DOUBLE = 0.4     -- seconds: a second Y press this soon after a Y tap opens the note keyboard
+A.Y_DOUBLE = 0.35    -- seconds: a second tap of the same face button this soon opens the note keyboard
+A.Y_MENU_DELAY = A.Y_DOUBLE -- a single Y tap opens the menu only once no second tap can follow (0 = at once)
+local TAPPABLE = { x = true, y = true }   -- X (preview) and Y (menu): tapped twice = the note keyboard
+local tapLog = 0
 
 local function press(btn)
   -- the note keyboard takes every button while it is open (not inside a menu)
   if Kbd.on and not A.menu and not A.export then Kbd.press(btn); return end
-  -- double-tap Y: the note keyboard, on every screen (the first tap's menu closes again); only two Y presses
-  -- in a row count (any other button in between cancels it)
-  if btn ~= "y" then A.yTapT = nil end
-  if btn == "y" and not A.export then
+  -- double tap of X (preview) or Y (menu): the note keyboard, on every screen. Only two taps of the same
+  -- button in a row count: any other button in between, or used together with it, cancels it.
+  if A.yMenuAt and btn ~= "y" then A.fireYMenu() end    -- another button after a Y tap: the menu at once
+  if A.tapDown and A.tapDown ~= btn then A.tapDownUsed = true end
+  if A.tapBtn ~= btn then A.tapBtn, A.tapT = nil, nil end
+  if TAPPABLE[btn] and not A.export then
     local now = love.timer.getTime()
-    if A.yTapT and now - A.yTapT < A.Y_DOUBLE then
-      A.yTapT = nil
+    if tapLog < 12 then tapLog = tapLog + 1; print(string.format("DraconSynth: tap %s %.3f", btn, now)) end
+    if A.tapBtn == btn and A.tapT and now - A.tapT < A.Y_DOUBLE then
+      A.tapBtn, A.tapT, A.yMenuAt = nil, nil, nil
+      if btn == "x" and A.engine then A.engine:previewOff() end
       A.menu, A.menuEat = nil, false
-      A.held.y, A.rep.y = nil, nil
+      A.held[btn], A.rep[btn] = nil, nil
+      print("DraconSynth: double tap " .. btn .. " -> note keyboard")
       Kbd.open()
       return
     end
-    A.yDownT, A.yUsed = now, false
+    A.tapDown, A.tapDownT, A.tapDownUsed = btn, now, false
+    if btn == "y" then A.yUsed = false end
   end
   if btn == "pageprev" or btn == "pagenext" then
     -- previous / next page (like SELECT + left/right); inside a menu: its previous / next page
@@ -272,12 +281,21 @@ function A.openScreenMenu()
   if scr and scr.openMenu then scr.openMenu() else A.goScreen("file") end
 end
 
+-- the menu of a single Y tap, opened once the double-tap time is over (or at once by the next button)
+function A.fireYMenu()
+  A.yMenuAt = nil
+  if A.menu or Kbd.on or OL.on or A.export then return end
+  local scr = A.screens[A.screen]
+  if scr and scr.openMenu then scr.openMenu() end
+end
+
 local function release(btn)
-  -- a Y tap (short, not used with the D-pad): remembered for the double tap
-  if btn == "y" and A.yDownT then
+  -- an X / Y tap (short, not used with another button): remembered for the double tap
+  if btn == A.tapDown then
     local now = love.timer.getTime()
-    if now - A.yDownT < A.Y_DOUBLE and not A.yUsed then A.yTapT = now else A.yTapT = nil end
-    A.yDownT = nil
+    local used = A.tapDownUsed or (btn == "y" and A.yUsed)
+    if now - A.tapDownT < A.Y_DOUBLE and not used then A.tapBtn, A.tapT = btn, now else A.tapBtn, A.tapT = nil, nil end
+    A.tapDown = nil
   end
   if Kbd.on and not A.held[btn] then Kbd.release(btn); return end
   if not A.held[btn] then return end
@@ -301,7 +319,11 @@ local function release(btn)
     dispatch("release", btn)
     if btn == "y" and not A.yUsed and not A.menu then
       local scr = A.screens[A.screen]
-      if scr and scr.openMenu then scr.openMenu() end
+      if scr and scr.openMenu then
+        -- wait until a second tap (= note keyboard) can no longer come
+        if (A.Y_MENU_DELAY or 0) > 0 and A.tapBtn == "y" then A.yMenuAt = love.timer.getTime() + A.Y_MENU_DELAY
+        else scr.openMenu() end
+      end
     end
   end
 end
@@ -572,6 +594,7 @@ function love.load()
 end
 
 function love.update(dt)
+  if A.yMenuAt and love.timer.getTime() >= A.yMenuAt then A.fireYMenu() end
   Volume.update(dt)
   for d in pairs(DIRS) do
     if A.held[d] and A.rep[d] and not A.export then
