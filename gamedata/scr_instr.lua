@@ -162,7 +162,8 @@ local ENVK = { amp = { "a", "d", "s", "r" }, filter = { "fa", "fd", "fs", "fr" }
   mod = { "ma", "md", "ms", "mr" } }
 local ENV_TABS = { "amp", "filter", "pitch", "mod" }
 local ENV_LABEL = { amp = "AMP", filter = "FILTER", pitch = "PITCH", mod = "MOD" }
-local WAVE_LABEL = { square = "SQR", pulse25 = "P25", pulse12 = "P12", saw = "SAW", tri = "TRI", sine = "SIN", noise = "NOI" }
+local WAVE_LABEL = { square = "SQR", pulse25 = "P25", pulse12 = "P12", saw = "SAW", tri = "TRI", sine = "SIN", noise = "NOI",
+  draw = "DRW" }
 
 local function ms(v) if v >= 1000 then return string.format("%.2fs", v / 1000) end return v .. "ms" end
 local function signed(v, unit) return (v > 0 and "+" or "") .. v .. (unit or "") end
@@ -222,6 +223,8 @@ def("oscOn", { label = "Oscillator on", short = "OSC ON", kind = "bool",
 def("oscWave", { label = "Oscillator wave", short = "WAVE", kind = "enum", opts = Song.VA_WAVES,
   optLabel = function(v) return v:upper() end,
   get = function(it) return vo(it).wave end, set = function(it, v) vo(it).wave = v; vo(it).on = true end })
+def("vaDraw", { label = "Draw the wave (A: pen on the CRT)", short = "DRAW", kind = "draw", ui = true,
+  get = function(it) return vo(it).wave == "draw" and "ON" or "-" end, set = function() end })
 def("oscLevel", { label = "Oscillator level", short = "LEVEL", lo = 0, hi = 100, step = 1, big = 10,
   get = function(it) return vo(it).level end, set = function(it, v) vo(it).level = v end })
 def("oscCoarse", { label = "Coarse tune (semitones)", short = "COARSE", lo = -24, hi = 24, step = 1, big = 12, bipolar = true,
@@ -450,7 +453,7 @@ def("mxAmt", { label = "Amount", short = "AMOUNT", lo = -100, hi = 100, step = 1
 I.P = P
 
 local MODULE_PARAMS = {
-  va = { "vaTab", "oscWave", "oscOn", "oscLevel", "oscCoarse", "oscFine" },
+  va = { "vaTab", "oscWave", "vaDraw", "oscOn", "oscLevel", "oscCoarse", "oscFine" },
   wt = { "wt", "wtPos", "wtScan", "wtScanMs", "wtScanMode" },
   add = { "addShape", "partial", "partialLevel" },
   fm = { "fmAlgo", "fmOp", "fmWave", "fmRatio", "fmFine", "fmA", "fmD", "fmS", "fmR", "fmCol", "fmAmt" },
@@ -526,6 +529,7 @@ local function adjust(d, bigStep, id)
   local sgn = (d == "right" or d == 1) and 1 or -1
   local big = bigStep or A.held.a
   if p.kind == "layer" then selectLayer(I.layer + sgn); return end
+  if p.kind == "draw" then return end
   if p.kind == "rack" then
     local idx = 1
     for i, id in ipairs(I.RACK) do if id == I.slot then idx = i end end
@@ -728,67 +732,265 @@ end
 ------------------------------------------------------------------ input
 
 function I.press(b)
+  if b == "x" then A.engine:previewOn(A.ins, I.PREVIEW_NOTE); return end
+  if I.pen then
+    if b == "a" then A.edit(); I.penWrite()
+    elseif b == "y" then I.drawMenu() end
+    return
+  end
   if b == "l1" then A.ins = (A.ins - 2) % Song.MAX_INS + 1
   elseif b == "r1" then A.ins = A.ins % Song.MAX_INS + 1
   elseif b == "l2" or b == "r2" then selectLayer(I.layer + (b == "l2" and -1 or 1))
   elseif b == "y" then A.engine:previewOn(A.ins, A.last.note)
   elseif b == "start" then A.toggleSong()
   elseif b == "a" then A.aUsed = false
-  elseif b == "x" then
-    A.insClip = Song.copyInstrument(A.song.instruments[A.ins])
-    A.say("Instrument copied")
   elseif b == "b" then
-    A.bUsed = false      -- B is also a modifier (B + D-pad: modulation amount); paste happens on release
+    -- B is back (and a modifier: hold B + D-pad = modulation); A+B resets the control
+    A.bUsed = false
+    if A.held.a then A.aUsed, A.bUsed = true, true; I.resetSel() end
   end
 end
 
+function I.copy()
+  A.insClip = Song.copyInstrument(A.song.instruments[A.ins])
+  A.say("Instrument copied   (MENU: paste instrument)")
+end
+
 function I.release(b)
+  if b == "x" then A.engine:previewOff(); return end
+  if I.pen then
+    if b == "b" then I.closeDraw() end
+    return
+  end
   if b == "y" then A.engine:previewOff()
   elseif b == "b" then
-    if not A.bUsed and A.insClip then
-      A.edit()
-      A.song.instruments[A.ins] = Song.copyInstrument(A.insClip)
-      A.say("Instrument pasted")
+    if not A.bUsed and not A.held.a then
+      if I.editing then I.setEditing(false); A.say("Edit mode off")
+      else A.goScreen("pattern") end
     end
   elseif b == "a" and not A.aUsed then
-    -- tap A: open the drop-down of a list control, toggle a switch
+    -- tap A: a list opens its drop-down, a switch toggles, a knob / value goes into edit mode
     local p = P[I.sel]
-    if p and p.kind == "patch" then I.categoryMenu()
-    elseif p and p.kind == "rack" then I.slotMenu(I.slot)
+    if p and p.kind == "patch" then
+      if I.editing then I.categoryMenu() else I.setEditing(true) end
+    elseif p and p.kind == "draw" then I.openDraw()
+    elseif p and p.kind == "rack" then
+      if I.editing then I.slotMenu(I.slot) else I.setEditing(true) end
     elseif p and (p.kind == "enum" or p.kind == "action") then I.dropdown(p)
     elseif p and p.kind == "bool" then adjust("right")
-    elseif p and p.kind == "tab" then adjust("right") end
+    elseif p and p.kind == "tab" then adjust("right")
+    elseif p and not I.editing then I.setEditing(true) end
   end
 end
 
 -- up/down walk the controls of this layer's module
+-- edit mode (tap A on a knob / value): up/down change it, left/right go to the next control, B leaves it
+I.editing = false
+function I.setEditing(on)
+  I.editing = on and true or false
+  if on then A.say("EDIT: up/down change (hold A = bigger)   left/right: next control   B: leave edit mode") end
+end
+
+-- A+B: the selected control back to its default
+function I.resetSel()
+  local p = P[I.sel]
+  local it = cur()
+  if p and p.key and DEFAULTS[p.key] ~= nil and type(DEFAULTS[p.key]) ~= "table" then
+    if it[p.key] ~= DEFAULTS[p.key] then change(function(L) L[p.key] = DEFAULTS[p.key]; keepOrder(L, p.key) end) end
+    A.say((p.label or I.sel) .. " reset")
+  else
+    A.say("This control has no default to reset to")
+  end
+end
+
+function I.paste()
+  if not A.insClip then A.say("Nothing copied yet (X copies the instrument)"); return end
+  A.edit()
+  A.song.instruments[A.ins] = Song.copyInstrument(A.insClip)
+  A.say("Instrument pasted")
+end
+
+------------------------------------------------------------------ wave drawing (VA oscillator, wave "draw")
+-- I.pen = { x = 1..DRAW_N, y = -1..1 }: the pen on the waveform CRT. D-pad moves it, A draws (hold A and move
+-- to draw a line), Y opens the wave tools, B leaves. The oscillator's current wave is copied in first.
+local DN = Song.DRAW_N
+local PEN_STEP = 1 / 16
+
+function I.openDraw()
+  local L = cur(true)
+  if L.osc ~= "va" then A.say("Wave drawing is for VA oscillators (MODULE: VA)"); return end
+  local o = L.oscs[I.vaTab]
+  A.edit()
+  if o.wave ~= "draw" then
+    -- start from the wave the oscillator has now
+    local t = {}
+    for i = 1, DN do
+      local ph = (i - 1) / DN
+      local v = I.vaWave(o.wave, ph)
+      if o.wave == "saw" then v = v / 0.6 elseif o.wave:match("pulse") or o.wave == "square" then v = v * 2 end
+      t[i] = max(-1, min(1, v))
+    end
+    o.table, o.wave, o.on = t, "draw", true
+    if o.level <= 0 then o.level = 100 end
+  end
+  Song.drawTable(o)
+  I.pen = { x = 1, y = o.table[1] }
+  I.sel = "vaDraw"
+  I.editing = false
+  A.say("DRAW: D-pad moves the pen   A: draw (hold A + D-pad: draw a line)   Y: wave tools   X: hear C-3   B: done")
+end
+
+function I.closeDraw()
+  I.pen = nil
+  A.say("Wave drawing done")
+end
+
+local function drawOsc() return cur(true).oscs[I.vaTab] end
+
+-- put the pen's value at point x (and a straight line from the last drawn point when moving with A held)
+function I.penWrite(fromX)
+  local t = Song.drawTable(drawOsc())
+  local d = I.pen
+  if fromX and fromX ~= d.x then
+    local y0 = t[fromX]
+    local n = math.abs(d.x - fromX)
+    for k = 1, n do
+      local x = fromX + (d.x > fromX and k or -k)
+      t[x] = y0 + (d.y - y0) * k / n
+    end
+  end
+  t[d.x] = d.y
+  A.editCount = A.editCount + 1; A.dirty = true
+end
+
+-- the wave tools (Y in draw mode)
+local function waveTool(name, fn)
+  return { label = name, fn = function()
+    A.edit()
+    local o = drawOsc()
+    local t = Song.drawTable(o)
+    local r = fn(t) or t
+    for i = 1, DN do t[i] = max(-1, min(1, r[i] or 0)) end
+    A.editCount = A.editCount + 1
+    I.pen.y = t[I.pen.x]
+    A.say("Wave: " .. name)
+  end }
+end
+
+local function shape(f) return function(t) for i = 1, DN do t[i] = f((i - 1) / DN) end end end
+
+function I.drawMenu()
+  A.openMenu("WAVE TOOLS  -  OSC " .. I.vaTab, {
+    waveTool("Normalize (loudest point to full)", function(t)
+      local m = 0
+      for i = 1, DN do m = max(m, math.abs(t[i])) end
+      if m > 0 then for i = 1, DN do t[i] = t[i] / m end end
+    end),
+    waveTool("Remove DC (centre the wave)", function(t)
+      local s = 0
+      for i = 1, DN do s = s + t[i] end
+      for i = 1, DN do t[i] = t[i] - s / DN end
+    end),
+    waveTool("Smooth", function(t)
+      local r = {}
+      for i = 1, DN do r[i] = (t[(i - 2) % DN + 1] + 2 * t[i] + t[i % DN + 1]) / 4 end
+      return r
+    end),
+    waveTool("Fade in", function(t) for i = 1, DN do t[i] = t[i] * (i - 1) / (DN - 1) end end),
+    waveTool("Fade out", function(t) for i = 1, DN do t[i] = t[i] * (DN - i) / (DN - 1) end end),
+    waveTool("Reverse", function(t)
+      local r = {}
+      for i = 1, DN do r[i] = t[DN + 1 - i] end
+      return r
+    end),
+    waveTool("Invert (upside down)", function(t) for i = 1, DN do t[i] = -t[i] end end),
+    waveTool("Mirror (second half = first half reversed)", function(t)
+      for i = 1, DN / 2 do t[DN + 1 - i] = -t[i] end
+    end),
+    waveTool("Double (two cycles)", function(t)
+      local r = {}
+      for i = 1, DN do r[i] = t[((i - 1) * 2) % DN + 1] end
+      return r
+    end),
+    waveTool("Shift phase by a quarter", function(t)
+      local r = {}
+      for i = 1, DN do r[i] = t[(i - 1 + DN / 4) % DN + 1] end
+      return r
+    end),
+    waveTool("Quantize (8 steps, bit-crushed)", function(t)
+      for i = 1, DN do t[i] = floor(t[i] * 4 + 0.5) / 4 end
+    end),
+    waveTool("Randomize (new random wave)", function(t)
+      local v = 0
+      for i = 1, DN do v = max(-1, min(1, v + (math.random() * 2 - 1) * 0.5)); t[i] = v end
+    end),
+    waveTool("Add noise (rough edges)", function(t)
+      for i = 1, DN do t[i] = t[i] + (math.random() * 2 - 1) * 0.15 end
+    end),
+    waveTool("Shape: sine", shape(function(ph) return math.sin(ph * 2 * math.pi) end)),
+    waveTool("Shape: triangle", shape(function(ph) return ph < 0.5 and 4 * ph - 1 or 3 - 4 * ph end)),
+    waveTool("Shape: saw", shape(function(ph) return 2 * ph - 1 end)),
+    waveTool("Shape: square", shape(function(ph) return ph < 0.5 and 1 or -1 end)),
+    waveTool("Clear (silence)", shape(function() return 0 end)),
+  })
+end
+
+function I.drawDir(d)
+  local dr = I.pen
+  if d == "left" or d == "right" then
+    local from = dr.x
+    dr.x = clamp(dr.x + (d == "right" and 1 or -1), 1, DN, 1)
+    if A.held.a then A.aUsed = true; I.penWrite(from)
+    else dr.y = drawOsc().table[dr.x] end
+  else
+    dr.y = max(-1, min(1, floor((dr.y + (d == "up" and PEN_STEP or -PEN_STEP)) / PEN_STEP + 0.5) * PEN_STEP))
+    if A.held.a then A.aUsed = true; I.penWrite() end
+  end
+end
+
+-- X anywhere on the instrument screen: hear the instrument on C-3 while X is held
+I.PREVIEW_NOTE = 36
+
 function I.dir(d)
+  if I.pen then I.drawDir(d); return end
   -- holding Y plays the preview note: the D-pad walks the piano (left/right = semitone, up/down = octave)
   if A.held.y then
     I.previewStep((d == "left" and -1) or (d == "right" and 1) or (d == "up" and 12) or -12)
     return
   end
-  -- holding B: the selected control's modulation (left/right = amount, up/down = which source)
-  if A.held.b then A.bUsed = true; I.ringDir(d); return end
+  -- holding B: the selected control's modulation (up/down = amount, left/right = which source)
+  if A.held.b then
+    A.bUsed = true
+    I.ringDir(({ up = "right", down = "left", left = "up", right = "down" })[d])
+    return
+  end
   local it = cur()
-  if d == "up" or d == "down" then
+  -- left/right: previous / next control; up/down: change the value in edit mode, else previous / next control
+  if not I.editing and (d == "up" or d == "down") then d = d == "up" and "left" or "right" end
+  if d == "left" or d == "right" then
     local list = I.params(it)
     local idx = 1
     for i, id in ipairs(list) do if id == I.sel then idx = i end end
-    idx = (idx - 1 + (d == "up" and -1 or 1)) % #list + 1
+    idx = (idx - 1 + (d == "left" and -1 or 1)) % #list + 1
     I.sel = list[idx]
-    -- on the PRESET control PATCH MEMORY becomes the preset browser; leaving it shows the instruments again
-    if I.sel == "patch" then
+    I.followBrowse()
+  else
+    adjust(d == "up" and "right" or "left"); if A.held.a then A.aUsed = true end
+  end
+end
+
+-- on the PRESET control PATCH MEMORY becomes the preset browser; leaving it shows the instruments again
+function I.followBrowse()
+  if I.sel == "patch" then
+    if I.autoBrowse or I.browse == "song" then
       local pl = presetList()
       local k = currentPreset(pl)
       I.browse = (k and pl[k].kind == "user") and "user" or "factory"
       I.autoBrowse, I.scrollTo = true, k
       if not k then I.browseFirst = 1 end
-    elseif I.autoBrowse then
-      I.browse, I.autoBrowse = "song", false
     end
-  else
-    adjust(d); if A.held.a then A.aUsed = true end
+  elseif I.autoBrowse then
+    I.browse, I.autoBrowse = "song", false
   end
 end
 
@@ -917,8 +1119,8 @@ function I.openMenu()
     { label = "Oscillator module...", fn = function() I.dropdown("module") end },
     { label = "FM algorithm...", fn = function() I.dropdown("fmAlgo") end },
     { label = "Additive partial shape...", fn = function() I.dropdown("addShape") end },
-    { label = "Copy instrument", fn = function() I.press("x") end },
-    { label = "Paste instrument", fn = function() I.press("b") end },
+    { label = "Copy instrument", fn = function() I.copy() end },
+    { label = "Paste instrument", fn = function() I.paste() end },
     { label = "Layer on / off", fn = function() adjust("right", nil, "on") end },
     { label = "Copy layer", fn = function()
       layerClip = {}
@@ -1291,7 +1493,7 @@ function I.assignMod(src, dst, amt)
     if k then L.lfos[k].on = true end
   end)
   I.mxRow, I.mxCol, I.ringSrc[dst] = row, col, src
-  A.say(string.format("%s > %s  %s   drag the green ring (pad: hold B + left/right) for the amount",
+  A.say(string.format("%s > %s  %s   drag the green ring (pad: hold B + up/down) for the amount",
     Song.MX_SOURCE_LABEL[src], Song.MX_DEST_LABEL[dst], signed(ensureMods(cur()).mx.amt[row][col])))
   return true
 end
@@ -1445,18 +1647,28 @@ end
 I.mouseHelp = "Mouse: click a rack slot (empty: load), drag FX tiles to re-order, drag knobs/points/cells, right-click: menu (knobs: modulate), drag the green ring: amount, piano: play"
 
 I.help = {
-  "Up/down: choose control   left/right: change (hold A = bigger)   tap A: drop-down list   L1/R1: instrument   L2/R2: layer   hold Y: preview",
-  "PIANO: hold Y plays the marked key   Y + left/right: semitone   Y + up/down: octave   (mouse: click or drag the keys, wheel = octave)",
-  "PRESET (top control): left/right = previous/next preset, A+left/right = category, tap A = categories   MENU: more",
-  "RACK: left/right picks a slot (AUDIO: OSC > FILTER > FX1-6   MOD: LFO1-6, MATRIX)   tap A: load/change module   MENU: unload, move",
+  "D-pad: choose control   A: edit mode (up/down change, left/right next control, B leaves) / open a list   B: back   A+B: reset   L1/R1: instrument   L2/R2: layer   hold Y: preview",
+  "PIANO: hold Y plays the marked key   Y + left/right: semitone   Y + up/down: octave",
+  "PRESET (top control): A, then up/down = previous/next preset, hold A + up/down = category, A again = categories   MENU: more",
+  "RACK: A, then up/down picks a slot (AUDIO: OSC > FILTER > FX1-6   MOD: LFO1-6, MATRIX), A again: load/change module   MENU: unload, move",
+  "Hold X: hear C-3   MENU: copy / paste instrument, presets, layers, modulation   SELECT+D-pad or the LED buttons: pages",
+  "VA: DRAW (A) = draw the wave on the CRT: D-pad moves the pen, A draws (hold A + D-pad = line), Y: wave tools, X: hear it, B: done",
   "ENVELOPE (CRT): tabs AMP / FILTER / PITCH / MOD, ATTACK DECAY SUSTAIN RELEASE + AMOUNT   MATRIX: ROW, COLUMN, SOURCE, DEST, AMOUNT",
-  "MODULATION: MENU > Modulate (pick sources)   hold B + left/right: amount of the green ring   hold B + up/down: which source   menus: left/right = page",
+  "MODULATION: MENU > Modulate (pick sources)   hold B + up/down: amount of the green ring   hold B + left/right: which source   menus: left/right = page",
 }
 
 ------------------------------------------------------------------ waveform helpers
 
-local function vaWave(wave, ph)
-  if wave == "square" then return ph < 0.5 and 0.5 or -0.5
+local function vaWave(wave, ph, o)
+  if wave == "draw" then
+    local t = o and o.table
+    if type(t) ~= "table" then return 0 end
+    local n = #t
+    local x = ph * n
+    local i = floor(x) % n
+    local a = t[i + 1] or 0
+    return (a + ((t[(i + 1) % n + 1] or 0) - a) * (x - floor(x))) * 0.6
+  elseif wave == "square" then return ph < 0.5 and 0.5 or -0.5
   elseif wave == "pulse25" then return ph < 0.25 and 0.5 or -0.5
   elseif wave == "pulse12" then return ph < 0.125 and 0.5 or -0.5
   elseif wave == "saw" then return (2 * ph - 1) * 0.6
@@ -1466,6 +1678,8 @@ local function vaWave(wave, ph)
   return (love.math.noise(ph * 40) * 2 - 1) * 0.6
 end
 
+I.vaWave = vaWave
+
 -- one cycle of the edited layer's oscillator at phase 0..1 (VA sum, table, additive)
 local function cycleAt(it, ph, tbl, fi, ff)
   if it.osc == "va" then
@@ -1474,7 +1688,7 @@ local function cycleAt(it, ph, tbl, fi, ff)
     for _, o in ipairs(it.oscs) do
       if o.on and o.level > 0 then
         local r = 2 ^ ((o.coarse + o.fine / 100) / 12)
-        s = s + vaWave(o.wave, (ph * r) % 1) * o.level / 100
+        s = s + vaWave(o.wave, (ph * r) % 1, o) * o.level / 100
       end
     end
     return n > 0 and s / math.sqrt(n) or 0
@@ -1504,7 +1718,8 @@ end
 -- PATCH MEMORY: three tabs - the song's 64 instruments, the factory presets, the song's user presets
 local BROWSE_TABS = { { "song", "SONG" }, { "factory", "FACTORY" }, { "user", "USER" } }
 
-local function drawSongList(top, NV)
+local function drawSongList(top, NV, X, LW)
+  X, LW = X or 22, LW or 208
   local lg = love.graphics
   local C = A.COL
   local s = A.song
@@ -1516,28 +1731,29 @@ local function drawSongList(top, NV)
     local y = top + (i - first) * 24
     local here = i == A.ins
     if here then
-      lg.setColor(C.cursor[1], C.cursor[2], C.cursor[3], 0.18); lg.rectangle("fill", 22, y - 2, 208, 22, 3, 3)
-      lg.setColor(C.cursor); lg.rectangle("line", 22.5, y - 1.5, 207, 21, 3, 3)
+      lg.setColor(C.cursor[1], C.cursor[2], C.cursor[3], 0.18); lg.rectangle("fill", X, y - 2, LW, 22, 3, 3)
+      lg.setColor(C.cursor); lg.rectangle("line", X + 0.5, y - 1.5, LW - 1, 21, 3, 3)
     end
     local ins = s.instruments[i]
-    lg.setColor(here and { 1, 0.45, 0.15 } or { 0.25, 0.08, 0.04 }); lg.circle("fill", 32, y + 9, 3)
+    lg.setColor(here and { 1, 0.45, 0.15 } or { 0.25, 0.08, 0.04 }); lg.circle("fill", X + 10, y + 9, 3)
     lg.setFont(A.font)
     lg.setColor(here and C.cursor or (ins.name == "Empty" and C.dim2 or C.text))
-    lg.print(string.format("%02d %s", i, ins.name), 42, y)
+    lg.print(string.format("%02d %s", i, ins.name), X + 20, y)
     lg.setFont(A.small); lg.setColor(C.dim)
-    lg.print(Song.MODULE_SHORT[ins.osc] or "", 206, y + 2)
+    lg.print(Song.MODULE_SHORT[ins.osc] or "", X + LW - 24, y + 2)
     local nl = Song.layerCount(ins)
-    if nl > 1 then lg.setColor(C.ins); lg.print("x" .. nl, 184, y + 2) end
-    A.hit(22, y - 2, 208, 22, {
+    if nl > 1 then lg.setColor(C.ins); lg.print("x" .. nl, X + LW - 46, y + 2) end
+    A.hit(X, y - 2, LW, 22, {
       click = function(b) A.ins = i; if b == 2 then I.openMenu() end end,
       wheel = function(dy) A.ins = clamp(A.ins - dy, 1, Song.MAX_INS, 1) end,
     })
   end
-  A.scrollBar(234, top - 2, 10, NV * 24 - 2, Song.MAX_INS, NV, first, function(f) I.insFirst = f end)
+  A.scrollBar(X + LW + 4, top - 2, 10, NV * 24 - 2, Song.MAX_INS, NV, first, function(f) I.insFirst = f end)
 end
 
 -- factory or user presets with category headers; click loads, the loaded one is lit
-local function drawPresetList(top, NV, kind)
+local function drawPresetList(top, NV, kind, X, LW)
+  X, LW = X or 22, LW or 208
   local lg = love.graphics
   local C = A.COL
   local list = presetList()
@@ -1568,14 +1784,14 @@ local function drawPresetList(top, NV, kind)
     local y = top + (r - first) * 24
     if row.header then
       lg.setFont(A.small); lg.setColor(C.accent)
-      lg.print(row.header, 26, y + 4)
+      lg.print(row.header, X + 4, y + 4)
       lg.setColor(C.accent[1], C.accent[2], C.accent[3], 0.35)
-      lg.line(30 + A.small:getWidth(row.header), y + 11.5, 228, y + 11.5)
-      A.hit(22, y - 2, 208, 22, { wheel = wheel })
+      lg.line(X + 8 + A.small:getWidth(row.header), y + 11.5, X + LW - 2, y + 11.5)
+      A.hit(X, y - 2, LW, 22, { wheel = wheel })
     elseif row.save then
       lg.setFont(A.small); lg.setColor(C.text)
-      lg.print("+ SAVE CURRENT INSTRUMENT", 30, y + 4)
-      A.hit(22, y - 2, 208, 22, {
+      lg.print("+ SAVE CURRENT INSTRUMENT", X + 8, y + 4)
+      A.hit(X, y - 2, LW, 22, {
         click = function(b)
           if b ~= 1 then return end
           A.edit()
@@ -1586,15 +1802,15 @@ local function drawPresetList(top, NV, kind)
     else
       local here = row.k == curK
       if here then
-        lg.setColor(C.cursor[1], C.cursor[2], C.cursor[3], 0.18); lg.rectangle("fill", 22, y - 2, 208, 22, 3, 3)
-        lg.setColor(C.cursor); lg.rectangle("line", 22.5, y - 1.5, 207, 21, 3, 3)
+        lg.setColor(C.cursor[1], C.cursor[2], C.cursor[3], 0.18); lg.rectangle("fill", X, y - 2, LW, 22, 3, 3)
+        lg.setColor(C.cursor); lg.rectangle("line", X + 0.5, y - 1.5, LW - 1, 21, 3, 3)
       end
-      lg.setColor(here and { 1, 0.45, 0.15 } or { 0.25, 0.08, 0.04 }); lg.circle("fill", 32, y + 9, 3)
+      lg.setColor(here and { 1, 0.45, 0.15 } or { 0.25, 0.08, 0.04 }); lg.circle("fill", X + 10, y + 9, 3)
       lg.setFont(A.font); lg.setColor(here and C.cursor or C.text)
-      lg.print(row.e.name, 42, y)
+      lg.print(row.e.name, X + 20, y)
       lg.setFont(A.small); lg.setColor(C.dim)
-      lg.print(Song.MODULE_SHORT[row.e.osc] or "", 206, y + 2)
-      A.hit(22, y - 2, 208, 22, {
+      lg.print(Song.MODULE_SHORT[row.e.osc] or "", X + LW - 24, y + 2)
+      A.hit(X, y - 2, LW, 22, {
         click = function(b)
           if b == 1 then loadPreset(row.k, list)
           elseif b == 2 and row.e.kind == "user" then
@@ -1609,12 +1825,12 @@ local function drawPresetList(top, NV, kind)
       })
     end
   end
-  A.scrollBar(234, top - 2, 10, NV * 24 - 2, #rows, NV, first, function(f) I.browseFirst = f end)
+  A.scrollBar(X + LW + 4, top - 2, 10, NV * 24 - 2, #rows, NV, first, function(f) I.browseFirst = f end)
   if #rows == 0 or (kind == "user" and #rows == 1) then
     lg.setFont(A.small); lg.setColor(C.dim)
-    lg.print("No user presets in this song.", 30, top + 30)
-    lg.print("Save one above, or import them", 30, top + 48)
-    lg.print("from another song (MENU).", 30, top + 66)
+    lg.print("No user presets in this song.", X + 8, top + 30)
+    lg.print("Save one above, or import them", X + 8, top + 48)
+    lg.print("from another song (MENU).", X + 8, top + 66)
   end
 end
 
@@ -1689,14 +1905,16 @@ local function drawVA(it)
   -- wave buttons for the oscillator in the tab
   local o = it.oscs[I.vaTab]
   for k, w in ipairs(Song.VA_WAVES) do
-    local x = 274 + (k - 1) * 57
-    W.ledButton(x, 228, 52, 28, WAVE_LABEL[w], o.wave == w, { selected = I.sel == "oscWave" and o.wave == w })
-    A.hit(x, 228, 52, 28, {
+    local x = 274 + (k - 1) * 50
+    W.ledButton(x, 228, 46, 28, WAVE_LABEL[w], o.wave == w, { selected = I.sel == "oscWave" and o.wave == w })
+    A.hit(x, 228, 46, 28, {
       click = function(b) if b == 1 then I.sel = "oscWave"; change(function(L) P.oscWave.set(L, w) end) end end,
       wheel = function(dy) I.sel = "oscWave"; adjust(dy > 0 and "right" or "left") end,
     })
   end
   W.ledButton(274, 276, 64, 30, "OSC ON", o.on, { selected = I.sel == "oscOn" })
+  W.ledButton(362, 186, 64, 28, "DRAW", o.wave == "draw", { selected = I.sel == "vaDraw" })
+  A.hit(362, 186, 64, 28, { click = function(b) if b == 1 then I.sel = "vaDraw"; I.openDraw() end end })
   A.hit(274, 276, 64, 30, { click = function(b) if b == 1 then I.sel = "oscOn"; adjust("right") end end })
   knob("oscLevel", 400, 284, 17, it)
   knob("oscCoarse", 490, 284, 17, it)
@@ -2340,15 +2558,15 @@ end
 -- the envelope CRT: tabs AMP / FILTER / PITCH / MOD, points to drag, the amount and destination below
 local ENV_IDS = { "envA", "envD", "envS", "envR" }
 local envGrab = nil
-local function drawEnvCRT(it)
+local function drawEnvCRT(it, ex, ey, ew, eh)
   local lg = love.graphics
   local col = W.AMBER
   local keys = ENVK[I.envTab]
   local a, d, s, r = it[keys[1]], it[keys[2]], it[keys[3]], it[keys[4]]
-  local cw, ch = 310 + A.extraW(), 184
+  local cw, ch = ew or (310 + A.extraW()), eh or 184
   local geo = {}
   local amountId = (I.envTab == "filter" and "fenv") or (I.envTab == "pitch" and "penv") or (I.envTab == "mod" and "menv") or nil
-  local sx, sy, sw, sh = W.crt(694, 268, cw, ch, ENV_LABEL[I.envTab] .. " ENVELOPE", col, function(w, h)
+  local sx, sy, sw, sh = W.crt(ex or 694, ey or 268, cw, ch, ENV_LABEL[I.envTab] .. " ENVELOPE", col, function(w, h)
     W.graticule(w, h, col, 8, 6)
     -- tabs
     local tw = floor((w - 12) / 4)
@@ -2624,7 +2842,7 @@ local function drawPartials(lg, col, w, h, it)
   W.crtText(string.format("PARTIALS   #%d = %d", I.partial, it.partials[I.partial] or 0), 8, 4, col, 0.9)
 end
 
-local function drawModuleCRT(it)
+local function drawModuleCRT(it, mx, my, mw, mh)
   local lg = love.graphics
   local col = W.GREEN
   local p = P[I.sel]
@@ -2632,8 +2850,9 @@ local function drawModuleCRT(it)
   local title = (zoneView and "LAYER MAP") or (it.osc == "add" and "PARTIALS") or (it.osc == "fm" and "FM OPERATORS")
     or (it.osc == "wt" and "WAVETABLE") or (it.osc == "sample" and (it.wave == "multi" and "KEY MAP" or "SAMPLE")) or "WAVEFORM"
   local fmNodes, fbw, fbh
-  local cw, ch = 310 + A.extraW(), A.H - 50 - 74 - 460
-  local sx, sy, sw, sh = W.crt(694, 460, cw, ch, title, col, function(w, h)
+  local cw, ch = mw or (310 + A.extraW()), mh or (A.H - 50 - 74 - 460)
+  mx, my = mx or 694, my or 460
+  local sx, sy, sw, sh = W.crt(mx, my, cw, ch, title, col, function(w, h)
     W.graticule(w, h, col, 8, 6)
     local mid = h / 2
     local m = curMod(it)
@@ -2714,6 +2933,24 @@ local function drawModuleCRT(it)
       else
         W.crtText("NO SAMPLE LOADED", 8, mid - 8, col)
       end
+    elseif I.pen and it.osc == "va" then
+      -- draw mode: the oscillator's points, the pen and its value
+      local t = Song.drawTable(it.oscs[I.vaTab])
+      local x0, ww = 10, w - 20
+      local amp = h * 0.38
+      lg.setColor(col[1], col[2], col[3], 0.35); lg.line(x0, mid, x0 + ww, mid)
+      local pts = {}
+      for i = 1, DN do pts[#pts + 1] = x0 + (i - 1) / (DN - 1) * ww; pts[#pts + 1] = mid - t[i] * amp end
+      W.glowLine(pts, col)
+      for i = 1, DN do lg.setColor(col[1], col[2], col[3], 0.7); lg.rectangle("fill", pts[2 * i - 1] - 1, pts[2 * i] - 1, 2, 2) end
+      local px, py = x0 + (I.pen.x - 1) / (DN - 1) * ww, mid - I.pen.y * amp
+      local bl = W.blink()
+      lg.setColor(1, 1, 1, 0.25 + 0.5 * bl); lg.line(px, 14, px, h - 4); lg.line(x0, py, x0 + ww, py)
+      lg.setColor(1, 1, 1, bl); lg.setLineWidth(2); lg.circle("line", px, py, 5); lg.setLineWidth(1)
+      -- the pen nib
+      lg.polygon("fill", px, py, px + 6, py - 12, px + 10, py - 8)
+      W.crtText(string.format("DRAW OSC %d   POINT %d  %+.2f   A: DRAW  Y: TOOLS  B: DONE", I.vaTab, I.pen.x, I.pen.y),
+        8, 4, col, 0.95)
     else
       local pts = {}
       for k = 0, w - 1, 2 do
@@ -2744,13 +2981,37 @@ local function drawModuleCRT(it)
       up = function() I.painting = false end,
       wheel = function(dy) I.sel = "partialLevel"; adjust(dy > 0 and "right" or "left") end,
     })
+  elseif not zoneView and it.osc == "va" then
+    -- EDIT button on the screen: the pen (draw mode); in draw mode the mouse draws too
+    local bx, by = sx + sw - 62, sy + sh - 26
+    if I.pen then
+      local function pen(mx, my, first)
+        local x0, ww, amp = 10, sw - 20, sh * 0.38
+        local x = clamp(floor((mx - sx - x0) / ww * (DN - 1) + 0.5) + 1, 1, DN, 1)
+        local y = max(-1, min(1, (sy + sh / 2 - my) / amp))
+        local from = (not first) and I.pen.x or nil
+        I.pen.x, I.pen.y = x, y
+        I.penWrite(from)
+      end
+      A.hit(sx, sy, sw, sh, {
+        click = function(b, mx, my) if b == 1 then A.edit(); pen(mx, my, true) elseif b == 2 then I.drawMenu() end end,
+        drag = function(mx, my) pen(mx, my, false) end,
+      })
+    else
+      previewHit(mx, my, cw, ch)
+    end
+    W.ledButton(bx, by, 56, 22, I.pen and "DONE" or "EDIT", I.pen ~= nil, {})
+    A.hit(bx, by, 56, 22, { click = function(b)
+      if b ~= 1 then return end
+      if I.pen then I.closeDraw() else I.openDraw() end
+    end })
   elseif not zoneView and it.osc == "fm" and fmNodes then
-    previewHit(694, 460, cw, ch)
+    previewHit(mx, my, cw, ch)
     for _, n in ipairs(fmNodes) do
       A.hit(sx + n.x, sy + n.y, fbw, fbh, { click = function(b) if b == 1 then I.fmOp, I.sel = n.k, "fmOp" end end })
     end
   else
-    previewHit(694, 460, cw, ch)
+    previewHit(mx, my, cw, ch)
   end
 end
 I.fmGraph = fmGraph
@@ -2876,6 +3137,201 @@ function I.draw()
   drawEnvCRT(it)
   drawModuleCRT(it)
   drawPiano(it)
+end
+
+------------------------------------------------------------------ Brick layout
+-- The controls of I.params (the same D-pad order: up/down choose, left/right change) laid out as pages of
+-- knobs: 4 columns x 3 rows. Knobs take one cell, list / text controls (preset, rack slot, wave, ...) two.
+-- Sections start a new page: PRESET + ZONE, the open RACK slot, ENVELOPE.
+local BIG_COLS, BIG_ROWS, BIG_TOP, BIG_ROW_H = 4, 3, 20, 94
+local BIG_CRT_ROWS, BIG_CRT_H, BIG_CRT_ROW_H = 2, 122, 74     -- pages with a CRT: smaller rows under it
+local BIG_BROWSER_H = 196
+
+-- the preset browser (PATCH MEMORY): SONG / FACTORY / USER tabs and the list. On the PRESET control it lists
+-- the presets (left/right: previous / next, A + left/right: category, tap A: categories), elsewhere the song's
+-- 64 instruments (L1/R1).
+local function drawBrowserBig(x, y, w, h)
+  W.panel(x, y, w, h, nil)
+  local tw = 86
+  for k, t in ipairs(BROWSE_TABS) do
+    local bx = x + 8 + (k - 1) * (tw + 6)
+    W.ledButton(bx, y + 7, tw, 22, t[2], I.browse == t[1], { selected = I.browse == t[1] and I.sel == "patch" })
+    A.hit(bx, y + 7, tw, 22, { click = function(b)
+      if b ~= 1 then return end
+      I.browse, I.autoBrowse = t[1], false
+      if t[1] ~= "song" then
+        I.scrollTo = I.currentPreset()
+        if not I.scrollTo then I.browseFirst = 1 end
+      end
+    end })
+  end
+  local lg = love.graphics
+  lg.setFont(A.small); lg.setColor(A.COL.dim)
+  lg.print(I.browse == "song" and "INSTRUMENTS  (L1/R1)" or "PRESETS", x + 8 + 3 * (tw + 6) + 4, y + 11)
+  local top = y + 40
+  local NV = floor((h - 46) / 24)
+  if I.browse == "song" then drawSongList(top, NV, x + 8, w - 30)
+  else drawPresetList(top, NV, I.browse, x + 8, w - 30) end
+end
+
+local NARROW = { bool = true, note = true, tab = true }   -- short values: one cell is enough
+local function bigSpan(id)
+  local k = P[id] and P[id].kind
+  return (k and not NARROW[k]) and 2 or 1
+end
+
+local function sectionOf(id)
+  if id == "rack" then return "rack" end
+  if id == "envTab" then return "env" end
+end
+
+-- pages: { label, ids = { {id, col, row}, ... } }
+function I.bigPages(it)
+  local list = I.params(it)
+  local pages = {}
+  local page, col, row
+  local section = "PRESET"
+  -- the first page of a section shows a CRT on top (envelope: the envelope, else the oscillator / layer
+  -- map CRT) and 2 rows of controls under it
+  local function newPage(crt)
+    page = { label = section, ids = {}, crt = crt,
+      rows = (crt == "browser" and 1) or (crt and BIG_CRT_ROWS) or BIG_ROWS }
+    pages[#pages + 1] = page
+    col, row = 0, 0
+  end
+  section = "BROWSER"
+  newPage("browser")      -- the preset browser (PATCH MEMORY) over the PRESET and LAYER controls
+  for _, id in ipairs(list) do
+    local s = sectionOf(id)
+    if s then
+      section = s == "rack" and I.slot:upper() or ("ENV " .. I.envTab:upper())
+      newPage(s == "env" and "env" or "module")
+    end
+    local span = bigSpan(id)
+    if col + span > BIG_COLS then col, row = 0, row + 1 end
+    if row >= page.rows then
+      if page.crt == "browser" then section = "ZONE"; newPage("module") else newPage() end
+    end
+    page.ids[#page.ids + 1] = { id, col, row }
+    col = col + span
+  end
+  -- number the pages of one section: "RACK: OSC 1/2"
+  local count = {}
+  for _, p in ipairs(pages) do count[p.label] = (count[p.label] or 0) + 1 end
+  local seen = {}
+  for _, p in ipairs(pages) do
+    if count[p.label] > 1 then
+      seen[p.label] = (seen[p.label] or 0) + 1
+      p.title = p.label .. " " .. seen[p.label] .. "/" .. count[p.label]
+    else p.title = p.label end
+  end
+  return pages
+end
+
+local function bigPageOf(pages)
+  for i, p in ipairs(pages) do
+    for _, c in ipairs(p.ids) do if c[1] == I.sel then return i end end
+  end
+  return 1
+end
+
+function I.pages()
+  local pages = I.bigPages(cur())
+  local labels = {}
+  for i, p in ipairs(pages) do labels[i] = p.title end
+  return labels, bigPageOf(pages)
+end
+
+function I.setPage(i)
+  local pages = I.bigPages(cur())
+  local p = pages[math.max(1, math.min(#pages, i))]
+  if p and p.ids[1] then I.sel = p.ids[1][1]; I.followBrowse() end
+end
+
+-- a list / text control: label, then [<] LCD [>]; a click on the LCD opens its list (or steps it)
+local function textCell(id, x, y, w, it)
+  local lg = love.graphics
+  local C = A.COL
+  local p = P[id]
+  local sel = I.sel == id
+  lg.setFont(A.small)
+  lg.setColor(sel and C.cursor or C.text)
+  lg.print(p.short or id, x + 4, y)
+  if sel then lg.setColor(C.cursor); lg.rectangle("line", x + 0.5, y + 15.5, w - 1, 33, 4, 4) end
+  W.lcdStrip(x + 28, y + 18, w - 56, 28, valueText(p, it), false)
+  stepButtons(id, x + 4, x + w - 26, y + 20, 24, false)
+  A.hit(x + 28, y + 18, w - 56, 28, {
+    click = function(b)
+      if b ~= 1 then return end
+      I.sel = id
+      if p.kind == "enum" or p.kind == "action" then I.dropdown(p)
+      elseif p.kind == "patch" then I.categoryMenu()
+      elseif p.kind == "rack" then I.slotMenu(I.slot)
+      elseif p.kind == "draw" then I.openDraw()
+      else adjust("right") end
+    end,
+    wheel = function(dy) I.sel = id; adjust(dy > 0 and "right" or "left") end,
+  })
+end
+
+local function prepare()
+  if I.auditionUntil and love.timer.getTime() > I.auditionUntil then
+    I.auditionUntil = nil
+    if not A.held.y then A.engine:previewOff() end
+  end
+  local it = cur()
+  A.engine.watchL = it      -- the engine reports this layer's live modulation (knobs animate)
+  I.frameN = I.frameN + 1
+  local found = false
+  for _, id in ipairs(I.params(it)) do if id == I.sel then found = true end end
+  if not found then I.sel = "rack" end
+  return it
+end
+
+function I.drawBig()
+  local lg = love.graphics
+  local C = A.COL
+  local it = prepare()
+  local pages = I.bigPages(it)
+  local pi = bigPageOf(pages)
+  local page = pages[pi]
+  W.panel(4, 2, A.W - 8, A.H - 4, nil)
+  -- title line: instrument, layer, page
+  lg.setFont(A.small)
+  lg.setColor(C.label)
+  local ins = A.song.instruments[A.ins]
+  local t = string.format("INS %02d %s   LAYER %d/%d   %s", A.ins, (ins.name or ""):upper(), I.layer, Song.MAX_LAYERS,
+    (Song.MODULE_LABEL and Song.MODULE_LABEL[it.osc]) or (it.osc or ""):upper())
+  while #t > 1 and A.small:getWidth(t) > A.W - 24 do t = t:sub(1, -2) end
+  lg.print(t, 12, 6)
+  if I.pen then
+    -- drawing a wave: the waveform CRT takes the whole page
+    drawModuleCRT(it, 10, BIG_TOP + 2, A.W - 20, A.H - BIG_TOP - 10)
+    return
+  end
+  local cw = (A.W - 16) / BIG_COLS
+  local top, rowH = BIG_TOP, BIG_ROW_H
+  if page.crt == "browser" then
+    drawBrowserBig(10, BIG_TOP + 2, A.W - 20, BIG_BROWSER_H)
+    top, rowH = BIG_TOP + BIG_BROWSER_H + 6, BIG_CRT_ROW_H
+  elseif page.crt then
+    if page.crt == "env" then drawEnvCRT(it, 10, BIG_TOP + 2, A.W - 20, BIG_CRT_H)
+    else drawModuleCRT(it, 10, BIG_TOP + 2, A.W - 20, BIG_CRT_H) end
+    top, rowH = BIG_TOP + BIG_CRT_H + 6, BIG_CRT_ROW_H
+  end
+  for _, c in ipairs(page.ids) do
+    local id, col, row = c[1], c[2], c[3]
+    local x, y = floor(8 + col * cw), top + row * rowH
+    if P[id].kind then textCell(id, x + 2, y + (page.crt and 6 or 22), floor(cw * bigSpan(id)) - 4, it)
+    elseif page.crt then knob(id, floor(x + cw / 2), y + 19, 11, it)
+    else knob(id, floor(x + cw / 2), y + 32, 15, it) end
+  end
+  -- page dots: where this page is among all of them
+  local n = #pages
+  for i = 1, n do
+    lg.setColor(i == pi and C.cursor or C.dim2)
+    lg.circle("fill", A.W - 14 - (n - i) * 10, 11, i == pi and 3.5 or 2.5)
+  end
 end
 
 return I

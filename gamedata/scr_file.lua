@@ -46,7 +46,16 @@ end
 -- label of the selected entry (for tests and the LCD)
 function F.label() local e = entries()[F.sel]; return e and e.label or "" end
 
+-- size / time of the listed files, read once per listing (the directory is drawn every frame)
+local infoCache = {}
+local function fileInfo(path)
+  local i = infoCache[path]
+  if i == nil then i = love.filesystem.getInfo(path) or false; infoCache[path] = i end
+  return i or nil
+end
+
 function F.enter()
+  infoCache = {}
   local exts = { dsy = true, btk = true }
   for k in pairs(require("modimport").EXT) do exts[k] = true end
   F.files = A.listFiles("songs", exts, 2)
@@ -203,11 +212,11 @@ function F.draw()
       local d = dir[k]
       local f = d.name
       local ry = top + (k - first) * rowH
-      local info = love.filesystem.getInfo(d.path)
+      local info = fileInfo(d.path)
       local blocks = info and info.size and math.ceil(info.size / 254) or 0
       local base, ext = f:match("^(.*)%.(%w+)$")
       local line = string.format("%-5d%-24s%-6s%s", blocks, '"' .. (base or f):upper():sub(1, 20) .. '"',
-        d.demo and "DEMO" or (ext or ""):upper(), A.songGenre(d.path):upper())
+        d.demo and "DEMO" or (ext or ""):upper(), A.songGenre(d.path, info):upper())
       if k == fsel then
         lg.setColor(col[1], col[2], col[3], 0.9); lg.rectangle("fill", 10, ry, cw - 20, rowH - 2)
         lg.setFont(A.font); lg.setColor(0.08, 0.04, 0.0); lg.print(line, 16, ry + 2)
@@ -231,6 +240,75 @@ function F.draw()
     })
   end
   A.scrollBar(x + w - 44, sy + top, 14, nVis * rowH - 2, files, nVis, first, function(f) F.first = f end)
+end
+
+------------------------------------------------------------------ Brick layout
+-- pages: DISK (the action buttons) and SONGS (the directory)
+function F.pages()
+  return { "DISK", "SONGS" }, F.sel > #ITEMS and 2 or 1
+end
+function F.setPage(i)
+  local n = #entries()
+  if i == 1 then F.sel = 1 elseif n > #ITEMS then F.sel = #ITEMS + 1 end
+  F.confirm = nil
+end
+
+function F.drawBig()
+  local lg = love.graphics
+  local list = entries()
+  if F.sel <= #ITEMS then
+    W.panel(4, 2, A.W - 8, A.H - 4, "DISK")
+    local name = (A.fileName or "untitled"):upper():gsub("%.DSY$", "")
+    W.lcd(14, 30, A.W - 28, 56, { ("SONG " .. name):sub(1, 22), A.dirty and "MODIFIED" or "SAVED" }, 22)
+    local bw = floor((A.W - 40) / 2)
+    for i = 1, #ITEMS do
+      local e = list[i]
+      local col, row = (i - 1) % 2, floor((i - 1) / 2)
+      local x, y = 14 + col * (bw + 12), 98 + row * 46
+      local armed = F.confirm == e.id .. ":"
+      W.ledButton(x, y, bw, 38, armed and "AGAIN = " .. BUTTON_LABEL[e.id] or BUTTON_LABEL[e.id],
+        armed or (e.id == "export" and A.export ~= nil), { selected = F.sel == i })
+      A.hit(x, y, bw, 38, { click = clickEntry(i, list), wheel = function(dy) F.dir(dy > 0 and "up" or "down") end })
+    end
+    return
+  end
+  local dir = {}
+  for _, f in ipairs(F.demos or {}) do dir[#dir + 1] = { path = "demos/" .. f, name = f, demo = true } end
+  for _, f in ipairs(F.files) do dir[#dir + 1] = { path = "songs/" .. f, name = f } end
+  local files = #dir
+  local col = W.AMBER
+  local x, y, w, h = 4, 2, A.W - 8, A.H - 4
+  local sx, sy = x + 14, y + 12
+  local rowH, top = 22, 10
+  local nVis = floor((h - 42 - top - 8) / rowH)
+  local fsel = F.sel - #ITEMS
+  if F.lastSel ~= fsel or not F.first then F.first, F.lastSel = fsel - floor(nVis / 2), fsel end
+  F.first = max(1, min(F.first, files - nVis + 1))
+  local first = F.first
+  W.crt(x, y, w, h, string.format("SONGS  %d/%d", fsel, files), col, function(cw)
+    lg.setFont(A.font)
+    for k = first, min(files, first + nVis - 1) do
+      local d = dir[k]
+      local base = d.name:match("^(.*)%.%w+$") or d.name
+      local g = A.songGenre(d.path, fileInfo(d.path)):upper()
+      local line = string.format("%-24s%s", base:upper():sub(1, 23), d.demo and g or ((d.name:match("%.(%w+)$") or ""):upper()))
+      local ry = top + (k - first) * rowH
+      if k == fsel then
+        lg.setColor(col[1], col[2], col[3], 0.9); lg.rectangle("fill", 6, ry, cw - 12, rowH - 2)
+        lg.setColor(0.08, 0.04, 0.0); lg.print(line, 12, ry + 2)
+      else
+        lg.setColor(col[1] * 0.7 + 0.3, col[2] * 0.7 + 0.3, col[3] * 0.7 + 0.3, 0.95); lg.print(line, 12, ry + 2)
+      end
+    end
+    if files == 0 then W.crtText("NO SONGS YET.", 12, top + 4, col) end
+  end, { curve = 0.04, scan = 0.16, bloom = 0.08 })
+  for k = first, min(files, first + nVis - 1) do
+    A.hit(sx, sy + top + (k - first) * rowH, w - 52, rowH - 2, {
+      click = clickEntry(#ITEMS + k, list),
+      wheel = function(dy) F.dir(dy > 0 and "up" or "down") end,
+    })
+  end
+  A.scrollBar(x + w - 34, sy + top, 14, nVis * rowH - 2, files, nVis, first, function(f) F.first = f end)
 end
 
 return F

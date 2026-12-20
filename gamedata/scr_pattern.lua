@@ -10,19 +10,42 @@ local NUM_CH = Song.NUM_CH
 local VIS = 8          -- tracks on screen at once (8 on the Brick, up to 16 in a wide window); the view scrolls
 A.chOff = 0            -- tracks scrolled off to the left
 
--- how many tracks fit across the window
+local function big() return A.bigUI and P.drawBig ~= nil end
+local function gridX() return big() and 30 or 52 end   -- left edge of the first track (row numbers before it)
+
+-- how many tracks fit across the window (Brick layout: 4, turned in pages)
 local function updateVis()
-  VIS = max(8, min(NUM_CH, floor((A.W - 52 - 8) / (14 * (A.CW or 8.4)))))
+  if big() then VIS = max(1, min(NUM_CH, floor((A.W - gridX() - 6) / (14 * (A.CW or 8.4)))))
+  else VIS = max(8, min(NUM_CH, floor((A.W - 52 - 8) / (14 * (A.CW or 8.4))))) end
   return VIS
 end
 P.visibleTracks = updateVis
 
--- keep the cursor's track inside the view
+-- keep the cursor's track inside the view (Brick layout: whole pages of tracks)
 local function followTrack()
   updateVis()
-  if A.ch <= A.chOff then A.chOff = A.ch - 1
+  if big() then A.chOff = floor((A.ch - 1) / VIS) * VIS
+  elseif A.ch <= A.chOff then A.chOff = A.ch - 1
   elseif A.ch > A.chOff + VIS then A.chOff = A.ch - VIS end
   A.chOff = max(0, min(NUM_CH - VIS, A.chOff))
+end
+
+-- pages: groups of the tracks that fit on screen
+function P.pages()
+  updateVis()
+  local list = {}
+  local n = math.ceil(NUM_CH / VIS)
+  for i = 1, n do
+    local a = (i - 1) * VIS + 1
+    list[i] = string.format("TRACKS %d-%d", a, min(NUM_CH, a + VIS - 1))
+  end
+  return list, min(n, floor((A.ch - 1) / VIS) + 1)
+end
+function P.setPage(i)
+  updateVis()
+  A.ch, A.col = min(NUM_CH, (i - 1) * VIS + 1), 1
+  A.chOff = max(0, min(NUM_CH - VIS, A.ch - 1))
+  followTrack()
 end
 
 -- scroll the view by d tracks; the cursor stays in view
@@ -40,10 +63,21 @@ local function moveRow(d)
   A.row = (A.row + d) % A.curPat().rows
 end
 
+-- left/right walk the fields of the track (note, instrument, volume, effect, parameter); past the last field
+-- the cursor goes on to the next row (and back to the previous one). L1/R1 change the track.
 local function moveCol(d)
   A.col = A.col + d
-  if A.col > 5 then A.col = 1; A.ch = A.ch % NUM_CH + 1
-  elseif A.col < 1 then A.col = 5; A.ch = (A.ch - 2) % NUM_CH + 1 end
+  if A.col > 5 then A.col = 1; moveRow(1)
+  elseif A.col < 1 then A.col = 5; moveRow(-1) end
+end
+P.moveCol = moveCol
+
+-- edit mode (tap A): the cursor blinks, up/down change the field, left/right walk the fields, B leaves it
+P.editing = false
+function P.setEditing(on)
+  P.editing = on and true or false
+  A.say(on and "EDIT MODE: up/down change   left/right next field   A: enter last value   B: leave edit mode"
+    or "Edit mode off")
 end
 
 local function setPattern(i)
@@ -220,6 +254,7 @@ function P.openMenu()
   local selTxt = A.sel and "selection" or ("track " .. A.ch)
   local T = require("transport")
   A.openMenu("PATTERN  -  " .. selTxt, {
+    { label = "Piano roll (track " .. A.ch .. ")", fn = function() require("roll").open() end },
     { label = (A.engine.playing and "Pause" or (A.paused and "Resume" or "Play song")), fn = function()
       if A.engine.playing or A.paused then T.pause() else T.play() end end },
     { label = "Stop (twice: back to the start)", fn = T.stop },
@@ -251,7 +286,36 @@ function P.openMenu()
     { label = "Note off at cursor", fn = function()
       A.edit(); local c = A.curCell(); c.note, c.ins, c.vol = OFF, nil, nil end },
     { label = "Clear field at cursor", fn = function() P.clearField() end },
+    { label = "Effect list (pick an effect for this row)", fn = function() P.fxMenu() end },
+    { label = "Exit", fn = function() P.exitApp() end },
   })
+end
+
+-- leave DraconSynth (asks first when the song has unsaved changes)
+function P.exitApp()
+  if not A.dirty then love.event.quit(); return end
+  A.openMenu("UNSAVED CHANGES - EXIT?", {
+    { label = "Save and exit", fn = function() A.saveSong(false); love.event.quit() end },
+    { label = "Exit without saving", fn = function() love.event.quit() end },
+    { label = "Cancel", fn = function() end },
+  })
+end
+
+-- the effects with their names (A on the effect letter): picking one puts it into the cell
+function P.fxMenu()
+  local items = {}
+  for _, f in ipairs(Song.FX) do
+    items[#items + 1] = { label = Song.FX_DESC[f] or f, fn = function()
+      A.edit()
+      local c = A.curCell()
+      c.fx, c.fxp, A.last.fx = f, c.fxp or 0, f
+      A.col = 5
+      A.say(Song.FX_DESC[f] .. "   (now set the value: up/down)")
+    end }
+  end
+  items[#items + 1] = { label = "(no effect: clear)", fn = function()
+    A.edit(); local c = A.curCell(); c.fx, c.fxp = nil, nil end }
+  A.openMenu("EFFECTS  -  row " .. A.row .. ", track " .. A.ch, items)
 end
 
 ------------------------------------------------------------------ cell editing
@@ -319,6 +383,29 @@ local function clearField()
 end
 
 P.clearField = clearField
+P.adjust = function(d) adjust(d) end
+
+-- hold X: hear this track's row (its note, or the last note above it with this row's instrument / volume)
+function P.previewRow()
+  local pat = A.curPat()
+  local c = A.curCell()
+  local note, ins, vol = c.note, c.ins, c.vol
+  if not note or note < 0 then
+    note = nil
+    for r = A.row, 0, -1 do
+      local x = pat.data[r + 1][A.ch]
+      if x.note and x.note >= 0 then note = x.note; ins = ins or x.ins; break end
+      if x.note then break end                    -- a note off: nothing sounds here
+    end
+  end
+  if not note then A.say("Nothing to hear on this row"); return false end
+  A.engine:previewOn(ins or A.ins, note, vol)
+  return true
+end
+
+-- a note changed with up/down in edit mode sounds for a moment
+local previewUntil
+local function shortPreview() previewUntil = love.timer.getTime() + 0.35 end
 
 ------------------------------------------------------------------ mouse
 
@@ -392,15 +479,24 @@ end
 ------------------------------------------------------------------ input
 
 function P.press(b)
+  local Roll = require("roll")
+  if Roll.on then Roll.press(b); return end
   local h = A.held
-  if b ~= "x" and h.x then A.xUsed = true end
+  if b ~= "x" and h.x then
+    if not A.xUsed then A.engine:previewOff() end
+    A.xUsed = true
+  end
   if b == "a" then
     if h.x then copyBlock(false); return end
     A.aUsed = false
-    A.aStamped = stamp()
-    if A.col == 1 then
-      local c = A.curCell()
-      if c.note and c.note >= 0 then A.engine:previewOn(c.ins or A.ins, c.note, c.vol) end
+    A.aStamped = false
+    if P.editing then
+      if A.col == 4 then return end                 -- the effect list opens when A is let go
+      A.aStamped = stamp()
+      if A.col == 1 then
+        local c = A.curCell()
+        if c.note and c.note >= 0 then A.engine:previewOn(c.ins or A.ins, c.note, c.vol) end
+      end
     end
   elseif b == "b" then
     A.bCombo = (h.x or h.a) and true or false
@@ -410,11 +506,14 @@ function P.press(b)
       local c = A.curCell()
       c.note, c.ins, c.vol = OFF, nil, nil
       A.aUsed = true
+    elseif h.a then
+      clearField(); A.aUsed = true          -- A+B on another field: clear it
     else
       A.bMoved = false
     end
   elseif b == "x" then
     A.xUsed = false
+    P.previewRow()
   elseif b == "y" then
     if h.x then toggleMute(A.ch) else A.togglePattern() end
   elseif b == "start" then
@@ -437,23 +536,39 @@ function P.press(b)
 end
 
 function P.release(b)
+  local Roll = require("roll")
+  if Roll.on then Roll.release(b); return end
   if b == "a" then
     A.engine:previewOff()
-    if not A.aUsed and A.aStamped and A.col == 1 then moveRow(A.song.step) end
+    if A.aUsed then return end
+    if A.col == 4 then
+      if not P.editing then P.editing = true end
+      P.fxMenu()
+    elseif not P.editing then
+      P.setEditing(true)
+    elseif A.aStamped and A.col == 1 then
+      moveRow(A.song.step)
+    end
   elseif b == "b" then
     if not A.bMoved and not A.held.a and not A.held.x and not A.bCombo then
-      if A.sel then A.sel = nil; A.say("Selection cleared") else clearField() end
+      if A.sel then A.sel = nil; A.say("Selection cleared")
+      elseif P.editing then P.setEditing(false) end
     end
     A.bMoved, A.bCombo = false, false
   elseif b == "x" then
-    if not A.xUsed then P.openMenu() end
+    A.engine:previewOff()
   end
 end
 
 function P.dir(d)
+  local Roll = require("roll")
+  if Roll.on then Roll.dir(d); return end
   local h = A.held
-  if h.x then A.xUsed = true end
-  if h.a then adjust(d); A.aUsed = true; return end
+  if h.x then
+    if not A.xUsed then A.engine:previewOff() end
+    A.xUsed = true
+  end
+  if h.a then adjust(d); A.aUsed = true; shortPreview(); return end
   A.follow = false
   if h.b or (A.record and A.shiftDown()) then
     -- Renoise style: hold B (or Shift while recording) and move to mark a block (whole cells, by track)
@@ -472,15 +587,21 @@ function P.dir(d)
     elseif d == "left" then setPattern(A.patIdx - 1) else setPattern(A.patIdx + 1) end
     return
   end
+  if P.editing and (d == "up" or d == "down") then
+    adjust(d); shortPreview(); return
+  end
   if d == "up" then moveRow(-1) elseif d == "down" then moveRow(1)
   elseif d == "left" then moveCol(-1) else moveCol(1) end
 end
 
-P.help = {
-  "A: stamp   hold A+D-pad: edit value   A+B: note off   B: clear   hold B+D-pad: select block   tap X: block menu",
-  "Y: play pattern   START: play song   L1/R1: track 1-16 (view scrolls)   L2/R2: instrument   X+L2/R2: undo/redo   X+D-pad: page / pattern",
-  "MENU / tap X: block menu, transport (pause, rewind, forward, stop, record), show tracks 1-8 / 9-16",
+P.GRID_HELP = {
+  "Left/right: next field (then next row)   up/down: row   tap A: EDIT MODE (blinking cursor)   B: back / leave   hold X: hear the row",
+  "EDIT MODE: up/down change the value   left/right: next field   A: enter the last value   A on the effect letter: effect list   B: leave",
+  "Hold A+D-pad: quick edit   A+B: clear the field (note column: note off)   hold B+D-pad: select block   L1/R1: track   L2/R2: instrument   Y: play pattern   START: song",
+  "MENU: piano roll, block menu (copy, paste, transpose...), transport, undo/redo, exit   X+L2/R2: undo/redo   X+D-pad: page / pattern",
+  "Brick: the two LED buttons under the screen = previous / next page (as SELECT+left/right)",
 }
+P.help = P.GRID_HELP
 P.mouseHelp = "Mouse: click field  drag: select  dbl-click: enter note  Ctrl+wheel: change  Shift+wheel / strip below: tracks  right: menu  middle: play row"
 
 ------------------------------------------------------------------ drawing
@@ -528,18 +649,23 @@ local function drawTrackBank(y, off)
 end
 
 function P.draw()
+  if previewUntil and love.timer.getTime() > previewUntil then previewUntil = nil; A.engine:previewOff() end
+  local Roll = require("roll")
+  if Roll.on then Roll.draw(); return end
   local lg = love.graphics
   local C = A.COL
   local e = A.engine
   local pat = A.curPat()
   local CW, LH = A.CW, A.LH
-  local GX = 52
+  local isBig = big()
+  local GX = gridX()
   local CHW = 14 * CW
   updateVis()
   A.chOff = max(0, min(NUM_CH - VIS, A.chOff))
-  local top = 70
+  local top = isBig and 2 or 70
   local rowsTop = top + 28
-  local rowsBottom = A.H - 52 - 22    -- the track bank strip sits below the grid
+  -- the track bank strip sits below the grid (desktop; the Brick layout has the PAGE drop-down)
+  local rowsBottom = isBig and A.H - 4 or A.H - 52 - 22
   local nVis = floor((rowsBottom - rowsTop) / LH)
   local first = max(0, min(A.row - floor(nVis / 2), pat.rows - nVis))
   local playingHere = e.playing and e.curPat == A.patIdx
@@ -587,7 +713,9 @@ function P.draw()
     end })
   end
   -- pattern number: wheel or click on the left/right part of the row-number column header
-  W.lcdStrip(0, top, GX - 4, 24, string.format("P%02d", A.patIdx - 1), false)
+  if isBig then
+    lg.setFont(A.font); lg.setColor(C.label); lg.print(string.format("%02d", A.patIdx - 1), 5, top + 3)
+  else W.lcdStrip(0, top, GX - 4, 24, string.format("P%02d", A.patIdx - 1), false) end
   A.hit(0, top, GX - 4, 24, {
     click = function(b) if b == 1 then setPattern(A.patIdx + 1) elseif b == 2 then setPattern(A.patIdx - 1) end end,
     wheel = function(dy) setPattern(A.patIdx + dy) end,
@@ -601,7 +729,7 @@ function P.draw()
   end
 
   W.screenBack(4, rowsTop - 2, A.W - 8, nVis * LH + 4)
-  lg.setFont(A.font)
+  lg.setFont(A.gridFont or A.font)
   for i = 0, nVis - 1 do
     local r = first + i
     if r >= 0 and r < pat.rows then
@@ -620,11 +748,18 @@ function P.draw()
       end
       if r == A.row then
         local cx = GX + (A.ch - off - 1) * CHW + COL_OFF[A.col] * CW
-        lg.setColor(C.cursor)
-        lg.rectangle("fill", cx - 2, y, COL_W[A.col] * CW + 4, LH)
+        if P.editing then
+          -- edit mode: the cursor blinks inside a frame that stays
+          lg.setColor(C.cursor[1], C.cursor[2], C.cursor[3], (love.timer.getTime() * 2.5) % 1 < 0.55 and 1 or 0.2)
+          lg.rectangle("fill", cx - 2, y, COL_W[A.col] * CW + 4, LH)
+          lg.setColor(1, 1, 1); lg.rectangle("line", cx - 2.5, y - 0.5, COL_W[A.col] * CW + 5, LH + 1)
+        else
+          lg.setColor(C.cursor)
+          lg.rectangle("fill", cx - 2, y, COL_W[A.col] * CW + 4, LH)
+        end
       end
       lg.setColor(r % rpb == 0 and C.text or C.dim)
-      lg.print(string.format(pat.rows > 100 and "%03d" or "%02d", r), 8, y)
+      lg.print(string.format(pat.rows > 100 and "%03d" or "%02d", r), isBig and 5 or 8, y)
 
       local row = pat.data[r + 1]
       local parts = {}
@@ -661,7 +796,7 @@ function P.draw()
     W.tail(x, rowsTop, rowsBottom, 0.55)
   end
   W.screenFront(4, rowsTop - 2, A.W - 8, nVis * LH + 4)
-  drawTrackBank(rowsBottom + 4, off)
+  if not isBig then drawTrackBank(rowsBottom + 4, off) end
   if A.record then
     -- red frame while recording, like Renoise's edit mode
     lg.setColor(C.red); lg.setLineWidth(2)
@@ -670,14 +805,18 @@ function P.draw()
   end
 end
 
+-- the Brick layout: the same editor, 4 tracks at a time (PAGE drop-down / SELECT + left/right)
+function P.drawBig() P.draw() end
+
 function P.status()
   if A.sel then
     local r1, r2, c1, c2 = block()
-    return string.format("Selection: rows %02d-%02d, tracks %d-%d   (tap X for block menu, B to clear)", r1, r2, c1, c2)
+    return string.format("Selection: rows %02d-%02d, tracks %d-%d   (MENU: block menu, B: clear)", r1, r2, c1, c2)
   end
+  if require("roll").on then return nil end
   if A.col >= 4 then
     local c = A.curCell()
-    return "Effect " .. (Song.FX_DESC[c.fx or A.last.fx] or "")
+    return "Effect " .. (Song.FX_DESC[c.fx or A.last.fx] or "") .. (A.col == 4 and "   (A: effect list)" or "")
   end
   return nil
 end

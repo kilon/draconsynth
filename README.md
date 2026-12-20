@@ -42,9 +42,10 @@ It looks like Scream Tracker 3 in a dragon's lair, borrows from Renoise, and is 
 |---|---|---|---|---|---|---|---|---|---|
 | D-pad | A | B | X | Y | L1 / R1 | L2 / R2 | START | SELECT | MENU |
 
-SELECT switches screens, START plays, MENU opens each screen's menu. The full guide is in [docs/MANUAL.md](docs/MANUAL.md).
+SELECT switches screens, START plays, MENU opens each screen's menu. On the Brick everything is drawn twice as large, with pages: SELECT + UP/DOWN opens the screen/page lists, SELECT + LEFT/RIGHT turns pages. The full guide is in [docs/MANUAL.md](docs/MANUAL.md).
 
 ## Developers
 
-LÖVE 11.5 / LuaJIT, pure-Lua audio engine. `tools/test.sh` runs the tests, `tools/build.sh` builds every package,
+LÖVE 11.5 / LuaJIT; the sound engine is C (`native/dscore.c`, loaded through LuaJIT's FFI, built for every platform with
+`native/build.sh`) with the original Lua engine as a fallback. `tools/test.sh` runs the tests, `tools/build.sh` builds every package,
 `tools/release.sh` publishes a GitHub release.

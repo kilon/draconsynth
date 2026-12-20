@@ -76,12 +76,19 @@ end
 
 function S.press(b)
   local order = A.song.order
-  if b == "l1" or b == "r1" then S.col = 3 - S.col; return end
+  if b == "l1" or b == "r1" then
+    if S.info then S.info = false else S.col = 3 - S.col; S.editing = false end
+    return
+  end
+  if S.info and b ~= "start" then return end
   if b == "start" then A.toggleSong(A.ordIdx); return end
   if b == "y" and S.col == 2 then A.togglePattern(); return end
+  if b == "b" then S.bCombo = A.held.a and true or false end
   if S.col == 1 then
     if b == "a" then A.aUsed = false
-    elseif b == "b" then
+    elseif b == "b" and A.held.a then
+      -- A+B: delete the order entry
+      A.aUsed = true
       if #order > 1 then
         A.edit()
         table.remove(order, A.ordIdx)
@@ -114,8 +121,24 @@ function S.press(b)
   end
 end
 
+-- settings edit mode (tap A on a setting): up/down change it, left/right next setting, B leaves it
+S.editing = false
 function S.release(b)
+  if S.info then return end
+  if b == "b" and not A.held.a and not S.bCombo then
+    if S.editing then S.editing = false; A.say("Edit mode off") else A.goScreen("pattern") end
+    return
+  end
   if b == "a" and S.col == 2 and not A.aUsed and SETTINGS[S.sel].cycle then S.genreMenu(); return end
+  if b == "a" and S.col == 2 and not A.aUsed then
+    local it = SETTINGS[S.sel]
+    if it.toggle then it.toggle()
+    elseif not S.editing then
+      S.editing = true
+      A.say("EDIT: up/down change (hold A = bigger)   left/right: next setting   B: leave edit mode")
+    end
+    return
+  end
   if b == "a" and S.col == 1 and not A.aUsed then
     A.patIdx = A.song.order[A.ordIdx]
     A.row = 0
@@ -124,6 +147,7 @@ function S.release(b)
 end
 
 function S.dir(d)
+  if S.info then return end
   local order = A.song.order
   if S.col == 1 then
     if A.held.a then
@@ -135,14 +159,16 @@ function S.dir(d)
     elseif d == "up" then A.ordIdx = max(1, A.ordIdx - 1)
     elseif d == "down" then A.ordIdx = min(#order, A.ordIdx + 1) end
   else
-    if d == "up" then S.sel = (S.sel - 2) % #SETTINGS + 1
-    elseif d == "down" then S.sel = S.sel % #SETTINGS + 1
+    -- left/right: previous / next setting; up/down: change it in edit mode, else previous / next setting
+    if not S.editing and (d == "up" or d == "down") then d = d == "up" and "left" or "right" end
+    if d == "left" then S.sel = (S.sel - 2) % #SETTINGS + 1
+    elseif d == "right" then S.sel = S.sel % #SETTINGS + 1
     else
       local it = SETTINGS[S.sel]
       if it.toggle then it.toggle()
-      elseif it.cycle then it.cycle(d == "right" and 1 or -1)
+      elseif it.cycle then it.cycle(d == "up" and 1 or -1)
       else
-        local sgn = d == "right" and 1 or -1
+        local sgn = d == "up" and 1 or -1
         it.set(it.get() + sgn * (A.held.a and it.big or it.step))
         if A.held.a then A.aUsed = true end
       end
@@ -186,8 +212,8 @@ end
 S.mouseHelp = "Mouse: click entry  double-click / block: edit pattern  right-click: order menu  wheel: scroll  knobs: drag (Shift fine)  GENRE: click"
 
 S.help = {
-  "Order: D-pad move   hold A+D-pad: pattern number   tap A: edit pattern   Y: new   X: clone   B: delete   L2/R2: move entry",
-  "L1/R1: order list / settings   Settings: left/right change (hold A = bigger steps), GENRE: tap A = list   START: play",
+  "Order: D-pad move   hold A+D-pad: pattern number   tap A: edit pattern   Y: new   X: clone   A+B: delete   L2/R2: move entry   B: back",
+  "L1/R1: order list / settings   Settings: D-pad choose, A: edit mode (up/down change, left/right next, B leaves), GENRE: A = list   START: play",
 }
 
 -- knob ranges and panel labels for SETTINGS 1..6 (7 is the swap switch, 8 the genre)
@@ -312,14 +338,14 @@ local function drawSettings()
     wheel = function(dy) S.col, S.sel = 2, 8; S.setGenre(dy > 0 and 1 or -1) end })
 end
 
-local function drawInfo()
+local function drawInfo(x, y, w, h)
   local s = A.song
   local order = s.order
   local secs = A.songSeconds()
   local used, nUsed = {}, 0
   for _, p in ipairs(order) do if not used[p] then used[p] = true; nUsed = nUsed + 1 end end
   local col = W.AMBER
-  W.crt(600, 424, 404, 300 + A.extraH(), "SONG INFO", col, function(w, h)
+  W.crt(x or 600, y or 424, w or 404, h or (300 + A.extraH()), "SONG INFO", col, function(w, h)
     local lines = {
       "SONG    " .. (s.name or "untitled"):upper():sub(1, 26),
       "AUTHOR  " .. ((s.author or "") ~= "" and s.author:upper():sub(1, 26) or "(UNKNOWN)"),
@@ -348,6 +374,110 @@ function S.draw()
   drawSettings()
   drawInfo()
   A.unshift()
+end
+
+------------------------------------------------------------------ Brick layout
+-- pages: SEQUENCER (order list + matrix), SETTINGS (knobs), INFO (the song info CRT)
+S.info = false
+local PAGES = { "SEQUENCER", "SETTINGS", "SONG INFO" }
+function S.pages()
+  if not A.bigUI then return { PAGES[1], PAGES[2] }, S.col end   -- desktop: the info CRT is always on screen
+  return PAGES, S.info and 3 or S.col
+end
+function S.setPage(i)
+  S.info = A.bigUI and i == 3
+  if i <= 2 then S.col = i end
+end
+
+local function drawOrderBig()
+  local lg = love.graphics
+  local C = A.COL
+  local s, e = A.song, A.engine
+  local order = s.order
+  local LH = 22
+  local x0 = 96                                  -- first matrix column
+  local mw = max(8, floor((A.W - x0 - 12) / NUM_CH))
+  W.panel(4, 2, A.W - 8, A.H - 4, "SEQUENCER  +  PATTERN MATRIX")
+  lg.setFont(A.small); lg.setColor(C.dim)
+  lg.print("POS PAT", 14, 28)
+  for c = 1, NUM_CH, (mw < 16 and 3 or 1) do
+    local t = tostring(c)
+    lg.print(t, x0 + (c - 1) * mw + (mw - 4 - A.small:getWidth(t)) / 2, 28)
+  end
+  local top = 46
+  W.screenBack(10, top - 2, A.W - 20, A.H - top - 10)
+  lg.setFont(A.font)
+  local nVis = floor((A.H - top - 12) / LH)
+  local first = max(1, min(A.ordIdx - floor(nVis / 2), #order - nVis + 1))
+  for i = first, min(#order, first + nVis - 1) do
+    local y = top + (i - first) * LH
+    local playing = e.playing and e.mode == "song" and e.curOrd == i
+    local cur = i == A.ordIdx
+    if cur then
+      lg.setColor(C.cursor[1], C.cursor[2], C.cursor[3], 0.22); lg.rectangle("fill", 12, y - 1, x0 - 16, LH - 2, 3, 3)
+      lg.setColor(C.cursor); lg.rectangle("line", 12.5, y - 0.5, x0 - 17, LH - 3, 3, 3)
+    elseif playing then
+      lg.setColor(C.play); lg.rectangle("fill", 12, y - 1, x0 - 16, LH - 2, 3, 3)
+    end
+    lg.setColor(cur and C.cursor or C.text)
+    lg.print(string.format("%02d  %02d", i - 1, order[i] - 1), 18, y + 1)
+    A.hit(12, y - 1, x0 - 16, LH - 2, {
+      click = function(b, _, _, double)
+        S.col, A.ordIdx = 1, i
+        if b == 1 and double then openPattern(i) elseif b == 2 then orderMenu() end
+      end,
+      wheel = function(dy) A.ordIdx = clamp(A.ordIdx - dy, 1, #order, 1) end,
+    })
+    local use = trackUse(order[i])
+    for c = 1, NUM_CH do
+      local x = x0 + (c - 1) * mw
+      local n = use[c] or 0
+      if n > 0 and not e.mute[c] then
+        local a = min(1, 0.35 + n / 32)
+        lg.setColor(C.accent[1], C.accent[2], C.accent[3], a); lg.rectangle("fill", x, y + 1, mw - 3, LH - 6, 2, 2)
+      else
+        lg.setColor(n > 0 and C.dim2 or { 0.13, 0.08, 0.05 }); lg.rectangle("fill", x, y + 1, mw - 3, LH - 6, 2, 2)
+      end
+      A.hit(x, y - 1, mw, LH, {
+        click = function(b) S.col, A.ordIdx = 1, i; if b == 1 then openPattern(i, c) elseif b == 2 then orderMenu() end end,
+        wheel = function(dy) A.ordIdx = clamp(A.ordIdx - dy, 1, #order, 1) end,
+      })
+    end
+  end
+  W.screenFront(10, top - 2, A.W - 20, A.H - top - 10)
+end
+
+local function drawSettingsBig()
+  local lg = love.graphics
+  local C = A.COL
+  W.panel(4, 2, A.W - 8, A.H - 4, "SONG SETTINGS")
+  local cw = (A.W - 8) / 3
+  for i = 1, 6 do
+    local col, row = (i - 1) % 3, floor((i - 1) / 3)
+    local cx, cy = floor(4 + cw * (col + 0.5)), 60 + row * 92
+    local lo, hi = RANGE[i][1], RANGE[i][2]
+    local v = SETTINGS[i].get()
+    W.knob(cx, cy, 17, (v - lo) / (hi - lo), { label = SHORT[i], value = tostring(v), selected = S.col == 2 and S.sel == i })
+    knobHit(i, cx - 40, cy - 30, 80, 86)
+  end
+  local bw = floor((A.W - 40) / 2)
+  local by = A.H - 74
+  local sw = SETTINGS[7]
+  W.ledButton(14, by, bw, 32, "SWAP A/B X/Y", A.settings.swap, { selected = S.col == 2 and S.sel == 7 })
+  A.hit(14, by, bw, 32, { click = function(b) S.col, S.sel = 2, 7; if b == 1 then sw.toggle() end end })
+  local g = (A.song.genre or "") ~= "" and A.song.genre:upper() or "---"
+  W.ledButton(26 + bw, by, bw, 32, "GENRE " .. g, (A.song.genre or "") ~= "", { selected = S.col == 2 and S.sel == 8 })
+  A.hit(26 + bw, by, bw, 32, { click = function() S.col, S.sel = 2, 8; S.genreMenu() end,
+    wheel = function(dy) S.col, S.sel = 2, 8; S.setGenre(dy > 0 and 1 or -1) end })
+  local it = SETTINGS[S.sel]
+  lg.setFont(A.small); lg.setColor(S.col == 2 and C.cursor or C.dim)
+  lg.print(it.name:upper() .. ":  " .. tostring(it.get()), 16, A.H - 34)
+end
+
+function S.drawBig()
+  if S.info then drawInfo(4, 2, A.W - 8, A.H - 4)
+  elseif S.col == 2 then drawSettingsBig()
+  else drawOrderBig() end
 end
 
 return S

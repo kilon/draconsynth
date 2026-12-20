@@ -6,7 +6,7 @@
   "attr": {
     "title": "DraconSynth",
     "porter": ["Claude"],
-    "desc": "DraconSynth: a 16-track tracker in the style of Scream Tracker 3 and Renoise, with 16-layer instruments, SFZ/SF2 multi-samples, MOD/S3M/XM/IT import, a mixer with filters and delay, and Wi-Fi autosampling of hardware synths.",
+    "desc": "DraconSynth: a 16-track tracker in the style of Scream Tracker 3 and Renoise, with 4-layer synth instruments (VA, wavetable, additive, FM, samples), 616 presets, 36 demo songs, SFZ/SF2 multi-samples, MOD/S3M/XM/IT import, a mixer with filters and delay, and Wi-Fi autosampling of hardware synths.",
     "desc_md": null,
     "inst": "Ready to run. Put samples, SFZ folders and SF2 files in ports/dragonsynth/gamedata/samples.",
     "inst_md": null,

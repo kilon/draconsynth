@@ -24,6 +24,7 @@ local function wanted(name)
 end
 local function test(name, fn)
   if not wanted(name) then return end
+  if os.getenv("DS_TRACE") then print("  ...  " .. name); io.stdout:flush() end
   local ok, err = xpcall(fn, debug.traceback)
   if ok then passed = passed + 1; print("  ok   " .. name)
   else failed = failed + 1; print("  FAIL " .. name .. "\n" .. tostring(err)) end
@@ -98,6 +99,141 @@ end
 test("silent when stopped", function()
   local e = Engine.new(Song.new(), 22050); eq(render(e, 4096), 0, "peak")
 end)
+test("native core: loads on this computer, sizes match, math replacements are exact enough", function()
+  local N = Engine.NAT
+  ok(N and N.lib, "native core loaded (run native/build.sh)")
+  ok(Engine.new(Song.new(), 22050).native, "new engines use it")
+  local ffi = N.ffi
+  for i, n in ipairs({ "ds_layer", "ds_voice", "ds_mon", "ds_fx", "ds_unit", "ds_eng" }) do
+    eq(N.lib.ds_sizes(i), ffi.sizeof(n), n .. " size")
+  end
+  for _, x in ipairs({ -40, -3, -0.2, 0, 0.7, 2.5, 9, 123.4 }) do
+    ok(math.abs(N.lib.ds_math(1, x, 0) - math.sin(x)) < 1e-9, "sin " .. x)
+    ok(math.abs(N.lib.ds_math(2, x, 0) - math.cos(x)) < 1e-9, "cos " .. x)
+    ok(math.abs(N.lib.ds_math(4, x / 4, 0) / 2 ^ (x / 4) - 1) < 1e-9, "exp2 " .. x)
+    ok(math.abs(N.lib.ds_math(8, x, 0) - math.floor(x)) == 0, "floor " .. x)
+  end
+  for _, x in ipairs({ 0.001, 0.5, 1, 3, 100, 12345 }) do
+    ok(math.abs(N.lib.ds_math(5, x, 0) - math.log(x) / math.log(2)) < 1e-9, "log2 " .. x)
+    ok(math.abs(N.lib.ds_math(6, x, 0.37) / x ^ 0.37 - 1) < 1e-9, "pow " .. x)
+  end
+  ok(math.abs(N.lib.ds_math(3, 1.2, 0) - math.tan(1.2)) < 1e-9, "tan")
+end)
+
+-- the same notes through both engines (random numbers fixed): returns the largest difference and both RMS levels
+local function compareEngines(song, play)
+  Engine.fixedRandom(true)
+  local res = {}
+  for pass = 1, 2 do
+    math.randomseed(5)
+    local e = Engine.new(song, 22050, { lua = pass == 1 })
+    play(e, 0)
+    local L, R, out = {}, {}, {}
+    for b = 1, 60 do
+      play(e, b)
+      e:mix(L, R, 512)
+      for j = 1, 512 do out[#out + 1] = L[j]; out[#out + 1] = R[j] end
+    end
+    res[pass] = out
+  end
+  Engine.fixedRandom(false)
+  local md, sa, sb = 0, 0, 0
+  for k = 1, #res[1] do
+    md = math.max(md, math.abs(res[1][k] - res[2][k]))
+    sa, sb = sa + res[1][k] ^ 2, sb + res[2][k] ^ 2
+  end
+  return md, math.sqrt(sa / #res[1]), math.sqrt(sb / #res[1])
+end
+
+test("native core sounds like the Lua engine: presets of every module, effect and filter", function()
+  local Presets = require("presets")
+  local seen, n = {}, 0
+  for i, p in ipairs(Presets.list) do
+    local it = Presets.make(i)
+    local key = (it.osc or "va") .. "|" .. (it.ftype or "") .. (it.fmodel or "")
+    for _, f in ipairs(it.afx or {}) do key = key .. "|" .. f.type end
+    if not seen[key] or i % 37 == 0 then
+      seen[key] = true
+      n = n + 1
+      local s = Song.new(); s.instruments[1] = it
+      local md, ra, rb = compareEngines(s, function(e, b)
+        if b == 0 then for c = 1, 3 do e:trigger(e.voices[c], 1, ({ 48, 55, 60 })[c], 56) end end
+        if b == 40 then for c = 1, 3 do e:release(e.voices[c]) end end
+      end)
+      ok(md < 1e-3, string.format("%s: max difference %.5f (rms %.4f / %.4f)", p.name, md, ra, rb))
+    end
+  end
+  ok(n > 40, "compared " .. n .. " presets")
+end)
+
+test("VA DRAW wave: a drawn oscillator sounds, the same in the C core and the Lua engine", function()
+  local s = Song.new()
+  local it = s.instruments[1]
+  it.osc = "va"; it.oscs[1].wave = "draw"; it.oscs[1].on = true; it.oscs[1].level = 100
+  local t = Song.drawTable(it.oscs[1])
+  eq(#t, Song.DRAW_N, "64 points")
+  for i = 1, Song.DRAW_N do t[i] = i <= 16 and 1 or (i <= 40 and -0.5 or 0.25) end
+  local md, ra, rb = compareEngines(s, function(e, b)
+    if b == 0 then e:trigger(e.voices[1], 1, 48, 60) end
+  end)
+  ok(ra > 0.01, "it sounds (rms " .. ra .. ")")
+  ok(md < 1e-3, string.format("max difference %.5f (rms %.4f / %.4f)", md, ra, rb))
+  local back = Song.deserialize(Song.serialize(s))
+  eq(back.instruments[1].oscs[1].wave, "draw"); eq(back.instruments[1].oscs[1].table[1], 1, "the table is saved")
+end)
+
+test("native core sounds like the Lua engine: demo songs (sequencer, track filters, master delay)", function()
+  for _, f in ipairs({ "01 Dragons Dawn.dsy", "13 Lantern Drift.dsy", "25 Neon Highway.dsy" }) do
+    local fh = assert(io.open(GAME .. "/demos/" .. f)); local txt = fh:read("*a"); fh:close()
+    local song = Song.deserialize(txt)
+    local md, ra = compareEngines(song, function(e, b) if b == 0 then e:play("song", 3) end end)
+    ok(ra > 0.005, f .. " plays"); ok(md < 1e-3, string.format("%s: max difference %.5f", f, md))
+  end
+end)
+
+test("native core: Lua fallback, long buffers, layer edits reach the core, CPU guard", function()
+  local s = Song.new()
+  local e = Engine.new(s, 22050, { lua = true })
+  ok(not e.native and e.voices[1].c == e.voices[1], "Lua engine: the voice is its own DSP state")
+  -- a buffer longer than the core's block is mixed in pieces
+  local n = Engine.NAT.MAXN * 2 + 100
+  local a = Engine.new(s, 22050)
+  a:trigger(a.voices[1], 1, 48, 64)
+  local L, R = {}, {}
+  a:mix(L, R, n)
+  ok(L[n] ~= nil and L[n] == L[n] and math.abs(L[n]) <= 1, "all " .. n .. " samples written")
+  -- syncEvery > 1: an edit reaches the core when the host's edit counter (gen) changes
+  local it = s.instruments[1]
+  local b = Engine.new(s, 22050)
+  b.syncEvery, b.gen = 1000, 1
+  it.oscs[1].wave = "sine"; it.a, it.s, it.vol = 0, 100, 64
+  b:trigger(b.voices[1], 1, 48, 64); b:mix(L, R, 512)
+  local function rms() b:mix(L, R, 512); local t = 0; for i = 1, 512 do t = t + L[i] ^ 2 end return math.sqrt(t / 512) end
+  local r1 = rms()
+  it.oscs[1].level = 25; local r2 = rms()
+  ok(math.abs(r2 / r1 - 1) < 0.05, "no gen change: the old settings stay (" .. r1 .. " / " .. r2 .. ")")
+  b.gen = 2; local r3 = rms()
+  ok(r3 < r1 * 0.5, "gen changed: the new settings play (" .. r1 .. " -> " .. r3 .. ")")
+  -- CPU guard: level 2 = no layer voices, effect tails end with the note
+  local g = Engine.new(s, 22050)
+  g:setLoad(2); eq(g.maxLayers, 0); eq(g.maxTail, 0)
+  g:setLoad(1); eq(g.maxLayers, 8)
+  g:setLoad(0); eq(g.maxLayers, Engine.MAX_LAYER_VOICES)
+  it.vol = 64; it.oscs[1].level = 100
+  it.layers = it.layers or {}
+  local l2 = Song.getLayer(it, 2, true); l2.on = true
+  g:setLoad(2); g:trigger(g.voices[1], 1, 48, 64); eq(g.voices[1].nsub, 0, "guard: no layer voices")
+  g:setLoad(0); g:trigger(g.voices[1], 1, 48, 64); eq(g.voices[1].nsub, 1, "normal: the layer plays")
+  l2.on = false
+  it.afx[1] = Song.newAfx("reverb"); it.afx[1].mix = 60; it.afx[1].p1 = 100
+  g:setLoad(2); g:trigger(g.voices[1], 1, 48, 64)
+  for _ = 1, 4 do g:mix(L, R, 512) end
+  g:release(g.voices[1], 5)
+  for _ = 1, 8 do g:mix(L, R, 512) end
+  ok(not g.voices[1].units[1].live, "guard: the reverb tail stops with the note")
+  it.afx[1] = Song.newAfx("off")
+end)
+
 test("demo song plays and makes sound", function()
   local e = Engine.new(Song.demo(), 22050)
   e:play("song", 1)
@@ -309,9 +445,35 @@ if okMain then
   A = require("app")
   local function key(k) love.keypressed(k, k, false); love.keyreleased(k) end
   local function frame() love.update(1 / 60); love.draw() end
+  -- after random presses: no edit modes, pen, piano roll, menu or held buttons left over
+  local function resetUI()
+    while A.menu do key("z"); frame() end
+    for _, sc in pairs(A.screens) do if sc.editing then sc.editing = false end end
+    A.screens.instrument.pen = nil
+    local Roll = require("roll"); if Roll.on then Roll.close() end
+    A.held, A.menuEat, A.record = {}, false, false
+  end
   test("love.load + first frames", function()
     love.load(); for _ = 1, 5 do frame() end
     ok(stats.queued > 0, "audio queued")
+  end)
+  test("CPU guard (main.lua): overload thins the sound, calm brings it back", function()
+    if not A.cpuGuard then return end
+    local e = A.engine
+    e:setLoad(0)
+    A.cpu = 1.2; A.cpuGuard(); eq(e.load, 1, "over 85%: level 1")
+    A.cpuGuard(); eq(e.load, 2, "still over: level 2")
+    A.cpu = 0.3; for _ = 1, 7 do A.cpuGuard() end; eq(e.load, 2, "not yet calm")
+    A.cpuGuard(); eq(e.load, 1, "4 s calm: one step back")
+    e:setLoad(0); A.cpu = 0
+  end)
+  test("pattern grid: the text of a cell is exactly as wide as its column, at 1x and 2x", function()
+    for _, sc in ipairs({ 1, 2 }) do
+      A.makeGraphics(sc)
+      eq(A.gridFont:getWidth("... .. .. ... "), 14 * A.CW, "cell text width at " .. sc .. "x")
+      ok(A.CW <= 8, "character cell fits the 8-unit grid at " .. sc .. "x (" .. A.CW .. ")")
+    end
+    A.makeGraphics(1)
   end)
   test("play / stop the demo", function()
     key("return"); for _ = 1, 30 do frame() end; ok(A.engine.playing, "playing")
@@ -344,6 +506,7 @@ if okMain then
       end
       while A.menu do key("z"); frame() end
       if A.engine.playing then key("return"); frame() end
+      resetUI()
     end)
   end
   test("visited every screen", function() for _, s in ipairs(A.SCREENS) do ok(seen[s], s) end end)
@@ -353,6 +516,30 @@ if okMain then
     A.doUndo(); A.doRedo(); A.doUndo()
     assert(Song.deserialize(Song.serialize(A.song)))
   end)
+  test("edits while the song plays never stop the sound for an undo snapshot", function()
+    A.setSong(Song.demo(), nil); A.goScreen("mixer")
+    A.engine:play("song", 1)
+    local real, sync = Song.serialize, 0
+    Song.serialize = function(s, tick) if not tick then sync = sync + 1 end; return real(s, tick) end
+    -- the background snapshot finishes while nothing is edited
+    local n = 0
+    while A.snap.gen ~= A.editCount and n < 2000 do frame(); n = n + 1 end
+    eq(A.snap.gen, A.editCount, "snapshot ready after " .. n .. " frames")
+    local undo0 = #A.undo
+    key("x"); frame()                                                   -- tap A: edit mode
+    ok(A.screens.mixer.editing, "A starts edit mode")
+    for i = 1, 20 do key(i % 2 == 0 and "up" or "down"); frame() end   -- turn a mixer value step by step
+    key("z"); frame(); ok(not A.screens.mixer.editing, "B leaves edit mode")
+    eq(sync, 0, "no snapshot made in the middle of playing")
+    ok(#A.undo > undo0, "an undo step was made")
+    -- undo still restores the state from before the burst
+    local before = Song.deserialize(A.undo[undo0 + 1].data)
+    A.doUndo(); A.doUndo()
+    Song.serialize = real
+    ok(before, "snapshot is a valid song")
+    A.engine:stop(true)
+  end)
+
   test("save and load a song", function()
     assert(A.writeFile("songs/test.dsy", Song.serialize(A.song)))
     local s = assert(Song.deserialize(assert(love.filesystem.read("songs/test.dsy"))))
@@ -392,7 +579,7 @@ if okMain then
 
   print("lua: mouse")
   test("click header tabs switches screens", function()
-    for i, name in ipairs(A.SCREENS) do hclick(8 + (i - 1) * 84 + 40, 80); eq(A.screen, name, "screen") end
+    for i, name in ipairs(A.SCREENS) do hclick(8 + (i - 1) * (A.TAB_W + 4) + 30, 80); eq(A.screen, name, "screen") end
     ok(A.mouseUsed, "mouse mode on")
   end)
   test("scope click plays and stops the song", function()
@@ -448,10 +635,16 @@ if okMain then
     A.setSong(Song.demo(), nil); A.goScreen("pattern"); A.ch, A.col, A.chOff, A.row = 1, 1, 0, 0; frame()
     for _ = 1, 11 do key("w") end; frame()                 -- R1 x11
     eq(A.ch, 12, "track 12"); eq(A.chOff, 4, "view scrolled so track 12 is the last one shown")
-    key("x"); frame()                                       -- A stamps a note on track 12
+    key("x"); frame(); ok(A.screens.pattern.editing, "tap A: edit mode")
+    key("x"); frame()                                       -- A in edit mode stamps a note on track 12
     ok(A.song.patterns[A.patIdx].data[1][12].note, "note entered on track 12")
+    key("z"); frame(); ok(not A.screens.pattern.editing, "B leaves edit mode")
     for _ = 1, 5 do key("w") end; frame(); eq(A.ch, 1, "R1 wraps to track 1"); eq(A.chOff, 0)
-    for _ = 1, 15 do key("right") end; frame(); eq(A.ch, 4, "D-pad walks the fields into track 4")
+    A.row = 0
+    for _ = 1, 15 do key("right") end; frame()
+    eq(A.ch, 1, "left/right stay in the track"); eq(A.row, 3, "15 fields on = 3 rows down"); eq(A.col, 1)
+    key("left"); frame(); eq(A.row, 2, "left from the note goes back a row"); eq(A.col, 5, "to its parameter")
+    A.row = 0
     key("escape"); frame(); ok(A.menu, "MENU opens the pattern menu")
     local found = {}
     for _, it in ipairs(A.menu.items) do found[it.label:match("^(%S+)")] = true end
@@ -469,6 +662,74 @@ if okMain then
       if it.label:match("^Record ON") then for _ = 1, i - 1 do key("down") end; key("x"); break end
     end
     frame(); ok(A.record, "RECORD on from the pad menu"); A.record = false
+    -- (while RECORD is on the keyboard plays notes, so the test's last key release never reached the pad)
+    A.held, A.menuEat = {}, false
+  end)
+  test("pattern: edit mode (A), B leaves, X previews the row, effect list, A+B clears, Exit in the menu", function()
+    local P = A.screens.pattern
+    A.setSong(Song.demo(), nil); A.goScreen("pattern"); A.ch, A.col, A.row, A.chOff = 2, 1, 0, 0; P.editing = false; frame()
+    local pat = A.curPat()
+    key("x"); frame(); ok(P.editing, "tap A: edit mode")
+    local c = pat.data[1][2]
+    key("up"); frame(); ok(c.note, "up sets / raises the note")
+    local n1 = c.note
+    key("up"); frame(); eq(c.note, n1 + 1, "up: one semitone higher")
+    key("down"); frame(); eq(c.note, n1, "down: back")
+    key("right"); frame(); eq(A.col, 2, "right: next field (instrument)")
+    key("up"); frame(); ok(c.ins, "instrument set")
+    for _ = 1, 3 do key("right") end; frame(); eq(A.col, 5, "parameter field")
+    key("right"); frame(); eq(A.col, 1); eq(A.row, 1, "past the last field: next row")
+    key("z"); frame(); ok(not P.editing, "B leaves edit mode"); eq(A.screen, "pattern")
+    -- X: hold to hear the row (the note above when the row is empty)
+    A.row = 0
+    local on, off = A.engine.previewOn, A.engine.previewOff
+    local heard, stopped
+    A.engine.previewOn = function(e, ins, note, ...) heard = note; return on(e, ins, note, ...) end
+    A.engine.previewOff = function(e, ...) stopped = true; return off(e, ...) end
+    love.keypressed("s", "s", false); frame()
+    eq(heard, pat.data[1][2].note, "X held: the row's note sounds")
+    stopped = false
+    love.keyreleased("s", "s"); frame()
+    ok(stopped, "let go of X: it stops")
+    A.engine.previewOn, A.engine.previewOff = on, off
+    -- effect list on the effect letter
+    A.col = 4; key("x"); frame()
+    ok(A.menu and A.menu.title:match("EFFECTS"), "A on the effect letter: the effect list")
+    ok(A.menu.items[1].label:match("speed"), "with names: " .. A.menu.items[1].label)
+    key("down"); key("down"); key("x"); frame()
+    eq(pat.data[1][2].fx, "C", "picked effect C"); eq(A.col, 5, "the cursor goes to its value")
+    -- A+B clears a field
+    love.keypressed("x", "x", false); key("z"); love.keyreleased("x", "x"); frame()
+    eq(pat.data[1][2].fx, nil, "A+B: effect cleared")
+    -- the menu has Exit (asks first when there are unsaved changes)
+    P.editing = false
+    key("escape"); frame()
+    local last = A.menu.items[#A.menu.items]
+    eq(last.label, "Exit"); ok(A.menu.items[1].label:match("^Piano roll"), "first entry: the piano roll")
+    local quit = love.event.quit; local quitted = false
+    love.event.quit = function() quitted = true end
+    A.dirty = true; A.menu.sel = #A.menu.items; key("x"); frame()
+    ok(A.menu and A.menu.title:match("UNSAVED"), "unsaved changes: asks")
+    A.menu.sel = 2; key("x"); frame(); ok(quitted, "Exit without saving quits")
+    love.event.quit = quit
+  end)
+  test("piano roll: open from the menu, D-pad moves, A puts and removes notes, B goes back", function()
+    local Roll = require("roll")
+    A.setSong(Song.demo(), nil); A.goScreen("pattern"); A.ch, A.row = 3, 0; frame()
+    Roll.open(); frame(); ok(Roll.on, "open")
+    Roll.pitch = 50; A.row = 4
+    key("x"); frame()
+    eq(A.curPat().data[5][3].note, 50, "A: a note at the cursor")
+    key("up"); frame(); eq(Roll.pitch, 51, "up: pitch")
+    love.keypressed("x", "x", false); key("down"); love.keyreleased("x", "x"); frame()
+    eq(A.curPat().data[5][3].note, 49, "hold A + down: the note moves down")
+    love.keypressed("x", "x", false); key("right"); love.keyreleased("x", "x"); frame()
+    eq(A.curPat().data[6][3].note, 49, "hold A + right: later"); eq(A.curPat().data[5][3].note, nil); eq(A.row, 5)
+    Roll.pitch = 49; key("x"); frame(); eq(A.curPat().data[6][3].note, nil, "A on the note: removed")
+    local notes = Roll.notes(); ok(type(notes) == "table")
+    key("right"); key("left"); frame(); eq(A.row, 5)
+    key("z"); frame(); ok(not Roll.on, "B: back to the pattern"); eq(A.screen, "pattern")
+    A.bigUI = true; Roll.open(); frame(); Roll.close(); A.bigUI = false; frame()
   end)
   test("pattern: track strip and Shift+wheel scroll the tracks with the mouse", function()
     A.ch, A.chOff = 1, 0; frame()
@@ -578,7 +839,10 @@ if okMain then
     drag(rx, 398, px(4 * q) + 20, 398); eq(A.song.instruments[1].fr, 8000, "filter release, not amp release")
     -- the Brick: envelope tab + ATTACK with the D-pad
     I.envTab = "amp"; I.sel = "envA"; local a0 = A.song.instruments[1].a
-    key("right"); frame(); eq(A.song.instruments[1].a, a0 + 10, "attack +10 ms")
+    key("right"); frame(); eq(A.song.instruments[1].a, a0, "outside edit mode the D-pad only moves")
+    I.sel = "envA"; key("x"); frame(); ok(I.editing, "tap A: edit mode")
+    key("up"); frame(); eq(A.song.instruments[1].a, a0 + 10, "edit mode: up = attack +10 ms")
+    key("z"); frame(); ok(not I.editing, "B leaves edit mode")
     I.envTab = "amp"; frame()
   end)
   test("instrument: modulation animates knobs, wavetable views, filter, FM feedback and a ghost envelope", function()
@@ -649,10 +913,11 @@ if okMain then
     eq(A.song.instruments[1].mx.amt[1][1], 70, "ring dragged up 20: LFO 1 > WT POS +70")
     eq(A.song.instruments[1].wtPos, 20, "the knob value stays")
     A.doUndo(); eq(A.song.instruments[1].mx.amt[1][1], 50, "undo")
-    -- the Brick: hold B + left/right on POSITION = amount, B alone = paste on release (not when used)
+    -- the Brick: hold B + up/down on POSITION = amount (B is not "back" when it was used with the D-pad)
     I.sel = "wtPos"; it = A.song.instruments[1]; A.insClip = nil
-    love.keypressed("z", "z"); key("right"); key("right"); love.keyreleased("z", "z"); frame()
-    eq(A.song.instruments[1].mx.amt[1][1], 60, "B + right x2: +10")
+    love.keypressed("z", "z"); key("up"); key("up"); love.keyreleased("z", "z"); frame()
+    eq(A.song.instruments[1].mx.amt[1][1], 60, "B + up x2: +10")
+    eq(A.screen, "instrument", "B used with the D-pad stays on the screen")
     -- right-click on CUTOFF (filter page): the source menu; pick LFO 2 -> a new route
     I.slot = "filter"; frame()
     click(304, 396 - 20, 2)                                      -- CUTOFF knob (editor drawn 20 px higher)
@@ -707,7 +972,7 @@ if okMain then
     e:previewOn(1, 48)
     local L, R = {}, {}
     local lv = {}
-    for _ = 1, 40 do e:mix(L, R, 256); lv[math.floor(v.env * 20 + 0.5)] = true end
+    for _ = 1, 40 do e:mix(L, R, 256); lv[math.floor(v.c.env * 20 + 0.5)] = true end
     local n = 0; for _ in pairs(lv) do n = n + 1 end
     ok(n >= 2, "the sustain level moves with the LFO (" .. n .. ")")
     ok(v.active, "still playing (sustain modulated, not ended)")
@@ -731,10 +996,10 @@ if okMain then
   test("instrument: VA wave buttons and oscillator tabs (mouse)", function()
     local I = A.screens.instrument
     A.song.instruments[1].osc = "va"; I.vaTab = 1; frame()
-    click(274 + 3 * 57 + 20, 356); eq(A.song.instruments[1].oscs[1].wave, "saw", "SAW")
-    click(274 + 5 * 57 + 20, 356); eq(A.song.instruments[1].oscs[1].wave, "sine", "SIN")
+    click(274 + 3 * 50 + 20, 356); eq(A.song.instruments[1].oscs[1].wave, "saw", "SAW")
+    click(274 + 5 * 50 + 20, 356); eq(A.song.instruments[1].oscs[1].wave, "sine", "SIN")
     click(440 + 2 * 38 + 10, 312); frame(); eq(I.vaTab, 3, "tab 3")
-    click(274 + 3 * 57 + 20, 356); eq(A.song.instruments[1].oscs[3].wave, "saw", "osc 3 SAW")
+    click(274 + 3 * 50 + 20, 356); eq(A.song.instruments[1].oscs[3].wave, "saw", "osc 3 SAW")
     ok(A.song.instruments[1].oscs[3].on, "picking a wave switches the oscillator on")
     I.vaTab = 1
   end)
@@ -743,8 +1008,8 @@ if okMain then
     A.song.instruments[1].osc = "va"; I.envTab = "amp"
     I.sel = "module"; frame()
     key("down"); frame(); eq(I.sel, "vaTab", "first VA control: the oscillator tab")
-    for _ = 1, 15 do key("down"); frame() end
-    eq(I.sel, "envR", "16 downs from MODULE reach RELEASE")
+    for _ = 1, 16 do key("down"); frame() end
+    eq(I.sel, "envR", "17 downs from MODULE reach RELEASE (VA has DRAW too)")
     key("down"); frame(); eq(I.sel, "patch", "then wrap to PRESET")
     eq(I.browse, "factory", "PATCH MEMORY turns into the preset browser")
     key("down"); frame(); eq(I.sel, "layer"); eq(I.browse, "song", "and back to the instruments")
@@ -759,21 +1024,20 @@ if okMain then
     key("down"); key("x"); frame()
     eq(A.song.instruments[1].osc, "wt", "VA -> WAVETABLE")
     ok(not A.menu, "menu closed")
-    key("right"); frame(); eq(A.song.instruments[1].osc, "add", "right: ADDITIVE")
-    key("right"); frame(); eq(A.song.instruments[1].osc, "fm", "right: FM")
-    key("right"); key("right"); frame(); eq(A.song.instruments[1].osc, "va", "SAMPLE, then wraps to VA")
+    key("x"); frame(); key("down"); key("x"); frame(); eq(A.song.instruments[1].osc, "add", "list again: ADDITIVE")
+    key("x"); frame(); key("up"); key("up"); key("x"); frame(); eq(A.song.instruments[1].osc, "va", "back to VA")
     key("down"); frame(); eq(I.sel, "vaTab")
-    key("right"); key("right"); frame(); eq(I.vaTab, 3, "right x2: oscillator 3")
-    key("down"); key("down"); frame(); eq(I.sel, "oscOn")
-    key("right"); frame(); ok(A.song.instruments[1].oscs[3].on, "oscillator 3 on")
+    key("x"); key("x"); frame(); eq(I.vaTab, 3, "A x2 on the tabs: oscillator 3")
+    key("down"); key("down"); key("down"); frame(); eq(I.sel, "oscOn")
+    key("x"); frame(); ok(A.song.instruments[1].oscs[3].on, "A switches oscillator 3 on")
     I.vaTab = 1
-    I.sel = "envTab"; key("right"); frame(); eq(I.envTab, "filter", "FILTER envelope tab")
+    I.sel = "envTab"; key("x"); frame(); eq(I.envTab, "filter", "A: FILTER envelope tab")
     I.slot = "filter"
     local list = I.params(A.song.instruments[1])
     local has = false
     for _, id in ipairs(list) do if id == "cut" then has = true end end
     ok(has, "the FILTER rack slot puts CUTOFF in the D-pad list")
-    I.sel = "cut"; key("left"); frame(); eq(A.song.instruments[1].cut, 99, "cutoff down with the D-pad")
+    I.sel = "cut"; key("x"); key("down"); key("z"); frame(); eq(A.song.instruments[1].cut, 99, "edit mode: cutoff down")
     I.envTab = "amp"; I.slot = "osc"
     for _ = 1, 10 do A.doUndo() end
   end)
@@ -781,34 +1045,105 @@ if okMain then
     local I = A.screens.instrument
     A.setSong(Song.demo(), nil); A.goScreen("instrument"); A.ins = 1; I.layer = 1; I.slot = "osc"
     I.sel = "rack"; frame()
-    key("right"); frame(); eq(I.slot, "filter", "right: the FILTER slot")
-    key("x"); frame(); ok(A.menu and A.menu.title:match("FILTER"), "tap A: what can go in the slot")
+    key("x"); frame(); ok(I.editing, "A on the RACK: edit mode")
+    key("up"); frame(); eq(I.slot, "filter", "up: the FILTER slot")
+    key("x"); frame(); ok(A.menu and A.menu.title:match("FILTER"), "A again: what can go in the slot")
     key("down"); key("x"); frame()
     eq(A.song.instruments[1].fon, true, "filter loaded"); eq(A.song.instruments[1].ftype, "hp", "as HP")
-    key("right"); frame(); eq(I.slot, "fx1")
+    key("up"); frame(); eq(I.slot, "fx1")
     key("x"); frame(); ok(A.menu and A.menu.title:match("EFFECT SLOT 1"), "effect slot menu")
     for _ = 1, 7 do key("down") end; key("x"); frame()
     eq(A.song.instruments[1].afx[1].type, "reverb", "REVERB loaded in FX 1")
+    key("z"); frame(); ok(not I.editing, "B leaves edit mode"); eq(A.screen, "instrument")
     key("down"); frame(); eq(I.sel, "fxType")
     key("down"); frame(); eq(I.sel, "fxMix")
-    key("right"); frame(); eq(A.song.instruments[1].afx[1].mix, Song.AFX_DEFAULTS.reverb[1] + 1, "MIX +1")
-    I.sel = "rack"; key("x"); frame()
+    key("x"); key("up"); key("z"); frame(); eq(A.song.instruments[1].afx[1].mix, Song.AFX_DEFAULTS.reverb[1] + 1, "MIX +1")
+    I.sel = "rack"; key("x"); key("x"); frame()
     for _ = 1, 13 do key("down") end; key("x"); frame()
     eq(A.song.instruments[1].afx[2].type, "reverb", "moved right into FX 2"); eq(A.song.instruments[1].afx[1].type, "off")
     eq(I.slot, "fx2", "the rack follows the effect")
+    key("z"); frame()
     key("escape"); frame(); ok(A.menu, "MENU")
     for _ = 1, 4 do key("down") end; key("x"); frame()
     eq(A.song.instruments[1].afx[2].type, "off", "MENU: unload the slot")
-    -- LFO 1 and the matrix: LFO 1 -> CUTOFF
+    -- LFO 1 and the matrix: LFO 1 -> CUTOFF (values change in edit mode)
     I.slot = "lfo1"; I.sel = "lfoWave"; frame()
-    key("right"); frame(); eq(A.song.instruments[1].lfos[1].wave, "tri", "LFO wave TRI"); ok(A.song.instruments[1].lfos[1].on, "loaded")
+    I.editing = true; key("up"); I.editing = false; frame()
+    eq(A.song.instruments[1].lfos[1].wave, "tri", "LFO wave TRI"); ok(A.song.instruments[1].lfos[1].on, "loaded")
     I.slot = "matrix"; I.mxRow, I.mxCol = 1, 2; I.sel = "mxCol"; frame()
-    key("right"); frame(); eq(I.mxCol, 3)
+    I.editing = true; key("up"); I.editing = false; frame(); eq(I.mxCol, 3)
     key("down"); key("down"); key("down"); frame(); eq(I.sel, "mxAmt")
-    love.keypressed("x", "x"); key("right"); love.keyreleased("x", "x"); frame()
+    I.editing = true
+    love.keypressed("x", "x"); key("up"); love.keyreleased("x", "x"); frame()
+    I.editing = false
     eq(A.song.instruments[1].mx.amt[1][3], 10, "LFO 1 -> CUTOFF +10 (A held = big step)")
     eq(A.song.instruments[1].mx.dst[3], "cut")
     I.slot = "osc"
+  end)
+  test("instrument: draw the VA wave with the pad (A opens the pen, D-pad + A draw, Y tools, X hears C-3, B done)", function()
+    local I = A.screens.instrument
+    A.setSong(Song.demo(), nil); A.goScreen("instrument"); A.ins = 1; I.layer = 1; I.slot = "osc"
+    local it = A.song.instruments[1]
+    it.osc = "va"; it.oscs[1].wave = "saw"; it.oscs[1].on = true; I.vaTab = 1
+    I.sel = "vaDraw"; frame()
+    key("x"); frame(); ok(I.pen, "A on DRAW: the pen")
+    eq(it.oscs[1].wave, "draw", "the oscillator plays its drawn wave"); eq(#it.oscs[1].table, Song.DRAW_N)
+    ok(it.oscs[1].table[2] < it.oscs[1].table[40], "starts as the saw it was")
+    for _ = 1, 8 do key("up") end
+    key("x"); frame(); eq(it.oscs[1].table[1], math.min(1, it.oscs[1].table[1]), "A puts a point")
+    local y = I.pen.y
+    love.keypressed("x", "x", false); for _ = 1, 5 do key("right") end; love.keyreleased("x", "x"); frame()
+    eq(I.pen.x, 6); for i = 1, 6 do ok(math.abs(it.oscs[1].table[i] - y) < 1e-9, "hold A + right draws a line " .. i) end
+    key("a"); frame(); ok(A.menu and A.menu.title:match("WAVE TOOLS"), "Y: wave tools")
+    A.menu.sel = 4; key("x"); frame()                             -- fade in
+    eq(it.oscs[1].table[1], 0, "fade in starts at 0")
+    key("a"); frame(); A.menu.sel = 1; key("x"); frame()          -- normalize
+    local m = 0; for i = 1, Song.DRAW_N do m = math.max(m, math.abs(it.oscs[1].table[i])) end
+    ok(math.abs(m - 1) < 1e-9, "normalized")
+    love.keypressed("s", "s", false); frame()
+    local v = A.engine.voices[Song.NUM_CH + 1]
+    ok(v.active, "X: preview"); eq(v.note, 36, "on C-3")
+    love.keyreleased("s", "s"); frame()
+    key("z"); frame(); ok(not I.pen, "B: done"); eq(A.screen, "instrument", "B leaves the pen, not the screen")
+    A.setBig(true); I.openDraw(); frame(); I.closeDraw(); A.setBig(false); frame()
+    for _ = 1, 10 do A.doUndo() end
+  end)
+  test("A acts, B goes back on every screen (B leaves edit mode first, A+B resets)", function()
+    A.screens.sampler.col = 1
+    for _, name in ipairs({ "instrument", "mixer", "song", "sampler", "monitor" }) do
+      A.goScreen(name); A.screens[name].editing = false; frame()
+      key("z"); frame(); eq(A.screen, "pattern", "B on " .. name .. ": back to the pattern")
+    end
+    local M = A.screens.mixer
+    A.goScreen("mixer"); M.strip, M.param = 1, 1; frame()
+    A.song.tracks[1].vol = 20
+    local ps = M.params and M.params() or nil
+    key("x"); frame(); ok(M.editing, "A: edit mode on the mixer")
+    key("z"); frame(); ok(not M.editing, "B leaves it"); eq(A.screen, "mixer")
+    -- A+B resets the selected value
+    love.keypressed("x", "x", false); key("z"); love.keyreleased("x", "x"); frame()
+    eq(A.screen, "mixer", "A+B is not back")
+    local S = A.screens.song
+    A.goScreen("song"); S.col = 1; A.ordIdx = 1; frame()
+    local n = #A.song.order
+    love.keypressed("x", "x", false); key("z"); love.keyreleased("x", "x"); frame()
+    eq(#A.song.order, n - 1, "A+B deletes the order entry"); eq(A.screen, "song")
+    A.doUndo()
+  end)
+  test("Brick LED buttons: raw joystick buttons outside the controller mapping turn pages", function()
+    local fake = {
+      getID = function() return 99 end, isGamepad = function() return true end, getName = function() return "fake" end,
+      getButtonCount = function() return 15 end,
+      getGamepadMapping = function(_, inp)
+        local map = { a = 1, b = 2, x = 3, y = 4, leftshoulder = 5, rightshoulder = 6, back = 7, start = 8, guide = 9,
+          dpup = 10, dpdown = 11, dpleft = 12, dpright = 13 }
+        if map[inp] then return "button", map[inp] end
+      end,
+    }
+    A.goScreen("pattern"); A.ch, A.chOff = 1, 0; frame()
+    love.joystickpressed(fake, 15); frame(); ok(A.ch > 8, "the second free button: next page (" .. A.ch .. ")")
+    love.joystickpressed(fake, 14); frame(); ok(A.ch <= 8, "the first free button: previous page")
+    love.joystickpressed(fake, 3); frame()
   end)
   test("instrument: RACK with the mouse - open slots, drag FX tiles to swap, matrix cells", function()
     local I = A.screens.instrument
@@ -874,7 +1209,7 @@ if okMain then
   end)
   test("instrument: MENU (Brick) -> factory preset, user preset saved in the song", function()
     local I = A.screens.instrument
-    A.setSong(Song.demo(), nil); A.goScreen("instrument"); A.ins = 5; I.layer = 1; frame()
+    A.setSong(Song.demo(), nil); A.goScreen("instrument"); A.ins = 5; I.layer = 1; I.sel = "module"; frame()
     key("escape"); frame(); ok(A.menu, "MENU opens the instrument menu")
     key("down"); key("x"); frame(); ok(A.menu and A.menu.title:match("FACTORY"), "factory presets")
     key("x"); frame(); ok(A.menu and A.menu.title:match("BASS"), "BASS category")
@@ -905,18 +1240,20 @@ if okMain then
     A.song.instruments[4].name = "My Sound"                  -- a sound of its own: browsing starts at the top
     I.sel = "layer"; I.browse = "song"; frame()
     key("up"); frame(); eq(I.sel, "patch", "PRESET is the top control"); eq(I.browse, "factory")
-    key("right"); frame(); eq(A.song.instruments[4].name, "Sub Bass", "right: first preset")
+    key("x"); frame(); ok(I.editing, "A on PRESET: browse mode")
+    key("up"); frame(); eq(A.song.instruments[4].name, "Sub Bass", "up: first preset")
     ok(A.engine.voices[Song.NUM_CH + 1].active, "it plays a short preview")
-    key("right"); frame(); eq(A.song.instruments[4].name, "Saw Bass", "right: next preset")
-    love.keypressed("x", "x"); key("right"); love.keyreleased("x", "x"); frame()
-    eq(A.song.instruments[4].name, "Saw Lead", "A+right: next category (LEAD)")
-    love.keypressed("x", "x"); key("left"); love.keyreleased("x", "x"); frame()
-    eq(A.song.instruments[4].name, "Sub Bass", "A+left: back to the start of BASS")
-    key("left"); frame(); eq(A.song.instruments[4].name, "Full Orchestra", "left from the first preset wraps to the last")
-    key("x"); frame(); ok(A.menu and A.menu.title:match("CATEGORIES"), "tap A: category list")
+    key("up"); frame(); eq(A.song.instruments[4].name, "Saw Bass", "up: next preset")
+    love.keypressed("x", "x"); key("up"); love.keyreleased("x", "x"); frame()
+    eq(A.song.instruments[4].name, "Saw Lead", "A+up: next category (LEAD)")
+    love.keypressed("x", "x"); key("down"); love.keyreleased("x", "x"); frame()
+    eq(A.song.instruments[4].name, "Sub Bass", "A+down: back to the start of BASS")
+    key("down"); frame(); eq(A.song.instruments[4].name, "Full Orchestra", "down from the first preset wraps to the last")
+    key("x"); frame(); ok(A.menu and A.menu.title:match("CATEGORIES"), "A again: category list")
     for _ = 1, 4 do key("down") end; key("x"); frame()
     eq(A.song.instruments[4].name, "Tubular Bell", "BELL category starts at Tubular Bell")
     A.doUndo(); eq(A.song.instruments[4].name, "Full Orchestra", "every preset change is one undo step")
+    key("z"); frame(); ok(not I.editing, "B leaves browse mode")
     for _ = 1, 60 do frame() end
   end)
   test("preset browser: mouse - tabs, click a preset, next/prev buttons, user presets", function()
@@ -937,8 +1274,14 @@ if okMain then
   test("FM module (Brick): algorithm drop-down fills the operator matrix, D-pad edits operators and cells", function()
     local I = A.screens.instrument
     A.setSong(Song.demo(), nil); A.goScreen("instrument"); A.ins = 2; I.layer = 1; I.slot = "osc"; frame()
-    I.sel = "module"; frame()
-    while A.song.instruments[2].osc ~= "fm" do key("right"); frame() end
+    I.sel = "module"; I.editing = false; frame()
+    -- values change in edit mode: A, up/down, B
+    local function ed(d, n) I.editing = true; for _ = 1, n or 1 do key(d) end; I.editing = false; frame() end
+    key("x"); frame(); ok(A.menu, "A: MODULE list")
+    local mi
+    for i, item in ipairs(A.menu.items) do if item.label:find("FM") then mi = i end end
+    ok(mi, "FM in the list: " .. A.menu.items[1].label)
+    A.menu.sel = mi; key("x"); frame(); eq(A.song.instruments[2].osc, "fm", "FM picked from the list")
     key("down"); frame(); eq(I.sel, "fmAlgo", "first FM control: ALGORITHM")
     key("x"); frame(); ok(A.menu, "tap A: algorithm list")
     for _ = 1, 4 do key("down") end; key("x"); frame()            -- 5: 4>3>2>1
@@ -947,16 +1290,16 @@ if okMain then
     eq(it.fmOut[1], 100); eq(it.fmOut[2], 0)
     eq(#I.fmGraph(282, 118, it), 4, "four operators in the routing graph")
     key("down"); frame(); eq(I.sel, "fmOp")
-    key("right"); key("right"); key("right"); frame(); eq(I.fmOp, 4, "OPERATOR 4")
-    key("down"); key("right"); frame(); eq(it.fmOps[4].wave, "tri", "op 4 wave")
-    key("down"); key("right"); frame(); eq(it.fmOps[4].ratio, 1.5, "op 4 ratio")
+    key("x"); key("x"); key("x"); frame(); eq(I.fmOp, 4, "A x3 on the operator tabs: OPERATOR 4")
+    key("down"); frame(); I.editing = true; key("up"); I.editing = false; frame(); eq(it.fmOps[4].wave, "tri", "op 4 wave")
+    key("down"); frame(); I.editing = true; key("up"); I.editing = false; frame(); eq(it.fmOps[4].ratio, 1.5, "op 4 ratio")
     for _ = 1, 5 do key("down") end; frame(); eq(I.sel, "fmR")
     key("down"); frame(); eq(I.sel, "fmCol")
-    for _ = 1, 3 do key("right") end; frame(); eq(I.fmCol, 4, "column 4 = op 4's own column")
+    ed("up", 3); eq(I.fmCol, 4, "column 4 = op 4's own column")
     key("down"); frame(); eq(I.sel, "fmAmt")
-    for _ = 1, 3 do key("right") end; frame(); eq(it.fmMx[4][4], 3, "feedback on op 4")
-    I.sel = "fmCol"; for _ = 1, 5 do key("right") end; frame(); eq(I.fmCol, 9, "OUT column")
-    I.sel = "fmAmt"; love.keypressed("x", "x"); key("right"); love.keyreleased("x", "x"); frame()
+    ed("up", 3); eq(it.fmMx[4][4], 3, "feedback on op 4")
+    I.sel = "fmCol"; ed("up", 5); eq(I.fmCol, 9, "OUT column")
+    I.sel = "fmAmt"; I.editing = true; love.keypressed("x", "x"); key("up"); love.keyreleased("x", "x"); I.editing = false; frame()
     eq(it.fmOut[4], 10, "op 4 to the output (A held = big step)")
     local e = Engine.new(A.song, 22050)
     e:trigger(e.voices[1], 2, 48, 48)
@@ -983,7 +1326,7 @@ if okMain then
     local it = s.instruments[1]
     it.osc, it.a, it.d, it.s, it.r = "fm", 0, 0, 100, 50
     Song.defaultFm(it); it.fmMx[2][1] = 0
-    local e = Engine.new(s, 22050)
+    local e = Engine.new(s, 22050, { lua = true })      -- renders with the Lua renderVoice directly
     local function render(n)
       local v = e.voices[1]
       e:trigger(v, 1, 48, 64)
@@ -1044,16 +1387,18 @@ if okMain then
     key("2"); key("2"); frame(); eq(I.layer, 2)
     ok(not (A.song.instruments[1].layers and A.song.instruments[1].layers[2]), "looking at a layer does not create it")
     key("down"); frame(); eq(I.sel, "on", "LAYER ON control")
-    key("right"); frame()
+    key("x"); frame()
     local ly = A.song.instruments[1].layers[2]
-    ok(ly and ly.on, "layer 2 switched on with the D-pad")
+    ok(ly and ly.on, "A switches layer 2 on")
     key("down"); frame()                                   -- KEY LO
-    for _ = 1, 4 do love.keypressed("x", "x"); key("right"); love.keyreleased("x", "x") end  -- hold A: octave steps
-    frame(); eq(ly.keyLo, 48, "KEY LO = C-4 with A+right x4")
-    key("down"); key("left"); frame(); eq(ly.keyHi, Song.MAX_NOTE - 1, "KEY HI down one")
+    key("x"); frame(); ok(I.editing, "A: edit mode")
+    for _ = 1, 4 do love.keypressed("x", "x"); key("up"); love.keyreleased("x", "x") end  -- hold A: octave steps
+    frame(); eq(ly.keyLo, 48, "KEY LO = C-4 with A+up x4")
+    key("right"); key("down"); frame(); eq(ly.keyHi, Song.MAX_NOTE - 1, "right: KEY HI (still editing), down one")
+    key("z"); frame(); ok(not I.editing)
     for _ = 1, 4 do key("down") end; frame(); eq(I.sel, "rack", "RACK of layer 2")
     key("down"); frame(); eq(I.sel, "module", "MODULE of layer 2")
-    key("right"); frame(); eq(ly.osc, "wt", "layer 2 module changed")
+    key("x"); frame(); key("down"); key("x"); frame(); eq(ly.osc, "wt", "layer 2 module changed")
     eq(A.song.instruments[1].osc, "va", "layer 1 keeps its module")
     eq(A.song.instruments[1].name, Song.demo().instruments[1].name, "a layer's module does not rename the instrument")
     for _ = 1, 20 do A.doUndo() end
@@ -1079,14 +1424,14 @@ if okMain then
     local pv = A.engine.voices[Song.NUM_CH + 1]
     eq(A.last.note, 40, "E-3 clicked"); ok(pv.active and pv.note == 40, "the preview voice plays E-3")
     love.mousemoved(703 + 4.5 * kw, ky + DY); frame(); eq(A.last.note, 43, "drag to G-3 plays it")
-    love.mousereleased(703 + 4.5 * kw, ky + DY, 1); frame(); ok(pv.stage == 4 or not pv.active, "released")
+    love.mousereleased(703 + 4.5 * kw, ky + DY, 1); frame(); ok(pv.c.stage == 4 or not pv.active, "released")
     -- black key: C#3 sits on the border of C and D, in the upper part
     click(703 + kw, A.H - 50 - 66 + 9 + 10); eq(A.last.note, 37, "C#3 (black key)")
     -- the Brick: hold Y, right = next semitone, up = octave up
-    love.keypressed("a", "a"); frame(); ok(pv.active and pv.stage < 4, "Y plays")
+    love.keypressed("a", "a"); frame(); ok(pv.active and pv.c.stage < 4, "Y plays")
     key("right"); eq(A.last.note, 38, "Y + right: one semitone up")
     key("up"); eq(A.last.note, 50, "Y + up: an octave up"); eq(I.sel, "rack", "the control did not move")
-    love.keyreleased("a", "a"); frame(); ok(pv.stage == 4 or not pv.active, "Y released stops it")
+    love.keyreleased("a", "a"); frame(); ok(pv.c.stage == 4 or not pv.active, "Y released stops it")
     love.draw(); eq(I.pianoBase, 3, "D-4 still on the keyboard")
     A.last.note = 80; love.draw(); ok(I.pianoBase * 12 <= 80 and 80 < (I.pianoBase + 2) * 12, "the keyboard follows the note")
     A.last.note = 48
@@ -1110,13 +1455,13 @@ if okMain then
     local peak = 0
     for i = 1, 512 do peak = math.max(peak, math.abs(L[i])) end
     ok(peak > 0.01, "layer voices sound")
-    e:release(v); ok(v.sub[1].stage == 4, "note off releases the layer voices too")
+    e:release(v); ok(v.sub[1].c.stage == 4, "note off releases the layer voices too")
     it.on = false
     e:trigger(v, 1, 40, 64)
     ok(v.active and v.ins == l3 and v.nsub == 0, "layer 1 off: layer 3 plays as the main voice")
     l3.velLo = 0; it.on = true
     e:trigger(v, 1, 40, 64)
-    v.ins = it; v.stage = 0; v.active = false              -- layer 1 dies early (a short sound)
+    v.ins = it; v.c.stage = 0; v.active = false              -- layer 1 dies early (a short sound)
     ok(Engine.alive(v), "the note is alive while a layer voice still sounds")
   end)
   test("engine: filter types and models, drive, key tracking stay stable", function()
@@ -1151,13 +1496,13 @@ if okMain then
     local L, R = {}, {}
     local seen = {}
     for b = 1, 30 do
-      local p0 = v.ph[1]; e:mix(L, R, 512)
-      local d = (v.ph[1] - p0) % 1
+      local p0 = v.c.ph[1]; e:mix(L, R, 512)
+      local d = (v.c.ph[1] - p0) % 1
       seen[math.floor(d * 100 + 0.5)] = true
     end
     local n = 0; for _ in pairs(seen) do n = n + 1 end
     ok(n >= 2, "the pitch changes with the LFO")
-    ok(v.nroutes == 1, "one route")
+    ok(v.c.nroutes == 1, "one route")
     -- every source and destination runs
     for i, src in ipairs(Song.MX_SOURCES) do
       it.mx.src[1] = src
@@ -1238,8 +1583,8 @@ if okMain then
     ok(it.layers[2].on and it.layers[2].vol < it.vol, "layer volumes are a share of layer 1")
     -- the category menu reaches the new categories with the D-pad
     local I = A.screens.instrument
-    A.setSong(Song.demo(), nil); A.goScreen("instrument"); A.ins = 3; I.layer = 1; I.sel = "patch"; I.browse = "factory"; frame()
-    key("x"); frame(); ok(A.menu and A.menu.title:match("CATEGORIES"), "category list")
+    A.setSong(Song.demo(), nil); A.goScreen("instrument"); A.ins = 3; I.layer = 1; I.sel = "patch"; I.browse = "factory"; I.editing = false; frame()
+    key("x"); key("x"); frame(); ok(A.menu and A.menu.title:match("CATEGORIES"), "category list (A, A)")
     for _ = 1, 14 do key("down") end; key("x"); frame()
     eq(A.song.instruments[3].name, "Abyss", "SOUNDSCAPE starts at Abyss")
     for _ = 1, 30 do frame() end
@@ -1268,8 +1613,8 @@ if okMain then
     end
     -- the category menu reaches the synthwave categories with the D-pad
     local I = A.screens.instrument
-    A.setSong(Song.demo(), nil); A.goScreen("instrument"); A.ins = 3; I.layer = 1; I.sel = "patch"; I.browse = "factory"; frame()
-    key("x"); frame(); ok(A.menu and A.menu.title:match("CATEGORIES"), "category list")
+    A.setSong(Song.demo(), nil); A.goScreen("instrument"); A.ins = 3; I.layer = 1; I.sel = "patch"; I.browse = "factory"; I.editing = false; frame()
+    key("x"); key("x"); frame(); ok(A.menu and A.menu.title:match("CATEGORIES"), "category list (A, A)")
     for _ = 1, 15 do key("down") end; key("x"); frame()
     eq(A.song.instruments[3].name, "Outrun Bass", "SW BASS starts at Outrun Bass")
     for _ = 1, 30 do frame() end
@@ -1397,8 +1742,12 @@ if okMain then
     key("w"); frame(); eq(S.col, 2, "R1: settings")
     for _ = 1, 7 do key("down"); frame() end
     eq(S.sel, 8, "GENRE is the last setting")
-    key("right"); frame(); eq(A.song.genre, Song.GENRES[2], "right: next genre")
-    key("left"); key("left"); frame(); eq(A.song.genre, Song.GENRES[#Song.GENRES], "left wraps")
+    key("up"); frame(); eq(S.sel, 7, "outside edit mode up/down choose the setting")
+    key("down"); frame()
+    S.editing = true                                         -- (reached from another setting in edit mode)
+    key("up"); frame(); eq(A.song.genre, Song.GENRES[2], "edit mode: up = next genre")
+    key("down"); key("down"); frame(); eq(A.song.genre, Song.GENRES[#Song.GENRES], "down wraps")
+    key("z"); frame(); ok(not S.editing, "B leaves edit mode")
     key("x"); frame(); ok(A.menu and A.menu.title:match("GENRE"), "tap A: genre list")
     for _ = 1, 3 do key("down") end; key("x"); frame()
     eq(A.song.genre, "Synthwave", "picked from the list")
@@ -1478,12 +1827,13 @@ if okMain then
       while A.menu do hclick(2, 760) end
       if A.engine.playing then A.engine:stop(true) end
       assert(Song.deserialize(Song.serialize(A.song)), "song still valid")
+      resetUI()
     end)
   end
 
   ---------------------------------------------------------------- transport + keyboard recording
   print("lua: transport and recording")
-  local function tbtn(i, b) hclick(8 + 6 * 84 + 6 + (i - 1) * 32 + 14, 80, b) end   -- 1 rew 2 play 3 pause 4 stop 5 fwd 6 rec
+  local function tbtn(i, b) hclick(8 + #A.SCREENS * (A.TAB_W + 4) + 6 + (i - 1) * 32 + 14, 80, b) end   -- 1 rew 2 play 3 pause 4 stop 5 fwd 6 rec
   test("transport: play, pause, resume, stop", function()
     A.setSong(Song.demo(), nil); A.goScreen("pattern"); A.engine:stop(true); A.paused = nil; frame()
     tbtn(2); ok(A.engine.playing, "playing")
@@ -1544,7 +1894,9 @@ if okMain then
     A.col = 1; A.row = 0; key("a"); ok(not A.engine.playing, "A key (Y button) ignored while recording")
     key("`"); ok(not A.record, "record off")
     A.setSong(Song.new(), nil); A.row, A.ch, A.col = 0, 1, 1
-    key("x"); ok(Song.getCell(A.curPat(), 0, 1).note, "X works as the A button again (stamp)")
+    key("x"); ok(A.screens.pattern.editing, "X works as the A button again (edit mode)")
+    key("x"); ok(Song.getCell(A.curPat(), 0, 1).note, "and A stamps a note")
+    key("z"); ok(not A.screens.pattern.editing)
   end)
   test("record: other screens keep the Brick keys", function()
     tbtn(6); A.goScreen("instrument"); A.ins = 1; frame()
@@ -1598,6 +1950,116 @@ if okMain then
     A.goScreen("pattern"); love.draw(); eq(A.screens.pattern.visibleTracks(), 8, "8 tracks at 1024")
   end)
 
+  ---------------------------------------------------------------- Brick layout (2x)
+  local function selectWith(d) love.keypressed("tab", "tab", false); key(d); love.keyreleased("tab"); frame() end
+  test("Brick layout: BRICK button, 512x384 at 2x, SELECT + D-pad pages tracks on the pad", function()
+    A.goScreen("pattern"); frame()
+    hclick(940, 80)                                         -- desktop header: BRICK
+    ok(A.bigUI, "switched to the Brick layout"); frame()
+    eq(A.W, 512, "layout width"); eq(A.fullH, 384, "layout height"); eq(A.uiScale, 2, "drawn at 2x")
+    eq(A.screens.pattern.visibleTracks(), 4, "4 tracks a page")
+    A.ch, A.col = 1, 1; frame()
+    selectWith("right")
+    eq(A.screen, "pattern", "SELECT used with the D-pad keeps the screen"); eq(A.ch, 5); eq(A.chOff, 4)
+    selectWith("left"); eq(A.ch, 1); eq(A.chOff, 0)
+    selectWith("down")
+    ok(A.menu and A.menu.title == "PAGE", "SELECT + down: page list"); eq(#A.menu.items, 4)
+    key("down"); key("down"); key("down"); key("x"); frame()
+    ok(not A.menu, "menu closed"); eq(A.ch, 13, "page 4 = tracks 13-16"); eq(A.chOff, 12)
+    -- R1 to the next track turns the page by itself
+    A.ch, A.col = 4, 5; key("w"); frame(); eq(A.ch, 5); eq(A.chOff, 4, "next page follows the cursor")
+    -- the Brick's LED buttons (stick clicks): previous / next page
+    love.gamepadpressed(nil, "rightstick"); frame(); eq(A.chOff, 8, "right LED button: next page")
+    love.gamepadpressed(nil, "leftstick"); frame(); eq(A.chOff, 4, "left LED button: previous page")
+    key("tab"); frame(); eq(A.screen, "song", "SELECT alone still goes to the next screen")
+    selectWith("up")
+    ok(A.menu and A.menu.title == "SCREEN", "SELECT + up: screen list")
+    eq(A.menu.sel, 2, "opens on the current screen")
+    key("down"); key("down"); key("x"); frame()
+    eq(A.screen, "mixer", "picked from the screen list")
+    selectWith("up"); key("up"); key("up"); key("up"); key("up"); frame()
+    ok(A.menu.items[A.menu.sel].label:find("desktop"), "last entry: the layout switch")
+    key("x"); frame(); ok(not A.bigUI, "pad route back to the desktop layout"); A.setBig(true)
+  end)
+  test("Brick layout on the Brick: no desktop layout (no DESK button, no menu entry, setting ignored)", function()
+    A.onBrick = true; A.setBig(true); A.goScreen("pattern"); frame()
+    ok(require("big").deskRect == nil, "no DESK button")
+    selectWith("up")
+    for _, it in ipairs(A.menu.items) do ok(not it.label:find("layout"), "no layout entry: " .. it.label) end
+    eq(#A.menu.items, #A.SCREENS); key("z"); frame()
+    A.setBig(false); ok(A.bigUI, "stays in the Brick layout"); frame(); eq(A.W, 512)
+    A.onBrick = false
+  end)
+  test("Brick layout: instrument BROWSER page lists presets, A + up on PRESET loads the next one", function()
+    A.setBig(true); A.goScreen("instrument"); frame()
+    local I = A.screens.instrument
+    I.editing = false
+    local list = I.pages()
+    eq(list[1], "BROWSER"); eq(list[2], "ZONE")
+    I.setPage(1); frame()
+    eq(I.sel, "patch", "browser page selects PRESET"); ok(I.browse ~= "song", "the list shows presets")
+    local before = A.song.instruments[A.ins].name
+    key("x"); key("up"); frame()
+    ok(A.song.instruments[A.ins].name ~= before, "next preset loaded (A, then up)")
+    key("z"); frame()
+    A.doUndo(); frame()
+  end)
+  test("Brick layout: every screen has pages, each page draws", function()
+    A.setBig(true)
+    for _, name in ipairs(A.SCREENS) do
+      A.goScreen(name); frame()
+      local list, cur = A.screens[name].pages()
+      ok(list and #list >= 2, name .. " has pages")
+      for i = 1, #list do
+        A.screens[name].setPage(i); frame()
+        local _, now = A.screens[name].pages()
+        eq(now, i, name .. " page " .. i .. " (" .. list[i] .. ")")
+      end
+      A.screens[name].setPage(1); frame()
+    end
+    A.goScreen("mixer"); A.screens.mixer.setPage(3); frame()
+    eq(A.screens.mixer.visibleStrips(), 4); eq(A.screens.mixer.off, 8)
+    eq(A.screens.mixer.strip, 9, "the first strip of the page is selected")
+    A.goScreen("instrument"); frame()
+    local I = A.screens.instrument
+    I.editing = false
+    local list = I.pages()
+    ok(#list >= 3, "instrument: preset, rack and envelope pages")
+    -- up/down walks every control; the page follows the selected one
+    local seen = {}
+    for _ = 1, 40 do key("down"); frame(); local _, p = I.pages(); seen[p] = true end
+    for i = 1, #list do ok(seen[i], "instrument page " .. i .. " reached with the D-pad") end
+  end)
+  test("Brick layout: header drop-downs and DESK button (mouse), 400 random presses per screen", function()
+    A.setBig(true); A.goScreen("pattern"); frame()
+    hclick(50 * 2, 43 * 2); ok(A.menu and A.menu.title == "SCREEN", "SCREEN drop-down"); key("z"); frame()
+    hclick(190 * 2, 43 * 2); ok(A.menu and A.menu.title == "PAGE", "PAGE drop-down"); key("z"); frame()
+    for n, name in ipairs(A.SCREENS) do
+      A.goScreen(name); frame()
+      math.randomseed(99 + n)
+      for _ = 1, 400 do
+        local k = BUTTONS[math.random(#BUTTONS)]
+        if math.random() < 0.3 then
+          local d = BUTTONS[math.random(4)]
+          love.keypressed(k, k, false); key(d); love.keyreleased(k)
+        else key(k) end
+        frame()
+        if A.menu and math.random() < 0.5 then key("z") end
+        if A.screen ~= name and math.random() < 0.5 then A.goScreen(name) end
+      end
+      while A.menu do key("z"); frame() end
+      if A.engine.playing then key("return"); frame() end
+      resetUI()
+    end
+    A.goScreen("pattern"); frame()
+    A.ch, A.col = 1, 1; frame()
+    hclick(273 * 2, 43 * 2); eq(A.ch, 5, "page > button: tracks 5-8")
+    hclick(115 * 2, 43 * 2); eq(A.ch, 1, "page < button: tracks 1-4")
+    local r = require("big").deskRect
+    hclick((r[1] + r[3] / 2) * 2, (r[2] + r[4] / 2) * 2)
+    ok(not A.bigUI, "DESK switches back"); frame(); eq(A.W, 1024); eq(A.fullH, 768); eq(A.uiScale, 1)
+  end)
+
   test("presets: 256 layered presets (2..4 layers, zones, effects, Brick browsing)", function()
     local Presets = require("presets")
     local cats = { "LAYERED PADS", "LAYERED STRINGS", "LAYERED BRASS", "LAYERED KEYS", "LAYERED ORGANS", "LAYERED BELLS",
@@ -1642,8 +2104,8 @@ if okMain then
     ok(vp.velHi < 127 and vp.layers[2].velLo > 0, "velocity layers")
     -- Brick: the category list pages with left / right and reaches the layered categories
     local I = A.screens.instrument
-    A.setSong(Song.demo(), nil); A.goScreen("instrument"); A.ins = 3; I.layer = 1; I.sel = "patch"; I.browse = "factory"; frame()
-    key("x"); frame(); ok(A.menu and A.menu.title:match("CATEGORIES"), "category list")
+    A.setSong(Song.demo(), nil); A.goScreen("instrument"); A.ins = 3; I.layer = 1; I.sel = "patch"; I.browse = "factory"; I.editing = false; frame()
+    key("x"); key("x"); frame(); ok(A.menu and A.menu.title:match("CATEGORIES"), "category list (A, A)")
     eq(A.menu.sel, 1)
     key("right"); frame(); eq(A.menu.sel, 24, "right: a page down")
     key("up"); key("up"); key("x"); frame()
@@ -1688,7 +2150,8 @@ if okMain then
     love.draw(); love.mousemoved(600, 274 + 116 + 10 + DY)                -- the mouse comes from elsewhere first
     click(600, 274 + 116 + 10)
     eq(A.song.instruments[1].wtScanMode, "loop", "LOOP button"); eq(I.sel, "wtScanMode")
-    key("right"); frame(); eq(A.song.instruments[1].wtScanMode, "pingpong", "Brick: right = next mode")
+    I.editing = true; key("up"); I.editing = false; frame()
+    eq(A.song.instruments[1].wtScanMode, "pingpong", "Brick, edit mode: up = next mode")
     A.doUndo(); eq(A.song.instruments[1].wtScanMode, "loop", "undo")
     -- the engine follows the mode: after 3 scan times a one-shot scan sits at the end, a loop does not
     for _, mode in ipairs({ "once", "loop" }) do
@@ -1755,6 +2218,88 @@ if okMain then
     e = io.open(dir .. "/demos/edited.txt"); et = e:read("*a"); e:close(); eq(et, "99 Test.dsy\n", "still once")
     A.devDir, A.demoFile = nil, nil
     package.loaded["presets_dev"] = {}
+  end)
+
+  test("CPU meter: the MONITOR screen shows how much of the time the audio mixing takes", function()
+    A.cpuReset()
+    -- half a second of buffers: 0.0116 s each to mix 512 samples (23.2 ms of audio) = 50%
+    for _ = 1, 22 do A.cpuMeasure(512 / 22050 * 0.5) end
+    ok(math.abs(A.cpu - 0.5) < 0.01, "average " .. A.cpu)
+    A.cpuMeasure(512 / 22050 * 0.9)
+    for _ = 1, 21 do A.cpuMeasure(512 / 22050 * 0.2) end
+    ok(A.cpuPeak > 0.85 and A.cpuPeak < 0.95, "slowest buffer " .. A.cpuPeak)
+    ok(A.cpu < 0.5, "average follows " .. A.cpu)
+    -- the real loop measures while the song plays, and the meter draws on every screen
+    A.cpuReset()
+    A.engine:play("song", 1)
+    for _ = 1, 40 do frame() end
+    ok(A.cpu > 0, "measured while playing " .. A.cpu)
+    for _, name in ipairs(A.SCREENS) do A.goScreen(name); frame() end
+    A.engine:stop(true)
+  end)
+
+  test("MONITOR screen: memory, disk, folder sizes, CPU history, spectrum peak in the right band", function()
+    local Mon = A.screens.monitor
+    A.goScreen("monitor"); for _ = 1, 3 do frame() end
+    Mon.stats.t, Mon.stats.duT = -1e9, -1e9; frame()
+    local st = Mon.stats
+    ok(st.mem and st.mem.total and st.mem.total > 0, "system memory read")
+    ok(st.disk and st.disk.total > 0 and st.disk.free >= 0, "disk space read")
+    ok(st.du and st.du.demos and st.du.demos.files >= 30, "demo songs counted")
+    ok(#Mon.hist > 0, "CPU history")
+    -- a 1 kHz sine: the loudest band is the one around 1 kHz
+    for i = 1, A.BUF do local v = 0.5 * math.sin(2 * math.pi * 1000 * i / A.RATE); A.L[i], A.R[i] = v, v end
+    local lvl = Mon.spectrum(1)
+    local best, bi = -1, 0
+    for b = 1, #lvl do if lvl[b] > best then best, bi = lvl[b], b end end
+    local fc = 40 * ((A.RATE / 2) / 40) ^ ((bi - 0.5) / #lvl)
+    ok(fc > 700 and fc < 1400, "peak band at " .. math.floor(fc) .. " Hz")
+    -- Brick layout: 3 pages, D-pad left/right turns them
+    A.setBig(true); frame()
+    local list = Mon.pages(); eq(#list, 3)
+    Mon.setPage(1); key("right"); frame(); local _, p = Mon.pages(); eq(p, 2)
+    key("right"); frame(); key("right"); frame(); _, p = Mon.pages(); eq(p, 1, "wraps")
+    A.setBig(false); frame()
+  end)
+
+  test("MONITOR pages are CRTs; CRT glitch every 30..60 s for a few seconds", function()
+    local Mon = A.screens.monitor
+    local W = require("widgets")
+    -- the CPU + MEMORY and STORAGE pages draw one CRT each, in both layouts
+    local crts, real = {}, W.crt
+    W.crt = function(x, y, w, h, label, ...) crts[#crts + 1] = label; return real(x, y, w, h, label, ...) end
+    A.goScreen("monitor")
+    A.setBig(true)
+    for p = 1, 3 do crts = {}; Mon.setPage(p); frame(); eq(#crts, 1, "page " .. p .. " CRTs") end
+    eq(crts[1], "STORAGE")
+    Mon.setPage(2); crts = {}; frame(); eq(crts[1], "CPU + MEMORY")
+    A.setBig(false); crts = {}; frame()
+    eq(table.concat(crts, ","), "CPU + MEMORY", "desktop: one CRT a page too")
+    Mon.setPage(1); crts = {}; frame(); eq(table.concat(crts, ","), "SCOPE + SPECTRUM", "the colour scope has its own page")
+    W.crt = real
+    -- the glitch: quiet for 30..60 s, then 2.5..4.5 s of flicker that rises, holds and fades
+    for run = 1, 20 do
+      W.glitchReset()
+      local t, first, start, stop = 1000, nil, nil, nil
+      eq(W.glitchAmount(t), 0)
+      while t < 1200 do
+        t = t + 0.05
+        local g = W.glitchAmount(t)
+        ok(g >= 0 and g <= 1)
+        if g > 0 and not start then start = t end
+        if start and not stop and g == 0 then stop = t end
+        if g == 1 then first = true end
+        if stop then break end
+      end
+      ok(start and start - 1000 >= 30 - 0.06 and start - 1000 <= 60 + 0.06, "starts after 30..60 s: " .. tostring(start))
+      ok(stop and stop - start >= 2.4 and stop - start <= 4.6, "lasts a few seconds: " .. tostring(stop and stop - start))
+      ok(first, "reaches full strength")
+      -- and the next one is again 30..60 s later
+      local nxt
+      while t < 1400 do t = t + 0.05; if W.glitchAmount(t) > 0 then nxt = t; break end end
+      ok(nxt and nxt - stop >= 29.9 and nxt - stop <= 60.1, "next one: " .. tostring(nxt and nxt - stop))
+    end
+    W.glitchReset()
   end)
 
   test("loading a song plays the floppy sound", function()

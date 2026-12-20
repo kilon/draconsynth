@@ -231,6 +231,37 @@ function W.miniScope(x, y, w, h, L, R, n, text)
   end
 end
 
+-- CPU meter (top of the header scope): a thin LED bar (green, amber past 60%, red past 85%) with the slowest
+-- buffer as a tick, and "CPU nn%" at the right
+function W.cpuMeter(x, y, w, load, peak)
+  local lg = love.graphics
+  local g = W.GREEN
+  local function col(v)
+    if v >= 0.85 then return { 1, 0.25, 0.15 } elseif v >= 0.6 then return W.AMBER end
+    return g
+  end
+  local txt = string.format("CPU %d%%", floor((load or 0) * 100 + 0.5))
+  lg.setFont(A.small)
+  local tw = A.small:getWidth(txt)
+  local bw = max(8, w - tw - 6)
+  local segs = max(4, floor(bw / 5))
+  for k = 0, segs - 1 do
+    local v = (k + 1) / segs
+    local c = col(v)
+    local lit = (load or 0) >= v - 0.5 / segs
+    lg.setColor(c[1], c[2], c[3], lit and 0.95 or 0.15)
+    lg.rectangle("fill", x + k * bw / segs, y + 1, bw / segs - 1, 4)
+  end
+  if peak and peak > 0 then
+    local px = x + min(1, peak) * bw
+    local c = col(peak)
+    lg.setColor(c[1], c[2], c[3], 0.9); lg.rectangle("fill", px - 1, y, 2, 6)
+  end
+  local c = col(load or 0)
+  lg.setColor(c[1], c[2], c[3], 0.9)
+  lg.print(txt, x + w - tw, y - 2)
+end
+
 ------------------------------------------------------------------ knob
 
 local START, SWEEP = 0.75 * pi, 1.5 * pi
@@ -285,6 +316,10 @@ function W.knob(cx, cy, r, frac, opts)
   if opts.selected then
     lg.setColor(C.cursor[1], C.cursor[2], C.cursor[3], 0.95); lg.setLineWidth(2)
     lg.circle("line", cx, cy, r + 14); lg.setLineWidth(1)
+    if A.ctlEdit then                        -- edit mode (tap A): a blinking white ring
+      lg.setColor(1, 1, 1, W.blink()); lg.setLineWidth(3)
+      lg.circle("line", cx, cy, r + 10); lg.setLineWidth(1)
+    end
   end
   -- modulation ring (opts.modArc = { lo, hi, now } as fractions): green, outside the selection ring.
   -- Dim = the range the modulation reaches, bright = from the set value to where it is now.
@@ -340,6 +375,10 @@ function W.fader(cx, y, h, frac, opts)
   lg.line(cx - 12, cy - 3, cx + 12, cy - 3); lg.line(cx - 12, cy + 3, cx + 12, cy + 3)
   lg.setColor(opts.selected and C.cursor or { 1.0, 0.70, 0.20 }); lg.rectangle("fill", cx - 14, cy - 1, 28, 2)
   if opts.selected then lg.setColor(C.cursor); lg.rectangle("line", cx - 19.5, cy - 11.5, 39, 23, 3, 3) end
+  if opts.selected and A.ctlEdit then
+    lg.setColor(1, 1, 1, W.blink()); lg.setLineWidth(2); lg.rectangle("line", cx - 22, cy - 14, 44, 28, 3, 3)
+    lg.setLineWidth(1)
+  end
   lg.setFont(A.small)
   local lw = A.small:getWidth(opts.label)
   lg.setColor(opts.selected and C.cursor or (opts.dim and C.dim2 or C.text))
@@ -366,6 +405,9 @@ function W.ledButton(x, y, w, h, label, on, opts)
   lg.setLineWidth(opts.selected and 2 or 1.5)
   lg.setColor(opts.selected and C.cursor or (on and { 1.0, 0.62, 0.12 } or C.line))
   lg.rectangle("line", x + 1, y + 1, w - 2, h - 2, 3, 3)
+  if opts.selected and A.ctlEdit then
+    lg.setColor(1, 1, 1, W.blink()); lg.rectangle("line", x - 1.5, y - 1.5, w + 3, h + 3, 4, 4)
+  end
   lg.setLineWidth(1)
   -- square LED
   local lx = floor(x + w / 2)
@@ -481,10 +523,16 @@ extern vec2 res;
 extern float curve;
 extern float scan;
 extern float bloomAmt;
+extern float glitch;     // 0..1: the "old TV" moment (W.glitchAmount): rolling band, strong scanlines, flicker, wobble
 vec4 effect(vec4 color, Image tex, vec2 uv, vec2 px) {
-  vec2 c = uv - 0.5;
+  // the bulge is measured in pixels (scaled to the longer side), so wide, flat screens curve as gently
+  // as square ones instead of stretching their content sideways
+  vec2 a = res / max(res.x, res.y);
+  vec2 c = (uv - 0.5) * a;
   float d = dot(c, c);
-  vec2 q = uv + c * d * curve;
+  vec2 q = uv + c * d * curve / a;
+  // a slightly broken tube: the picture wobbles sideways a little
+  q.x += glitch * (0.004 * sin(q.y * 38.0 + time * 7.0) + 0.002 * sin(q.y * 170.0 - time * 23.0));
   if (q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0) return vec4(0.0, 0.0, 0.0, 1.0);
   vec2 o = 1.0 / res;
   vec3 col = Texel(tex, q).rgb;
@@ -492,14 +540,47 @@ vec4 effect(vec4 color, Image tex, vec2 uv, vec2 px) {
              + Texel(tex, q + vec2(0.0, o.y * 2.0)).rgb + Texel(tex, q - vec2(0.0, o.y * 2.0)).rgb;
   col += bloom * bloomAmt;
   col.r = mix(col.r, Texel(tex, q + vec2(o.x * 1.5, 0.0)).r, 0.5);
-  float sl = (1.0 - scan) + scan * sin(q.y * res.y * 3.14159);
-  float edge = smoothstep(0.0, 0.05, q.x) * smoothstep(0.0, 0.05, q.y)
-             * smoothstep(0.0, 0.05, 1.0 - q.x) * smoothstep(0.0, 0.05, 1.0 - q.y);
+  float sc = min(0.85, scan + glitch * 0.5);
+  float sl = (1.0 - sc) + sc * sin((q.y * res.y + time * glitch * 14.0) * 3.14159);
+  // a slow bright band rolling down the screen, with a dark band behind it
+  float roll = fract(q.y * 0.8 - time * 0.35);
+  float band = smoothstep(0.0, 0.10, roll) * (1.0 - smoothstep(0.10, 0.32, roll));
+  float shade = smoothstep(0.45, 0.6, roll) * (1.0 - smoothstep(0.6, 0.8, roll));
+  sl *= 1.0 + glitch * (band * 0.7 - shade * 0.35);
+  vec2 e = 0.05 / a * min(a.x, a.y);     // the same edge fade width in pixels on every side
+  float edge = smoothstep(0.0, e.x, q.x) * smoothstep(0.0, e.y, q.y)
+             * smoothstep(0.0, e.x, 1.0 - q.x) * smoothstep(0.0, e.y, 1.0 - q.y);
   float vig = edge * (1.0 - d * 1.1);
-  float flick = 0.975 + 0.025 * sin(time * 47.0);
+  float flick = 0.975 + 0.025 * sin(time * 47.0)
+              - glitch * (0.10 + 0.08 * sin(time * 61.0) + 0.06 * sin(time * 13.0));
   return vec4(col * sl * vig * flick, 1.0) * color;
 }
 ]]
+
+-- The "old TV" moment: every 30 to 60 seconds (random) all CRTs flicker for a few seconds, with a rolling band,
+-- stronger scanlines and a small wobble. W.glitchAmount(now) gives 0..1 (it rises fast, holds, fades).
+local glitch = {}
+W.GLITCH_MIN, W.GLITCH_MAX = 30, 60        -- seconds between two moments
+W.GLITCH_DUR = { 2.5, 4.5 }                -- how long one lasts
+function W.glitchAmount(now)
+  local g = glitch
+  if not g.nextAt then g.nextAt = now + W.GLITCH_MIN + math.random() * (W.GLITCH_MAX - W.GLITCH_MIN) end
+  if not g.start and now >= g.nextAt then
+    g.start = now
+    g.dur = W.GLITCH_DUR[1] + math.random() * (W.GLITCH_DUR[2] - W.GLITCH_DUR[1])
+  end
+  if not g.start then return 0 end
+  local t = (now - g.start) / g.dur
+  if t >= 1 or t < 0 then
+    g.start = nil
+    g.nextAt = now + W.GLITCH_MIN + math.random() * (W.GLITCH_MAX - W.GLITCH_MIN)
+    return 0
+  end
+  return math.min(1, t * 6, (1 - t) * 3)
+end
+-- start a moment now (tests, screenshots); W.glitchReset() forgets the schedule
+function W.glitchNow(now) glitch.start, glitch.nextAt = nil, now end
+function W.glitchReset() glitch = {} end
 
 local function crtCanvas(w, h)
   local key = w .. "x" .. h
@@ -555,7 +636,7 @@ function W.crt(x, y, w, h, label, col, drawFn, opts)
   lg.push("all")
   lg.setCanvas(cv)
   lg.origin()
-  lg.clear(0.012, 0.060, 0.022, 1)
+  if opts.bg then lg.clear(opts.bg[1], opts.bg[2], opts.bg[3], 1) else lg.clear(0.012, 0.060, 0.022, 1) end
   drawFn(sw, sh)
   lg.pop()
   lg.setCanvas(prev)
@@ -571,12 +652,14 @@ function W.crt(x, y, w, h, label, col, drawFn, opts)
     pcall(crtShader.send, crtShader, "curve", opts.curve or 0.24)
     pcall(crtShader.send, crtShader, "scan", opts.scan or 0.26)
     pcall(crtShader.send, crtShader, "bloomAmt", opts.bloom or 0.2)
+    pcall(crtShader.send, crtShader, "glitch", W.glitchAmount(love.timer.getTime()))
     lg.setShader(crtShader)
     lg.draw(cv, sx, sy)
     lg.setShader()
   else
     lg.draw(cv, sx, sy)
-    lg.setColor(0, 0, 0, 0.28)
+    local gl = W.glitchAmount(love.timer.getTime())
+    lg.setColor(0, 0, 0, 0.28 + gl * 0.3)
     for yy = sy, sy + sh, 3 do lg.line(sx, yy + 0.5, sx + sw, yy + 0.5) end
   end
   -- glass: rounded mask edge and reflection
@@ -717,6 +800,9 @@ function W.piano(x, y, w, h, baseNote, nOct, lit, mark)
     return baseNote + floor(i / 7) * 12 + WHITE[i % 7 + 1]
   end
 end
+
+-- edit-mode blink (0.15..1), 2.5 times a second
+function W.blink() return (love.timer.getTime() * 2.5) % 1 < 0.55 and 1 or 0.15 end
 
 -- phosphor text inside a CRT
 function W.crtText(text, x, y, col, alpha)

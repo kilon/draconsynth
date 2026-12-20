@@ -17,3 +17,10 @@ tests/_fixtures/
 personal/
 .claude/settings.local.json
 .claude/worktrees/
+# Brick connection (IP, login, SSH keys): never published
+brick.conf
+*.local.conf
+id_*
+*.pem
+*.key
+known_hosts

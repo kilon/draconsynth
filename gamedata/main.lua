@@ -8,6 +8,7 @@ local Wav    = require("wav")
 local A      = require("app")
 local Transport = require("transport")
 local Widgets = require("widgets")   -- (W is the screen width here)
+local Big = require("big")           -- the Brick layout (2x)
 
 A.screens.pattern    = require("scr_pattern")
 A.screens.song       = require("scr_song")
@@ -15,6 +16,7 @@ A.screens.instrument = require("scr_instr")
 A.screens.mixer      = require("scr_mixer")
 A.screens.sampler    = require("scr_sampler")
 A.screens.file       = require("scr_file")
+A.screens.monitor    = require("scr_monitor")
 
 local RATE, BUF = A.RATE, A.BUF
 local BW, BH = A.BASE_W, A.BASE_H     -- standard layout size (the Brick's screen)
@@ -29,8 +31,8 @@ local C = A.COL
 
 function A.saveSettings()
   local s = A.settings
-  love.filesystem.write("settings.txt", string.format("swap=%d\nmaster=%d\nrpb=%d\nip=%s\n",
-    s.swap and 1 or 0, s.master, s.rpb, s.ip))
+  love.filesystem.write("settings.txt", string.format("swap=%d\nmaster=%d\nrpb=%d\nip=%s\nbig=%d\n",
+    s.swap and 1 or 0, s.master, s.rpb, s.ip, A.bigUI and 1 or 0))
 end
 
 local function loadSettings()
@@ -41,17 +43,72 @@ local function loadSettings()
   v = data:match("master=(%d+)"); if v then s.master = clamp(v, 5, 100, 45) end
   v = data:match("rpb=(%d+)"); if v then s.rpb = clamp(v, 2, 16, 4) end
   v = data:match("ip=([%d%.]+)"); if v then s.ip = v end
+  v = data:match("big=(%d+)"); if v then A.bigUI = v == "1" end
 end
 
 ------------------------------------------------------------------ audio out
 
-local function fillAudio()
+-- CPU meter: the time the engine takes to mix a buffer against the time the buffer plays for
+-- (100% = the audio only just keeps up). A.cpu = average of the last half second, A.cpuPeak = slowest buffer.
+A.cpu, A.cpuPeak = 0, 0
+local cpuSum, cpuAudio, cpuMax = 0, 0, 0
+local function cpuMeasure(dt)
+  local bufT = BUF / RATE
+  cpuSum, cpuAudio = cpuSum + dt, cpuAudio + bufT
+  if dt / bufT > cpuMax then cpuMax = dt / bufT end
+  if cpuAudio >= 0.5 then
+    A.cpu, A.cpuPeak = cpuSum / cpuAudio, cpuMax
+    cpuSum, cpuAudio, cpuMax = 0, 0, 0
+    A.cpuGuard()
+  end
+end
+A.cpuMeasure = cpuMeasure
+
+-- CPU guard: above 85% the engine thins the sound (Engine:setLoad: fewer layer voices, shorter effect tails);
+-- after 4 s below 50% it steps back
+A.cpuCalm = 0
+function A.cpuGuard()
+  local e = A.engine
+  if not (e and e.setLoad) then return end
+  local lv = e.load or 0
+  if A.cpu > 0.85 then
+    A.cpuCalm = 0
+    if lv < 2 then e:setLoad(lv + 1); A.say("CPU overload: fewer layers and shorter effect tails") end
+  elseif A.cpu < 0.5 and lv > 0 then
+    A.cpuCalm = A.cpuCalm + 1
+    if A.cpuCalm >= 8 then A.cpuCalm = 0; e:setLoad(lv - 1) end
+  else
+    A.cpuCalm = 0
+  end
+end
+function A.cpuReset() A.cpu, A.cpuPeak = 0, 0; cpuSum, cpuAudio, cpuMax = 0, 0, 0 end
+
+-- The source has AUDIO_SLOTS buffers; normally AUDIO_AHEAD are kept queued (short latency). Before a known slow
+-- step (an undo, a song snapshot) A.audioCushion fills every slot, so the sound lasts ~190 ms without frames.
+local AUDIO_SLOTS, AUDIO_AHEAD = 8, 4
+local fillAudio
+function A.audioCushion()
+  if A.source and not A.export and fillAudio then fillAudio(AUDIO_SLOTS) end
+end
+
+function fillAudio(ahead)
   local src = A.source
+  local keepFree = AUDIO_SLOTS - (ahead or AUDIO_AHEAD)
   local L, R = A.L, A.R
   local guard = 0
-  while src:getFreeBufferCount() > 0 and guard < 8 do
-    A.engine:mix(L, R, BUF)
-    if A.ptr then
+  local e = A.engine
+  local native = e.native and A.ptr
+  e.gen, e.syncEvery = A.editCount, 16
+  -- at most ~30 ms of mixing per frame: when the audio cannot keep up it stutters, but the screen still answers
+  local tStart = love.timer.getTime()
+  while src:getFreeBufferCount() > keepFree and guard < AUDIO_SLOTS
+    and (guard == 0 or ahead or love.timer.getTime() - tStart < 0.03) do
+    local t0 = love.timer.getTime()
+    if native then e:mix(nil, nil, BUF); e:toInt16(A.ptr, BUF) else e:mix(L, R, BUF) end
+    cpuMeasure(love.timer.getTime() - t0)
+    if native then
+      -- the 16-bit buffer is already written
+    elseif A.ptr then
       local p = A.ptr
       for i = 0, BUF - 1 do
         p[2 * i] = L[i + 1] * 32767
@@ -67,6 +124,7 @@ local function fillAudio()
     src:queue(A.sd)
     guard = guard + 1
   end
+  if native and guard > 0 then e:copyOut(L, R, BUF) end     -- the scopes show the last buffer
   if not src:isPlaying() then src:play() end
 end
 
@@ -124,9 +182,17 @@ local PADMAP = {
   dpup = "up", dpdown = "down", dpleft = "left", dpright = "right",
   a = "a", b = "b", x = "x", y = "y", leftshoulder = "l1", rightshoulder = "r1",
   back = "select", start = "start", guide = "menu",
+  -- the Brick's two LED function buttons (if they come as stick clicks): previous / next page
+  leftstick = "pageprev", rightstick = "pagenext",
 }
 local SWAP = { a = "b", b = "a", x = "y", y = "x" }
 local DIRS = { up = true, down = true, left = true, right = true }
+
+-- the screen's edit mode (knobs / fields blink): A.ctlEdit, read by the widgets
+function A.updateCtlEdit()
+  local sc = A.screens[A.screen]
+  A.ctlEdit = sc and sc.editing and true or false
+end
 
 local function dispatch(kind, btn)
   local sc = A.screens[A.screen]
@@ -134,6 +200,12 @@ local function dispatch(kind, btn)
 end
 
 local function press(btn)
+  if btn == "pageprev" or btn == "pagenext" then
+    -- previous / next page (like SELECT + left/right); inside a menu: its previous / next page
+    if A.menu then A.menuDir(btn == "pageprev" and "left" or "right")
+    elseif not A.export then Big.stepPage(btn == "pageprev" and -1 or 1) end
+    return
+  end
   if A.held[btn] then return end
   A.held[btn] = true
   A.gesture = A.gesture + 1
@@ -146,14 +218,21 @@ local function press(btn)
     A.menuEat = true
     return
   end
+  if DIRS[btn] and A.held.select then
+    -- SELECT + D-pad: screen list (up), page list (down), previous / next page
+    A.selUsed = true
+    Big.selectDir(btn)
+    return
+  end
   if DIRS[btn] then
     A.rep[btn] = 0.28
     dispatch("dir", btn)
     return
   end
   if btn == "select" then
+    -- the screen changes when SELECT is let go (unless it was used with the D-pad)
+    A.selUsed = false
     if A.held.x then A.xUsed = true end
-    A.nextScreen(A.held.x and -1 or 1)
     return
   end
   if btn == "menu" then
@@ -169,6 +248,11 @@ local function release(btn)
   if not A.held[btn] then return end
   A.held[btn] = nil
   A.rep[btn] = nil
+  if btn == "select" then
+    if not A.selUsed and not A.menu and not A.export then A.nextScreen(A.held.x and -1 or 1) end
+    A.selUsed = true
+    return
+  end
   if A.menuEat then
     -- buttons used inside a menu must not also act on the screen below
     if not next(A.held) then A.menuEat = false end
@@ -206,6 +290,42 @@ function love.gamepadreleased(joy, button)
   local b = padName(button)
   if b then release(b) end
 end
+-- buttons the controller mapping leaves out (the Brick's LED function buttons come as raw joystick buttons
+-- on some firmware): the first two of them turn pages
+local rawPage, rawSeen = {}, nil
+local function rawPageButtons(joy)
+  local id = joy:getID()
+  if rawPage[id] then return rawPage[id] end
+  local used = {}
+  if joy:isGamepad() then
+    for _, inp in ipairs({ "a", "b", "x", "y", "back", "guide", "start", "leftstick", "rightstick", "leftshoulder",
+      "rightshoulder", "dpup", "dpdown", "dpleft", "dpright", "triggerleft", "triggerright" }) do
+      local ok, kind, idx = pcall(joy.getGamepadMapping, joy, inp)
+      if ok and kind == "button" and idx then used[idx] = true end
+    end
+  end
+  local free = {}
+  for i = 1, joy:getButtonCount() do if not used[i] then free[#free + 1] = i end end
+  local map = {}
+  if joy:isGamepad() then
+    if free[1] then map[free[1]] = "pageprev" end
+    if free[2] then map[free[2]] = "pagenext" end
+  end
+  rawPage[id] = map
+  print(string.format("DraconSynth: joystick %s, %d buttons, page buttons: %s %s", joy:getName(), joy:getButtonCount(),
+    tostring(free[1]), tostring(free[2])))
+  return map
+end
+function love.joystickpressed(joy, button)
+  local b = rawPageButtons(joy)[button]
+  rawSeen = rawSeen or {}
+  if not rawSeen[button] then                -- log each button once (helps to map new hardware)
+    rawSeen[button] = true
+    print("DraconSynth: joystick button " .. button .. (b and (" -> " .. b) or ""))
+  end
+  if b then press(b) end
+end
+
 function love.gamepadaxis(joy, axis, value)
   local b = (axis == "triggerleft" and "l2") or (axis == "triggerright" and "r2") or nil
   if not b then return end
@@ -279,12 +399,24 @@ function A.makeGraphics(sc)
     A.goth = g
     A.gothSmall = font("PirataOne-Regular.ttf", 17)
   end
+  -- the pattern grid: a character cell of exactly 8 layout units at every scale (at 2x the 14 px font
+  -- rasterises 9 units wide, so the grid takes the largest size that still fits)
+  A.gridFont = A.font
+  if A.font:getWidth("0") > 8 then
+    for _, size in ipairs({ 13.5, 13, 12.5, 12 }) do
+      local f = font("DejaVuSansMono-Bold.ttf", size)
+      A.gridFont = f
+      if f:getWidth("0") <= 8 then break end
+    end
+  end
+  A.CW = A.gridFont:getWidth("0")
   canvas = lg.newCanvas(W, H, { dpiscale = sc })
   A.canvasW, A.canvasH = W, H
   Widgets.setScale(sc)
 end
 
 local DESKTOP = os.getenv("DRAGONSYNTH_FULLSCREEN") ~= "1"
+A.onBrick = not DESKTOP     -- the Brick (PortMaster launcher): always the Brick layout, no desktop layout
 
 -- back to the standard 1024x768 window (100%)
 function A.resetWindow()
@@ -298,19 +430,20 @@ function love.load()
   if os.getenv("DRAGONSYNTH_FULLSCREEN") == "1" then pcall(love.window.setFullscreen, true) end
   if love.mouse then pcall(love.mouse.setVisible, os.getenv("DRAGONSYNTH_FULLSCREEN") ~= "1") end
   A.makeGraphics(1)
-  A.CW = A.font:getWidth("0")
   A.LH = 18
   local okD, dimg = pcall(lg.newImage, "dragon.png")
   if okD then A.dragon = dimg; dimg:setFilter("linear", "linear") end
 
   A.initPaths()
+  A.bigUI = not DESKTOP      -- the Brick starts in the big layout, the desktop in the normal one
   loadSettings()
+  if A.onBrick then A.bigUI = true end
 
   A.engine = Engine.new(Song.new(), RATE)
   A.engine.loadSample = A.loadSampleFile
   A.engine.loadMulti = A.loadMulti
   A.engine.master = A.settings.master / 100
-  A.source = love.audio.newQueueableSource(RATE, 16, 2, 4)
+  A.source = love.audio.newQueueableSource(RATE, 16, 2, AUDIO_SLOTS)
   A.sd = love.sound.newSoundData(BUF, RATE, 16, 2)
   if A.ffi and A.sd.getFFIPointer then
     local ok2, p = pcall(function() return A.ffi.cast("int16_t*", A.sd:getFFIPointer()) end)
@@ -367,8 +500,10 @@ function love.update(dt)
   end
 
   A.screens.sampler.update(dt)
+  A.screens.monitor.update(dt)
 
   if A.export then stepExport() else fillAudio() end
+  A.snapStep()
 end
 
 local function hdrImage(name)
@@ -412,13 +547,16 @@ local function drawHeader()
   local sx, sy, sw, sh = tx + tw + 8, 6, W - dw - 12 - (tx + tw + 8), 56
   A.hit(sx, sy, sw, sh, { click = function(b)
     if b == 1 then A.toggleSong() elseif b == 2 then A.togglePattern() end
+  end, hover = function()
+    A.tip = string.format("Audio CPU %d%% (slowest buffer %d%%): the time the synth takes to mix the sound. Near 100%%"
+      .. " the sound breaks up: use fewer layers, voices or effects", floor(A.cpu * 100 + 0.5), floor(A.cpuPeak * 100 + 0.5))
   end })
   Widgets.miniScope(sx, sy, sw, sh, A.L, A.R, BUF, e.playing and (e.mode == "song" and "> SONG" or "> PATT")
     or (A.mouseUsed and "click: play" or nil))
 
   -- tab row
   local ty = 69
-  local tabW = 80
+  local tabW = A.TAB_W
   local x = 8
   lg.setFont(A.font)
   for _, name in ipairs(A.SCREENS) do
@@ -430,9 +568,17 @@ local function drawHeader()
   -- transport, then the instrument name
   Transport.draw(x + 6, ty)
   local ix = x + 6 + Transport.WIDTH + 8
-  local room = W - ix - (DESKTOP and 44 or 8)
+  local room = W - ix - (DESKTOP and 44 or 8) - 64
   local name = string.format("%02d %s", A.ins, s.instruments[A.ins].name)
   Widgets.valueBox(ix, ty, room, 22, "INS", name)
+  -- layout switch: the Brick layout (everything 2x)
+  local lx = W - (DESKTOP and 44 or 8) - 60
+  Widgets.tab(lx, ty, 56, 22, "BRICK", false, true)
+  A.hit(lx, ty, 56, 22, {
+    hover = function() A.tip = "Switch to the Brick layout: everything twice as large, tracks and knobs in pages"
+      .. "   (pad: SELECT + UP, last entry)" end,
+    click = function(b) if b == 1 then Big.setBig(true) end end,
+  })
   -- window size reset button (desktop only)
   if DESKTOP then
     local bx, by = W - 36, ty
@@ -485,22 +631,43 @@ local function drawExport()
   lg.setColor(0, 0, 0, 0.7); lg.rectangle("fill", 0, 0, W, H)
   A.hits = {}
   A.hit(0, 0, W, H, { click = function() end, wheel = function() end })
-  A.hit(262, 300, 500, 150, { click = function(b) if b == 1 then finishExport(true) end end })
-  A.box(262, 300, 500, 150, "EXPORT", true)
-  lg.setFont(A.font); lg.setColor(C.text); lg.print("Exporting " .. x.rel, 282, 330)
+  -- centred in either layout
+  local bx, by = floor((W - 500) / 2), floor((H - 150) / 2)
+  A.hit(bx, by, 500, 150, { click = function(b) if b == 1 then finishExport(true) end end })
+  A.box(bx, by, 500, 150, "EXPORT", true)
+  lg.setFont(A.font); lg.setColor(C.text); lg.print("Exporting " .. x.rel, bx + 20, by + 30)
   local done = x.frames / RATE
   local frac = min(1, done / max(1, x.total))
-  lg.setColor(C.dark); lg.rectangle("fill", 282, 365, 460, 20)
-  lg.setColor(C.accent); lg.rectangle("fill", 282, 365, 460 * frac, 20)
+  lg.setColor(C.dark); lg.rectangle("fill", bx + 20, by + 65, 460, 20)
+  lg.setColor(C.accent); lg.rectangle("fill", bx + 20, by + 65, 460 * frac, 20)
   lg.setColor(C.dim)
-  lg.print(string.format("%d:%02d rendered      B (or click): cancel", floor(done / 60), floor(done) % 60), 282, 400)
+  lg.print(string.format("%d:%02d rendered      B (or click): cancel", floor(done / 60), floor(done) % 60), bx + 20, by + 100)
+end
+
+-- header / footer sizes of the two layouts. Desktop screens are laid out for the old 64 px header and are
+-- drawn SCREEN_DY lower; Brick-layout screens (drawBig) start right under the header, A.H = the room left.
+local DESK_LAYOUT = { head = A.HEAD_H, foot = A.FOOT_H, dy = A.SCREEN_DY, dh = A.SCREEN_DH }
+local function setLayout(big)
+  if big then
+    A.HEAD_H, A.FOOT_H = Big.HEAD_H, Big.FOOT_H
+    A.SCREEN_DY, A.SCREEN_DH = Big.HEAD_H, Big.HEAD_H + Big.FOOT_H
+    A.BASE_W, A.BASE_H = Big.W, Big.H
+  else
+    A.HEAD_H, A.FOOT_H = DESK_LAYOUT.head, DESK_LAYOUT.foot
+    A.SCREEN_DY, A.SCREEN_DH = DESK_LAYOUT.dy, DESK_LAYOUT.dh
+    A.BASE_W, A.BASE_H = BW, BH
+  end
 end
 
 function love.draw()
+  A.updateCtlEdit()
   local ww, wh = lg.getDimensions()
+  local big = A.bigUI and A.screens[A.screen].drawBig ~= nil
+  setLayout(big)
+  local bw, bh = A.BASE_W, A.BASE_H
   -- the scale follows the narrower side; the layout grows to fill the rest, so there are no black bars
-  local sc = max(0.25, min(ww / BW, wh / BH))
-  W, H = max(BW, floor(ww / sc + 0.001)), max(BH, floor(wh / sc + 0.001))
+  local sc = max(0.25, min(ww / bw, wh / bh))
+  W, H = max(bw, floor(ww / sc + 0.001)), max(bh, floor(wh / sc + 0.001))
   -- screens see a layout height without the taller header (A.SCREEN_DH) and are drawn moved down
   A.W, A.H, A.fullH = W, H - A.SCREEN_DH, H
   if math.abs(sc - (A.uiScale or 1)) > 0.004 or A.canvasW ~= W or A.canvasH ~= H then A.makeGraphics(sc) end
@@ -508,11 +675,11 @@ function love.draw()
   lg.setCanvas(canvas)
   lg.clear(C.bg)
   A.shift(0, A.SCREEN_DY)
-  A.screens[A.screen].draw()
+  if big then A.screens[A.screen].drawBig() else A.screens[A.screen].draw() end
   A.unshift()
   drawSides()
-  drawHeader()
-  drawFooter()
+  if big then Big.drawHeader(W); Big.drawFooter(W, H)
+  else drawHeader(); drawFooter() end
   if A.menu then A.drawMenu() end
   if A.export then drawExport() end
   lg.setCanvas()

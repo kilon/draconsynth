@@ -138,8 +138,9 @@ return function(GAME, SAVE)
     graphics = graphics,
     filesystem = fs,
     audio = setmetatable({
-      newQueueableSource = function()
-        return obj({ getFreeBufferCount = function() return 1 end, isPlaying = function() return true end,
+      newQueueableSource = function(rate, bits, chans, slots)
+        -- always one buffer below the normal fill level (main.lua keeps 4 of the slots queued)
+        return obj({ getFreeBufferCount = function() return (slots or 4) - 3 end, isPlaying = function() return true end,
                      queue = function() stats.queued = stats.queued + 1 end })
       end,
       newSource = function(file)

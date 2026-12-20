@@ -14,18 +14,22 @@ It started as "BrickTracker" and was renamed.
 
 ## Tech
 - LÖVE 11.5, written in Lua (LuaJIT; uses FFI when it's available). PortMaster runs it with its built-in love_11.5 runtime.
-- Audio: 22050 Hz stereo through a QueueableSource, 512-sample buffers, mixing done in Lua.
+- Audio: 22050 Hz stereo through a QueueableSource, 512-sample buffers. The per-sample DSP runs in C (native core, below);
+  the Lua engine code is the fallback and the reference the C code is tested against.
 - The companion program for the computer is Python 3: numpy, mido, python-rtmidi, sounddevice.
 
 ## Files (gamedata/)
 | File | Role |
 |---|---|
 | main.lua | LÖVE callbacks, input mapping, header/footer, audio output, WAV export |
+| big.lua | the Brick layout (2x): compact header/footer, SCREEN and PAGE drop-downs, SELECT + D-pad page navigation |
 | app.lua | shared state, brown theme colours, undo/redo (whole-song snapshot per button press), file IO, popup menu, sample/SF2 loading |
+| native.lua | loads the native DSP core (gamedata/native/libdscore-linux-x64.so, -linux-arm64.so, dscore-windows-x64.dll) via FFI: cdef of the structs (must match native/dscore.c; checked with ds_sizes), library search (source dir, next to a fused exe, or extracted from a .love to the save dir), DRACONSYNTH_LUA_ENGINE=1 forces Lua |
 | engine.lua | voices per oscillator module (VA x6, WT, ADD, FM 8 operators + operator matrix, SAMPLE/multi), per-voice SVF filter + filter/pitch/mod envelopes, ST3-style sequencer and effects, track mixer (biquad low-pass, pan, delay send), master ping-pong delay |
 | song.lua | data model, save/load (.dsy = Lua table text; old .btk loads too) |
 | multisample.lua | SFZ parser/loader, SoundFont 2 parser, preset to regions |
 | scr_pattern.lua | pattern editor, block select (hold B + d-pad), block menu (tap X) with transport and track banks |
+| roll.lua | piano roll of one track (pattern MENU > Piano roll): Roll.on routes the pattern screen's input/drawing here |
 | modimport.lua | MOD / S3M / XM / IT / MPTM import |
 | scr_song.lua | order list + pattern matrix, song settings |
 | scr_instr.lua | instrument editor: MODULE drop-down, per-module panels and CRTs, envelope tabs AMP/FILTER/PITCH/MOD, menu with presets and FM algorithms (fill the operator matrix) |
@@ -38,6 +42,7 @@ It started as "BrickTracker" and was renamed.
 | presets_ambient.lua | the 120 ambient presets (AMBIENT / TEXTURE / SOUNDSCAPE, 40 each); FMX() builds a free FM operator matrix, P() adds rack + layers (layer vol = % of layer 1), rack.gain = make-up EQ |
 | presets_synthwave.lua | the 120 synthwave presets (SW BASS / LEAD / PAD / ARP / KEYS / DRUMS, 20 each) |
 | scr_mixer.lua | 8 track strips + master |
+| scr_monitor.lua | system monitor: green CRT CPU + MEMORY, green CRT STORAGE, colour scope + spectrum CRT |
 | scr_sampler.lua | Wi-Fi autosampler control, library download |
 | netthread.lua | HTTP requests in a love.thread (LuaSocket) |
 | json.lua, wav.lua | helpers |
@@ -50,6 +55,20 @@ companion/dragon_sampler.py runs on the computer:
 - `--simulate` runs a fake synth for testing.
 
 ## Main decisions
+- **Pad scheme (Dec 2026, user's rule):** A = action (select, open a list, toggle, start edit mode), B = back
+  (leave edit mode / selection / pen / roll first, else to the pattern screen), A+B = clear/reset/delete.
+  Screens with controls have `editing` (A.ctlEdit makes W.knob/fader/ledButton blink): outside edit mode the
+  D-pad only moves between controls; in edit mode up/down change the value, left/right go to the next control.
+  Pattern: left/right walk the fields and wrap to the next row (L1/R1 = track), tap A = edit mode, hold X =
+  hear the row, A on the effect letter = effect list (P.fxMenu), MENU has Piano roll and Exit. Hold-B + D-pad stays
+  a modifier. The Brick's LED buttons: leftstick/rightstick or the first two raw joystick buttons outside the
+  SDL mapping = "pageprev"/"pagenext" (Big.stepPage); main.lua logs raw buttons once.
+- **No audio glitches from edits:** A.edit's undo snapshot (Song.serialize, ~150 ms on the Brick) is made in the
+  background while the song plays (A.snapStep, a coroutine, ~3 ms a frame); edits close together while playing join
+  one undo step; A.audioCushion fills all 8 audio slots (normally 4 queued) before a slow step (undo/redo).
+- **VA DRAW wave:** wave 8 "draw", `o.table` = Song.DRAW_N (64) points in -1..1, linear in between (C: ds_layer.vaTab,
+  floats from syncLayer). scr_instr: control "vaDraw" / CRT EDIT button -> I.openDraw (I.pen = pen state),
+  I.drawMenu = wave tools; X on the instrument screen = preview C-3 (copy instrument moved to MENU).
 - **Brick first (hard rule).** Every feature must work on the TrimUI Brick out of the box with only the d-pad and its buttons
   (A B X Y, L1 R1 L2 R2, Start, Select, Menu). Mouse and keyboard are extras: each mouse/keyboard action needs a pad
   route (a button, a combo, or a menu entry), and the screen's `help` lines must say how. Desktop-only things are fine only
@@ -129,17 +148,48 @@ companion/dragon_sampler.py runs on the computer:
   Matrix is 16x16 (Song.MX_SIZE); destinations 22..37 are envelope stages (Engine.envMod). WT layers have wtScanMode
   once/loop/pingpong (Song.scanProgress). A.scrollBar(x, y, w, h, n, vis, first, set) for long lists; menus page with
   left/right.
+- Native DSP core (Dec 2026, Brick 500% -> 42% CPU): native/dscore.c is a line-by-line C port of renderVoice, the AFX
+  effects, runUnit and the track mixer + master delay; freestanding (no libc/libm: own sin/exp2/log2), built by
+  native/build.sh with clang + lld for linux x64, aarch64 and win64 (tools/test.sh rebuilds when the source is newer;
+  the built libraries are committed). engine.lua: Engine.new(song, rate, {lua = true}) forces the Lua engine;
+  voice DSP state lives in v.c (FFI ds_voice; with the Lua engine v.c == v), control values (pitch, vol, pan...) stay on
+  v and are copied in before each render; routes are flat c.rs/rd/ra; -1 = "not set" for relLvl/frl/prl/mrl.
+  Engine:layerC copies a layer into a ds_layer once per mix (or when engine.gen = A.editCount changes, plus every
+  syncEvery = 16 calls in the app). A change to a voice field or a layer field means: dscore.c struct + native.lua cdef +
+  syncLayer / setupVoice. Engine.fixedRandom(true) makes both engines deterministic for comparisons (tests compare
+  presets and demos sample by sample). Engine:setLoad(0..2) = CPU guard (fewer layer voices, shorter FX tails),
+  driven by A.cpuGuard in main.lua; fillAudio mixes at most ~30 ms per frame.
+- Pattern grid font: A.gridFont / A.CW are re-measured in A.makeGraphics for every scale (at 2x the 14 px font is 9
+  units wide, so the grid uses a smaller size to keep 8-unit cells).
+- CRT shader: curvature is aspect-correct (bulge in pixels), so wide, flat CRTs are not stretched. "Old TV" glitch:
+  W.glitchAmount(now) (every 30..60 s at random, 2.5..4.5 s: rolling band, stronger scanlines, flicker, wobble;
+  uniform `glitch`), W.glitchNow / W.glitchReset for tests and screenshots.
+- Screenshot: tools/screenshot.sh renders the Brick layout off-screen (xvfb + LOVE AppImage, harness tools/shot/main.lua)
+  into portmaster/dragonsynth/screenshot.png (the game-list image); tools/build.sh runs it on every build.
+- CPU meter: main.lua fillAudio times every engine:mix against the buffer's play time (cpuMeasure; A.cpu = average of
+  the last 0.5 s, A.cpuPeak = slowest buffer, A.cpuReset). Shown on the MONITOR screen (scr_monitor.lua): CPU history,
+  /proc/stat system load, /proc/meminfo + VmRSS, statvfs (FFI, df fallback) disk space, folder sizes (every 10 s),
+  colour CRT (W.crt opts.bg) with scope + 40-band FFT spectrum (M.spectrum). Desktop tabs are A.TAB_W wide.
 - Developer mode: DRACONSYNTH_DEV=1 and running from the source folder (A.detectDev, A.devDir). Instrument MENU "DEV:
   save over factory preset" (Presets.devSave/devRevert -> presets_dev.lua), FILE "DEV: save over this factory song"
   (A.devSaveDemo -> demos/<file>, listed in demos/edited.txt; make_demos.lua skips those unless FORCE=1).
+- Brick layout (big.lua, Dec 2026): A.bigUI (settings "big", default on when DRAGONSYNTH_FULLSCREEN=1) draws
+  everything 2x: layout 512x384 (A.BASE_W/H), header 60 / footer 20 (Big.drawHeader: title band with dragons,
+  title, position, scope, DESK; then SCREEN v, < PAGE v >, transport). A screen with `drawBig` is drawn by it (A.H = room under the header);
+  pages via `pages()` -> labels, cur and `setPage(i)`. Pad: SELECT + up = screen list (last entry = layout switch),
+  SELECT + down = page list, SELECT + left/right = turn page; SELECT alone acts on release. On the Brick
+  (A.onBrick = DRAGONSYNTH_FULLSCREEN=1) the Brick layout is forced: no DESK button, no layout menu entry. Pattern/mixer: 4
+  tracks/strips a page (VIS from the width, view snaps to pages); instrument: I.bigPages flows I.params into
+  4x3 cells (knob = 1 cell, list controls 2), sections BROWSER (preset list, drawBrowserBig) / ZONE / rack slot / ENV; a section's first page has a CRT
+  (drawModuleCRT / drawEnvCRT take x, y, w, h) and 2 smaller rows. Desktop header: BRICK button.
 - Demos use layered sounds (make_demos.lua LAYERED table: role -> preset; `kit` = a layered drum kit, notes KIT_NOTE).
 
 ## User's setup
-Manjaro XFCE computer, TrimUI Brick running CrossMix, Korg Wavestate over USB MIDI, and an audio interface (Behringer?).
+Manjaro XFCE computer, TrimUI Brick (TG3040) running KNULLI from the SD card with PortMaster (DraconSynth is installed as a PortMaster port; SSH works over Wi-Fi, connection details stay in a private config outside the repo), Korg Wavestate over USB MIDI, and an audio interface (Behringer?).
 
 ## Status
-- Tested headlessly (`tools/test.sh`): engine, effects, SFZ/SF2 loading, every screen, undo, save/load, WAV export, companion HTTP API in --simulate mode.
-- Not yet run on real LÖVE, a real Brick, or real Wavestate hardware.
+- Tested headlessly (`tools/test.sh`): engine (C core against the Lua engine), effects, SFZ/SF2 loading, every screen, undo, save/load, WAV export, companion HTTP API in --simulate mode.
+- Runs on real LÖVE and on the real Brick (KNULLI + PortMaster); not yet tried with real Wavestate hardware.
 - Ideas for next steps: typing names, sample loop editor, more Renoise features (phrases, automation lanes), MOD/XM export, Bluetooth/USB MIDI.
 
 ## Repo layout
@@ -149,7 +199,9 @@ Manjaro XFCE computer, TrimUI Brick running CrossMix, Korg Wavestate over USB MI
 - `portmaster/` – PortMaster launcher and metadata; copy `gamedata/` in when packaging.
 - `docs/screenshots/` – reference renders of every screen.
 - `tests/` – `run.lua` (Lua tests, runs the whole app headless through `love_stub.lua`), `test_companion.py`.
-- `tools/` – `test.sh`, `optimize.sh`, `build.sh` (packages into `dist/`, not committed), `publish.sh`, `release.sh`.
+- `tools/` – `test.sh`, `optimize.sh`, `build.sh` (packages into `dist/`, not committed), `publish.sh`, `release.sh`,
+  `screenshot.sh` (game-list screenshot).
+- `native/` – `dscore.c` (the C DSP core) and `build.sh` (writes the libraries into gamedata/native/).
   The Linux package carries the LÖVE 11.5 AppImage (lib/, checksum pinned in build.sh) so it runs on any distro.
 - `VERSION` – current version; `tools/release.sh` bumps it.
 

@@ -409,7 +409,7 @@ end
 function S.enter() netInit() end
 
 function S.press(b)
-  if b == "l1" or b == "r1" then S.col = 3 - S.col; return end
+  if b == "l1" or b == "r1" then S.statusPage = false; S.col = 3 - S.col; return end
   if b == "start" then A.toggleSong(); return end
   if S.col == 1 then
     if b == "a" then A.aUsed = false end
@@ -424,27 +424,42 @@ function S.press(b)
   end
 end
 
+-- edit mode (tap A on a setting): up/down change it, left/right next setting, B leaves it
+S.editing = false
 function S.release(b)
   if b == "a" and S.col == 1 and not A.aUsed then
     local row = ROWS[S.sel]
-    if row.action then row.action() end
+    if row.action then row.action()
+    elseif (row.change or row.adjust) and not S.editing then
+      S.editing = true
+      A.say("EDIT: up/down change (hold A = bigger)   left/right: next setting   B: leave edit mode")
+    end
+  elseif b == "b" and not A.held.a then
+    if S.editing then S.editing = false; A.say("Edit mode off")
+    elseif S.col == 2 then S.col = 1
+    else A.goScreen("pattern") end
   end
 end
 
 function S.dir(d)
+  if S.statusPage then return end    -- Brick layout, STATUS page: nothing to choose there
   if S.col == 2 then
     if d == "up" then S.libSel = max(1, S.libSel - 1)
     elseif d == "down" then S.libSel = min(max(1, #S.library), S.libSel + 1) end
     return
   end
   local row = ROWS[S.sel]
-  if A.held.a and row.adjust and (d == "up" or d == "down") then
-    row.adjust(d == "up" and 1 or -1); A.aUsed = true; return
+  -- left/right: previous / next setting; up/down: change it in edit mode, else previous / next setting
+  -- the manual address (edit mode): up/down change the chosen number, hold A + left/right picks the number
+  if S.editing and row.adjust then
+    if d == "up" or d == "down" then row.adjust(d == "up" and 1 or -1); return end
+    if A.held.a then row.change(d == "right" and 1 or -1); A.aUsed = true; return end
   end
-  if d == "up" then S.sel = (S.sel - 2) % #ROWS + 1
-  elseif d == "down" then S.sel = S.sel % #ROWS + 1
+  if not S.editing and (d == "up" or d == "down") then d = d == "up" and "left" or "right" end
+  if d == "left" then S.sel = (S.sel - 2) % #ROWS + 1
+  elseif d == "right" then S.sel = S.sel % #ROWS + 1
   elseif row.change then
-    row.change(d == "right" and 1 or -1, A.held.a)
+    row.change(d == "up" and 1 or -1, A.held.a)
     if A.held.a then A.aUsed = true end
   end
 end
@@ -452,8 +467,8 @@ end
 S.mouseHelp = "Mouse: click a button to run it   < > or wheel: change (Shift: bigger)   IP: click a number, wheel changes it   library: double-click downloads"
 
 S.help = {
-  "Up/down: choose   left/right: change (hold A = bigger)   A: connect / test / start   L1/R1: settings / library",
-  "Manual address: left/right picks a number, hold A + up/down changes it, tap A connects   Library: A download, Y refresh",
+  "D-pad: choose   A: run a button / edit mode on a setting (up/down change, left/right next, B leaves)   B: back   L1/R1: settings / library",
+  "Manual address: A, then up/down change the number, hold A + left/right picks the number   Library: up/down + A download, Y refresh",
 }
 
 ------------------------------------------------------------------ draw
@@ -552,10 +567,10 @@ local function drawSettings()
   end
 end
 
-local function drawStatus()
+local function drawStatus(x, y, w, h)
   local col = W.AMBER
   local st = S.st
-  W.crt(582, 76, 422 + A.extraW(), 290, "STATUS", col, function(w, h)
+  W.crt(x or 582, y or 76, w or (422 + A.extraW()), h or 290, "STATUS", col, function(w, h)
     local lg = love.graphics
     local stateTxt = not S.connected and "NOT CONNECTED" or string.upper(st and st.state or "...")
     W.crtText(stateTxt, 12, 10, col, S.connected and 1 or (0.55 + 0.45 * math.abs(math.sin(love.timer.getTime() * 3))))
@@ -594,10 +609,10 @@ local function drawStatus()
   end, { curve = 0.04, scan = 0.16, bloom = 0.08 })
 end
 
-local function drawLibrary()
+local function drawLibrary(x, y, w, h)
   local lg = love.graphics
   local col = W.GREEN
-  local x, y, w, h = 582, 376, 422 + A.extraW(), A.H - 436
+  x, y, w, h = x or 582, y or 376, w or (422 + A.extraW()), h or (A.H - 436)
   local sx, sy = x + 14, y + 12
   local top = S.download and 64 or 30
   local rowH = 22
@@ -651,6 +666,74 @@ function S.draw()
   drawSettings()
   drawStatus()
   drawLibrary()
+end
+
+------------------------------------------------------------------ Brick layout
+-- pages: SETTINGS (a scrolling list of the rows and buttons), STATUS (the computer's status CRT), LIBRARY
+S.statusPage = false
+function S.pages()
+  if not A.bigUI then return { "SETTINGS", "LIBRARY" }, S.col end
+  return { "SETTINGS", "STATUS", "LIBRARY" }, S.statusPage and 2 or (S.col == 2 and 3 or 1)
+end
+function S.setPage(i)
+  if not A.bigUI then S.col = i; return end
+  S.statusPage = i == 2
+  S.col = i == 3 and 2 or 1
+end
+
+local function drawSettingsBig()
+  local lg = love.graphics
+  local C = A.COL
+  W.panel(4, 2, A.W - 8, A.H - 4, "AUTOSAMPLER")
+  local rh = 30
+  local top = 30
+  local nVis = floor((A.H - top - 10) / rh)
+  if S.lastSel ~= S.sel or not S.first then S.first, S.lastSel = S.sel - floor(nVis / 2), S.sel end
+  S.first = max(1, min(S.first, #ROWS - nVis + 1))
+  local vx = 206
+  local vw = A.W - vx - 44
+  for i = S.first, min(#ROWS, S.first + nVis - 1) do
+    local row = ROWS[i]
+    local y = top + (i - S.first) * rh
+    local sel = i == S.sel
+    A.hit(10, y - 2, A.W - 20, rh - 2, rowHandlers(i, row))
+    local v = tostring(row.value())
+    if row.button then
+      local running = S.st and S.st.state == "running"
+      local on = (row.label == "START SAMPLING" and running) or (row.label == "TEST NOTE" and S.test == "playing...")
+      W.ledButton(14, y, 186, rh - 4, row.label, on, { selected = sel })
+      lg.setFont(A.small); lg.setColor(C.dim)
+      while #v > 1 and A.small:getWidth(v) > A.W - vx - 14 do v = v:sub(1, -2) end
+      lg.print(v, vx, y + 6)
+    else
+      lg.setFont(A.small)
+      lg.setColor(sel and C.cursor or C.text)
+      lg.print(row.label, 24, y + 5)
+      if sel then lg.setColor(C.cursor); lg.polygon("fill", 12, y + 5, 12, y + 15, 18, y + 10) end
+      if row.kind == "ip" then
+        -- the number that up/down (with A held) changes is in brackets
+        local k = 0
+        v = v:gsub("%d+", function(part) k = k + 1; return k == S.octet and "[" .. part .. "]" or part end)
+      end
+      W.lcdStrip(vx + 24, y, vw - 24, rh - 4, v, false)
+      for d = -1, 1, 2 do
+        local bx = d < 0 and vx or A.W - 42
+        W.stepButton(bx, y + 1, 22, rh - 6, d, false)
+        local fn = function()
+          S.col, S.sel = 1, i
+          if row.adjust then row.adjust(d * (A.shiftDown() and 10 or 1)) elseif row.change then row.change(d, A.shiftDown()) end
+        end
+        A.hit(bx, y + 1, 22, rh - 6, { click = function(b) if b == 1 then fn() end end, repeatFn = fn })
+      end
+    end
+  end
+  A.scrollBar(A.W - 18, top, 10, nVis * rh - 4, #ROWS, nVis, S.first, function(f) S.first = f end)
+end
+
+function S.drawBig()
+  if S.statusPage then drawStatus(4, 2, A.W - 8, A.H - 4)
+  elseif S.col == 2 then drawLibrary(4, 2, A.W - 8, A.H - 4)
+  else drawSettingsBig() end
 end
 
 return S

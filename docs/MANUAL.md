@@ -10,11 +10,18 @@ in a 1024×768 window (exactly the Brick's screen) that you can resize on a comp
 **Everything works with the Brick's own buttons.** The mouse and the computer keyboard are extras.
 Every action has a d-pad/button route, a button combo, or a menu entry.
 
+* **Fast native sound engine:** the synth runs as compiled code (built for the Brick, Linux and Windows), about 12 times faster than before; a typical demo song uses roughly 40% of the Brick's CPU. If the compiled engine is missing, the same sound comes from the slower built-in Lua engine. The MONITOR screen shows which one is running.
+* **CPU guard:** if the sound ever needs more than 85% of the CPU, new notes play fewer extra layers and effect tails (reverb, delay) stop sooner, so the Brick keeps responding instead of freezing. A footer message says so, and the normal sound returns after 4 calm seconds. The MONITOR screen shows the CPU use, its last 30 seconds and the guard's state.
 * **Tracker:** 16 tracks (8 on screen at a time, the view follows the cursor), patterns up to 128 rows, 99 patterns, an order list with a pattern matrix, and undo/redo
 * **Opens other trackers' modules:** ProTracker/NoiseTracker **MOD**, Scream Tracker 3 **S3M**, FastTracker 2 / MilkyTracker **XM**, Impulse Tracker / Schism / OpenMPT **IT** and **MPTM**, with their samples
 * **Renoise-style editing:** block select, copy, cut, paste, mix-paste, transpose, interpolate, humanize, expand and shrink pattern
-* **Instrument:** this screen is laid out like an 80s synth: a green-screen display, knobs, a modular **RACK**, two green CRT monitors and a **piano**. Drag knobs up or down (hold Shift for fine control), and right-click or double-click a knob to reset it. Hold the mouse on the waveform CRT, or click and drag across the piano keys, to hear the instrument; the mouse wheel on the piano changes its octave. On the Brick, hold **Y** to play the note marked on the piano, and press **left/right** (semitone) or **up/down** (octave) while holding Y to play other notes. The keys light up while the instrument plays, in the preview or in the song. While it plays, both CRTs keep their view (the oscilloscope in the header shows the sound), a dot follows the note on the AMP envelope, and **modulation animates**: every knob a mod-matrix route or the MOD envelope moves (cutoff, resonance, drive, volume, pan, detune, table position, LFO rates, FX mixes) lights its tick ring to the live value and shows it as its number, while the pointer stays on the value you set and you can still turn it. The wavetable CRT and its frame thumbnails follow the live table position, the filter response draws a second, bright curve for the live cutoff, the FM matrix shows live feedback, and the envelope CRT draws a bright **ghost envelope** for modulation of its target (level on AMP, cutoff on FILTER, pitch on PITCH).
-* **Modular rack (per layer):** the RACK panel holds the layer's modules in slots. AUDIO row, in signal order: **OSC > FILTER > FX1 … FX6**. MOD row: **LFO1 … LFO6** and the **MATRIX**. Click a slot (or pick it with left/right on the RACK control) to open its editor below; an empty slot (`+`) asks what to load. Tap A (or right-click) on a slot to load, change or unload its module, MENU unloads it, and FX slots can be moved left/right (or dragged onto each other) to re-order the chain.
+* **Instrument:** this screen is laid out like an 80s synth: a green-screen display, knobs, a modular **RACK**, two green CRT monitors and a **piano**. Drag knobs up or down (hold Shift for fine control), and right-click or double-click a knob to reset it. Hold the mouse on the waveform CRT, or click and drag across the piano keys, to hear the instrument; the mouse wheel on the piano changes its octave. On the Brick, hold **X** to hear the instrument on C-3, hold **Y** to play the note marked on the piano, and press **left/right** (semitone) or **up/down** (octave) while holding Y to play other notes. The keys light up while the instrument plays, in the preview or in the song. While it plays, both CRTs keep their view (the oscilloscope in the header shows the sound), a dot follows the note on the AMP envelope, and **modulation animates**: every knob a mod-matrix route or the MOD envelope moves (cutoff, resonance, drive, volume, pan, detune, table position, LFO rates, FX mixes) lights its tick ring to the live value and shows it as its number, while the pointer stays on the value you set and you can still turn it. The wavetable CRT and its frame thumbnails follow the live table position, the filter response draws a second, bright curve for the live cutoff, the FM matrix shows live feedback, and the envelope CRT draws a bright **ghost envelope** for modulation of its target (level on AMP, cutoff on FILTER, pitch on PITCH).
+* **Draw your own wave (VA):** the **DRAW** control (or the **EDIT** button on the waveform CRT) puts a pen on the CRT. The oscillator's wave is copied in first, so you can change a saw or a square, or start fresh. The wave has 64 points.
+  D-pad moves the pen (left/right: the point, up/down: the level), **A** draws the point, and **holding A while moving** draws a line.
+  **Y** opens the **wave tools**: normalize, remove DC, smooth, fade in, fade out, reverse, invert, mirror, double (two cycles), shift the phase, quantize (8 steps), randomize, add noise, the basic shapes and clear.
+  **X** plays the sound on C-3 (on the whole instrument screen, also outside the pen), and **B** is done.
+  With the mouse, click and drag on the CRT to draw, right-click for the tools. The drawn wave is saved with the song and the instrument.
+* **Modular rack (per layer):** the RACK panel holds the layer's modules in slots. AUDIO row, in signal order: **OSC > FILTER > FX1 … FX6**. MOD row: **LFO1 … LFO6** and the **MATRIX**. Click a slot (or on the Brick: A on the RACK control, then up/down) to open its editor below; an empty slot (`+`) asks what to load. A again (or right-click) on a slot loads, changes or unloads its module, MENU unloads it, and FX slots can be moved left/right (or dragged onto each other) to re-order the chain.
 * **Filter module:** LP, HP, BP and NOTCH, with four models: CLEAN 12 dB, CLEAN 24 dB, LADDER 24 dB and MS-20 style 12 dB. Cutoff, resonance, drive, envelope amount and key tracking, with a frequency response display. An unloaded filter is bypassed.
 * **Effects (6 per layer, in series):** distortion (soft / hard / fold), ring modulator (fixed Hz or following the key), bitcrusher, chorus, flanger, phaser, ping-pong delay (free or tempo-synced), reverb, compressor, 3-band EQ and tremolo / auto-pan. Every effect has a MIX and up to 4 parameters. Reverb and delay tails keep ringing after the note.
 * **LFOs (6 per layer):** sine, triangle, saw, ramp, square, sample & hold and smooth random; rate in Hz or synced to the tempo (4/1 … 1/32, triplets, dotted), delay, fade in, start phase, and RETRIG / FREE / ONE SHOT modes. The editor draws the shape.
@@ -22,9 +29,9 @@ Every action has a d-pad/button route, a button combo, or a menu entry.
 * **Modulation matrix (16 x 16 per layer):** 16 sources (LFO 1-6, AMP / FILTER / PITCH / MOD envelopes, velocity, key, random) as rows, 16 destinations as columns, and an amount from -100 to +100 in every cell. Destinations: pitch, fine tune, cutoff, resonance, drive, level, pan, wavetable position, FM feedback, LFO rates, FX mixes and every **envelope stage** (attack, decay, sustain and release of the AMP, FILTER, PITCH and MOD envelopes, so velocity can shorten an attack or a LFO can move a release). On the Brick: ROW and COLUMN pick the cell, SOURCE / DEST change the row / column, AMOUNT sets it.
 * **Modulation rings:** a knob that is modulated gets a second, **green ring** outside it: the dim part is the range the modulation can reach, the bright part runs from your setting to where the modulation is now, and a dot marks the current value. It moves even when no note plays (a preview: the LFOs run, and the envelopes play a virtual note); when you play a note, the ring follows that note instead. Displays without knobs (wavetable thumbnails, envelope CRT, filter curve, FM feedback cells) preview the same way.
   * **Right-click a knob** (or a wavetable thumbnail, an envelope point, an FM feedback cell) for its modulation menu: pick a source (LFO 1-6, the envelopes, velocity, key, random) to route it in the matrix, remove a route, open the matrix, or reset. On the Brick: **MENU > Modulate X (pick sources)...** on the selected control.
-  * **Drag the green ring** up or down to set how much the source moves the knob (the matrix amount). On the Brick: **hold B + left/right** changes the amount by 5, **hold B + up/down** chooses which source's amount (when several modulate the knob). Tapping B alone still pastes.
+  * **Drag the green ring** up or down to set how much the source moves the knob (the matrix amount). On the Brick: **hold B + up/down** changes the amount by 5, **hold B + left/right** chooses which source's amount (when several modulate the knob).
 * **Mixer:** each track has volume, pan, a resonant low-pass filter, a delay send, mute and solo. The master has a ping-pong delay and volume
-* **Oscillator modules:** each layer picks its oscillator from the MODULE drop-down: **VA** (6 oscillators, each with wave, level, coarse and fine tune, switched with tabs 1-6), **WAVETABLE** (256 built-in tables in families such as analog, PWM, sync, fold, FM, formant, vocal, harmonic, spectral, organ, bell, metal, instruments, digital, morph and texture, or your own WAVs in `samples/wavetables/`; tap A on TABLE, or click it, for the family menu; click or drag across the frame thumbnails to set the position smoothly). **SCAN MODE** picks how the scan moves through the table: **one shot** (once, then it stays at the end), **loop** (starts again) or **ping-pong** (back and forth); Brick: up/down to SCAN MODE, then left/right, **ADDITIVE** (32 partials you draw on the CRT), **FM** (8 operators and an operator matrix, see below) and **SAMPLE** (single sample or SFZ/SF2 multi-sample).
+* **Oscillator modules:** each layer picks its oscillator from the MODULE drop-down: **VA** (6 oscillators, each with wave, level, coarse and fine tune, switched with tabs 1-6; the **DRW** wave is one you draw yourself, see below), **WAVETABLE** (256 built-in tables in families such as analog, PWM, sync, fold, FM, formant, vocal, harmonic, spectral, organ, bell, metal, instruments, digital, morph and texture, or your own WAVs in `samples/wavetables/`; tap A on TABLE, or click it, for the family menu; click or drag across the frame thumbnails to set the position smoothly). **SCAN MODE** picks how the scan moves through the table: **one shot** (once, then it stays at the end), **loop** (starts again) or **ping-pong** (back and forth); Brick: D-pad to SCAN MODE, A, then up/down, **ADDITIVE** (32 partials you draw on the CRT), **FM** (8 operators and an operator matrix, see below) and **SAMPLE** (single sample or SFZ/SF2 multi-sample).
 * **Envelopes on the CRT:** the envelope CRT has its own AMP / FILTER / PITCH / MOD tabs; drag the points (attack, decay + sustain level, release) with the mouse, or use ATTACK DECAY SUSTAIN RELEASE and AMOUNT on the D-pad. PITCH has an amount in semitones, MOD a destination (table position, level, pan, fine tune, cutoff or FM feedback).
 * **616 factory presets** (using the filters, LFOs, matrix and effects) in 37 categories (bass, lead, pad, keys, bell, brass, strings, pluck, organ, chip, FX, drums; for ambient music: AMBIENT pads, TEXTURE beds and SOUNDSCAPE drones, 40 each; for synthwave: SW BASS, SW LEAD, SW PAD, SW ARP, SW KEYS and SW DRUMS, 20 each; all built with the FM operator matrix, wavetables, additive and VA; and **256 multi-layer presets** with 2 to 4 layers each, 16 in each of LAYERED PADS, STRINGS, BRASS, KEYS, ORGANS, BELLS, LEADS, BASS, SPLITS, VELOCITY, DRUM KITS, PERC KITS, CHOIRS, CINEMATIC, MOTION and ORCHESTRA: string and choir sections spread over the keyboard, velocity layers, keyboard splits, attack and breath layers, and drum kits whose 4 layers each cover a range of keys and play at the key's pitch (C-3 kick, lower keys deeper; D-3 snare or clap; F#3 closed hat; A#3 open hat, higher keys brighter); each layer has its own effects), always there and read-only, plus **user presets** that are saved inside each song (and can be imported from another song). MENU on the Instrument screen (or the PRESETS / USER buttons) opens them.
 * **36 demo songs**, each over 6 minutes: 12 in different styles (synthwave, orchestral march, chiptune, ambient, 80s FM pop, acid, funk, pentatonic, rock, swing organ jazz, trance, ballad), 12 ambient pieces (13 to 24: slow drones, chords, textures, bells and soundscapes made with the ambient presets) and 12 synthwave tracks (25 to 36: gated drums, rolling basses, arpeggios and supersaw leads made with the synthwave presets). Each uses factory presets and its own user presets. They are on the FILE screen (DEMO SONGS, or in the directory list); DraconSynth starts with the first one.
@@ -46,19 +53,70 @@ Press **SELECT** to go to the next screen. Hold **X** and press **SELECT** to go
 | MIXER | Track and master controls |
 | SAMPLER | Autosampler and the library on your computer |
 | FILE | Save, load, new, export, quit |
+| MONITOR | Three CRT monitors: a green one with the audio CPU (with a 30 second history), system CPU and memory, a green one with storage space and DraconSynth's folders, and a colour one with an oscilloscope and a spectrum analyser. Like an old TV, every 30 to 60 seconds the CRTs (on every screen) flicker for a few seconds, with a rolling band and stronger scan lines |
+
+### Brick layout (everything twice as large)
+
+The Brick's screen is small, so on the Brick DraconSynth starts in the **Brick layout**: text, knobs and
+panels are drawn twice as large. Less fits on the screen at once, so each screen is split into **pages**:
+
+| Screen | Pages |
+|---|---|
+| PATTERN | 4 tracks a page: TRACKS 1-4, 5-8, 9-12, 13-16 |
+| SONG | SEQUENCER, SETTINGS, SONG INFO |
+| INSTR | BROWSER (the preset / instrument list with the PRESET and LAYER controls: A on PRESET, then up/down = previous / next preset, hold A + up/down = category, A again = category list), ZONE (layer key zone + layer map), the open rack slot (OSC, FILTER, FX1, LFO1, MATRIX ...), ENV (envelope). The first page of each shows its CRT screen (waveform / layer map, envelope) |
+| MIXER | 4 track strips a page (MASTER is always shown) |
+| SAMPLER | SETTINGS, STATUS, LIBRARY |
+| FILE | DISK (buttons), SONGS (the directory) |
+| MONITOR | SCOPE + SPECTRUM (colour CRT), CPU + MEMORY (green CRT), STORAGE (green CRT); left/right and L1/R1 also turn them |
+
+The header shows the DraconSynth title between the dragons, and below it the **SCREEN** drop-down, the
+**PAGE** drop-down with **<** **>** buttons on both sides (previous / next page) and the transport:
+
+* **SELECT + UP** opens the screen list. On a computer its last entry switches between the Brick and the desktop layout.
+* **SELECT + DOWN** opens the page list.
+* **SELECT + LEFT / RIGHT** turns to the previous / next page.
+* **SELECT** alone still goes to the next screen (when you let go of it).
+* The two **LED buttons under the screen** turn to the previous / next page too (DraconSynth writes which
+  buttons it saw to `log.txt` the first time, in case your firmware reports them differently).
+
+Pages also turn by themselves: moving the pattern cursor to track 5 (R1) shows tracks 5-8, and walking through
+the instrument controls with the D-pad turns the instrument pages.
+
+## The buttons everywhere
+
+DraconSynth uses the buttons the same way on every screen:
+
+* **A** acts: it selects, opens a list, switches a switch, or starts **edit mode** on a knob or value.
+* **Edit mode**: the control (or pattern field) **blinks**; **up/down** change the value (hold A for bigger
+  steps), **left/right** go on to the next control and stay in edit mode, and **B** leaves edit mode.
+* Outside edit mode the **D-pad only moves** between the controls.
+* **B** goes back: out of edit mode, a selection, the piano roll or the wave pen first, else back to the PATTERN screen.
+* **A + B** clears or resets: the selected knob to its default, a pattern field (note off on the note column),
+  an order entry on the SONG screen.
+* Holding **B** with the D-pad is a modifier (pattern: select a block; instrument: the modulation ring), not "back".
+* **MENU** opens the screen's menu; the status bar at the bottom lists the buttons of the screen you are on.
+
+With a mouse, click the drop-downs, or **BRICK** / **DESK** in the header to switch the layout. The
+desktop starts in the normal layout; the choice is remembered. On the Brick itself only the Brick layout exists.
 
 ## Pattern screen
 
 | Buttons | Action |
 |---|---|
-| D-pad | Move. Left/right steps through note, instrument, volume, effect and parameter |
-| A (tap) | Stamp the last note, instrument, volume or effect. After a note, the cursor moves down by the edit step |
-| hold A + up/down | Change the value by 1 (a semitone for notes) |
-| hold A + left/right | Change the value in big steps (an octave for notes) |
-| A + B | Note off `===` |
-| B (tap) | Clear the field under the cursor, or clear the selection if there is one |
+| up/down | Previous / next row |
+| left/right | Step through note, instrument, volume, effect and parameter; past the last field the cursor goes to the next row (left: the previous row) |
+| **A (tap)** | **Edit mode**: the cursor blinks. On the effect letter A opens the **effect list** with every effect's name |
+| edit mode: up/down | Change the field by 1 (a semitone for notes); the note sounds |
+| edit mode: left/right | Next / previous field, then on to the next row |
+| edit mode: A | Enter the last note, instrument, volume or effect. After a note, the cursor moves down by the edit step |
+| edit mode: hold A + up/down | Big steps (an octave for notes) |
+| **B** | Leave edit mode (or clear the selection) |
+| hold A + D-pad | Quick edit without edit mode (up/down by 1, left/right big steps) |
+| A + B | Clear the field; on the note column: note off `===` |
+| **hold X** | Hear the row of this track (its note, or the note above it) as long as X is held |
 | **hold B + D-pad** | Select a block (Renoise style, whole tracks) |
-| **tap X** (or MENU) | Block menu: copy, cut, paste, mix-paste, transpose ±1/±12, interpolate, set instrument, humanize, clear, select track or pattern, expand/shrink, mute, solo, undo, redo |
+| **MENU** | **Piano roll** of the track, block menu: copy, cut, paste, mix-paste, transpose ±1/±12, interpolate, set instrument, humanize, clear, select track or pattern, expand/shrink, mute, solo, undo, redo, effect list, **Exit** |
 | X + A / X + B | Quick copy / paste |
 | X + L2 / X + R2 | Undo / redo |
 | X + up/down | Jump 16 rows |
@@ -67,10 +125,29 @@ Press **SELECT** to go to the next screen. Hold **X** and press **SELECT** to go
 | X + Y | Mute the track |
 | X + START | Solo the track |
 | L1 / R1 | Previous / next track (1–16). The view shows 8 tracks and scrolls to follow the cursor |
-| MENU (or tap X) | Also: play/pause, stop, rewind, forward, record on/off, show tracks 1–8 / 9–16 |
+| MENU | Also: play/pause, stop, rewind, forward, record on/off, show tracks 1–8 / 9–16 |
 | L2 / R2 | Previous / next instrument |
 | Y | Play or stop the pattern |
 | START | Play or stop the song |
+
+### Piano roll
+
+MENU > **Piano roll** shows the cursor's track of the current pattern as a piano roll: time (rows) from left
+to right, pitch from bottom to top. A note lasts until the next note, a note off or the end of the pattern.
+
+| Buttons | Action |
+|---|---|
+| left/right, up/down | Move the cursor: row, note |
+| A | Put a note at the cursor (another pitch on that row is changed), or remove the note that is there |
+| hold A + up/down | Move the note up / down a semitone |
+| hold A + left/right | Move the note one row earlier / later |
+| hold B + up/down | Jump an octave |
+| hold X | Hear the note at the cursor |
+| L1/R1, L2/R2 | Track, instrument |
+| Y / START | Play the pattern / the song |
+| B | Back to the pattern |
+
+Mouse: click to put or remove a note, wheel scrolls the notes (Shift: the rows), right-click goes back.
 
 ## Effects
 
@@ -117,12 +194,12 @@ left to right and velocity bottom to top. The patch list shows `x3` beside an in
 | Brick | Action |
 |---|---|
 | L2 / R2 | Previous / next layer |
-| Up/down to LAYER, then left/right | Choose a layer |
-| LAYER ON, KEY LO, KEY HI, VEL LO, VEL HI, TRANSP | The top controls of the up/down list; left/right changes them (hold A for octaves / big steps) |
+| D-pad to LAYER, A, then up/down | Choose a layer |
+| LAYER ON, KEY LO, KEY HI, VEL LO, VEL HI, TRANSP | The top controls of the list; A on LAYER ON switches it, A on the others starts edit mode (up/down change, hold A for octaves / big steps) |
 | MENU | Layer on/off, copy layer, paste layer, clear layer, split the keyboard at the last note |
 
 With the mouse: click a layer button (double-click turns it on or off) and drag the zone knobs.
-Layer playback is capped at 24 extra voices across all tracks, which keeps the Brick's CPU safe.
+Layer playback is capped at 24 extra voices across all tracks (fewer while the CPU guard is active), which keeps the Brick's CPU safe.
 An instrument has at most 4 layers, so it stays light enough for the Brick. Songs from older versions with more
 layers load with their first 4 (imported modules keep the first 4 key zones of an instrument). Effects cost more
 than layers: every layer with effects runs its own effect unit for each track that holds a note, and a reverb costs
@@ -295,7 +372,7 @@ Everything can also be done with the mouse. Once you use it, the bottom line of 
 
 An unsaved song is autosaved to `songs/_autosave.dsy` every 90 seconds and when you quit.
 
-**Genres.** Every song can be tagged with a music genre (Pop, Rock, Synthwave, Ambient, Trance, Chiptune, Jazz and more). The FILE screen shows it next to each song in the directory list and in the DEMO SONGS menu, so you can see at a glance which songs are synthwave, ambient or another style. Set it on the SONG screen: L1/R1 to the settings, D-pad down to GENRE, then left/right steps through the genres, or tap A for the whole list (mouse: click the GENRE button, or use the wheel on it). The genre is saved with the song.
+**Genres.** Every song can be tagged with a music genre (Pop, Rock, Synthwave, Ambient, Trance, Chiptune, Jazz and more). The FILE screen shows it next to each song in the directory list and in the DEMO SONGS menu, so you can see at a glance which songs are synthwave, ambient or another style. Set it on the SONG screen: L1/R1 to the settings, D-pad to GENRE, then tap A for the whole list (mouse: click the GENRE button, or use the wheel on it). The genre is saved with the song.
 
 ## For developers
 

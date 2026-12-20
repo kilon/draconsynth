@@ -15,8 +15,9 @@ local A = {
   sel = nil, undo = {}, redo = {}, gesture = 0, undoGesture = -1, editCount = 0,
   menu = nil,
   screens = {},
-  SCREENS = { "pattern", "song", "instrument", "mixer", "sampler", "file" },
-  TAB_NAMES = { pattern = "PATTERN", song = "SONG", instrument = "INSTR", mixer = "MIXER", sampler = "SAMPLER", file = "FILE" },
+  SCREENS = { "pattern", "song", "instrument", "mixer", "sampler", "file", "monitor" },
+  TAB_NAMES = { pattern = "PATTERN", song = "SONG", instrument = "INSTR", mixer = "MIXER", sampler = "SAMPLER", file = "FILE",
+    monitor = "MONITOR" },
 }
 
 local floor, min, max = math.floor, math.min, math.max
@@ -38,21 +39,71 @@ A.COL = {
 -- the header (title band + tab row) and the footer around every screen. Screens are laid out for the
 -- old 64 px header / 44 px footer and are drawn moved down by SCREEN_DY, with A.H made SCREEN_DH smaller.
 A.HEAD_H, A.FOOT_H = 96, 36
+A.TAB_W = 74          -- width of a screen tab in the desktop header
 A.SCREEN_DY = A.HEAD_H - 64
 A.SCREEN_DH = A.SCREEN_DY - (44 - A.FOOT_H)
 
 function A.say(s) A.msg = s; A.msgT = 4 end
 
+-- Undo without glitches: serializing a whole song takes ~150 ms on the Brick, longer than the audio queue lasts.
+-- So the snapshot of the current song is made in the background (A.snapStep, a few ms per frame, while nothing is
+-- edited), and a new undo step just takes it. While the song plays, edits that follow each other quickly (a knob
+-- turned step by step, a held D-pad) join the previous undo step instead of waiting for a snapshot. Only when neither works is the song
+-- serialized at once, after A.audioCushion has queued extra sound.
+A.snap = { gen = -1 }
+A.MERGE_S = 1.0          -- edits closer together than this can share one undo step
+A.SNAP_BUDGET = 0.003    -- seconds of snapshot work per frame
+A.lastEditT = -1e9
+
+local function now() return love.timer and love.timer.getTime() or os.clock() end
+
+-- the song as text, for an undo step (fresh snapshot if there is one)
+local function playing() return A.engine and A.engine.playing end
+local function snapshot()
+  if A.snap.gen == A.editCount and A.snap.data and playing() then return A.snap.data end
+  if A.audioCushion then A.audioCushion() end
+  local data = Song.serialize(A.song)
+  if playing() then A.snap = { gen = A.editCount, data = data } end
+  return data
+end
+A.snapshot = snapshot
+
+-- call once a frame: continues the background snapshot of the current song
+function A.snapStep(budget)
+  local sn = A.snap
+  if sn.gen == A.editCount or not playing() then return end              -- only needed while the song plays
+  if now() - A.lastEditT < 0.25 then return end           -- still editing
+  if not sn.co or sn.coGen ~= A.editCount then
+    sn.coGen, sn.co = A.editCount, coroutine.create(function()
+      local t0 = now()
+      local function tick()
+        if now() - t0 > (sn.budget or A.SNAP_BUDGET) then coroutine.yield(); t0 = now() end
+      end
+      return Song.serialize(A.song, tick)
+    end)
+  end
+  sn.budget = budget
+  local ok, data = coroutine.resume(sn.co)
+  if not ok then sn.co = nil; sn.gen = -1; return end
+  if coroutine.status(sn.co) == "dead" then
+    if sn.coGen == A.editCount then A.snap = { gen = A.editCount, data = data } else sn.co = nil end
+  end
+end
+
 -- Call before any change to the song: one undo step per button press
 function A.edit()
   if A.undoGesture ~= A.gesture then
     A.undoGesture = A.gesture
-    A.undo[#A.undo + 1] = { data = Song.serialize(A.song), pat = A.patIdx, row = A.row, ch = A.ch }
-    if #A.undo > 60 then table.remove(A.undo, 1) end
+    local fresh = A.snap.gen == A.editCount and A.snap.data and playing()
+    if fresh or #A.undo == 0 or not playing() or now() - A.lastEditT >= A.MERGE_S then
+      A.undo[#A.undo + 1] = { data = snapshot(), pat = A.patIdx, row = A.row, ch = A.ch }
+      if #A.undo > 60 then table.remove(A.undo, 1) end
+    end                                                    -- else: joins the previous undo step
     A.redo = {}
   end
   A.dirty = true
   A.editCount = A.editCount + 1
+  A.lastEditT = now()
 end
 
 local function restore(snap)
@@ -70,7 +121,8 @@ end
 function A.doUndo()
   local snap = table.remove(A.undo)
   if not snap then A.say("Nothing to undo"); return end
-  A.redo[#A.redo + 1] = { data = Song.serialize(A.song), pat = A.patIdx, row = A.row, ch = A.ch }
+  A.redo[#A.redo + 1] = { data = snapshot(), pat = A.patIdx, row = A.row, ch = A.ch }
+  if A.audioCushion then A.audioCushion() end
   restore(snap)
   A.say("Undo (" .. #A.undo .. " left)")
 end
@@ -78,7 +130,8 @@ end
 function A.doRedo()
   local snap = table.remove(A.redo)
   if not snap then A.say("Nothing to redo"); return end
-  A.undo[#A.undo + 1] = { data = Song.serialize(A.song), pat = A.patIdx, row = A.row, ch = A.ch }
+  A.undo[#A.undo + 1] = { data = snapshot(), pat = A.patIdx, row = A.row, ch = A.ch }
+  if A.audioCushion then A.audioCushion() end
   restore(snap)
   A.say("Redo")
 end
@@ -368,9 +421,9 @@ function A.demoTitle(f) return (f:gsub("%.dsy$", "")) end
 -- the genre a song file is tagged with ("" when it has none, or it is not a .dsy song); only the first
 -- line is read (Song.serialize writes the genre there), and the answer is kept until the file changes
 local genreCache = {}
-function A.songGenre(path)
+function A.songGenre(path, info)
   if not path:lower():match("%.dsy$") then return "" end
-  local info = love.filesystem.getInfo(path)
+  info = info or love.filesystem.getInfo(path)
   if not info then return "" end
   local key = path .. ":" .. tostring(info.size) .. ":" .. tostring(info.modtime)
   if genreCache[key] == nil then
@@ -452,6 +505,8 @@ function A.toggleSong(fromOrd)
 end
 
 function A.goScreen(name)
+  local old = A.screens[A.screen]
+  if old and old ~= A.screens[name] and old.editing then old.editing = false end   -- edit modes end with the screen
   A.screen = name
   A.aUsed = true
   local sc = A.screens[name]
@@ -568,20 +623,21 @@ function A.menuDir(d)
   if d == "up" then m.sel = (m.sel - 2) % n + 1
   elseif d == "down" then m.sel = m.sel % n + 1
   -- left / right: a page up / down in long lists
-  elseif d == "left" then m.sel = math.max(1, m.sel - 23)
-  elseif d == "right" then m.sel = math.min(n, m.sel + 23) end
+  elseif d == "left" then m.sel = math.max(1, m.sel - (A.menuRows() - 1))
+  elseif d == "right" then m.sel = math.min(n, m.sel + (A.menuRows() - 1)) end
 end
 
 -- long menus scroll: at most MENU_ROWS items show, the window follows the selection
-local MENU_ROWS = 24
+-- (24 in the desktop layout, fewer in the Brick layout)
+function A.menuRows() return math.max(4, math.min(24, floor(((A.fullH or A.H) - 60) / 26))) end
 function A.menuLayout()
   local m = A.menu
   local n = #m.items
-  local vis = math.min(n, MENU_ROWS)
+  local vis = math.min(n, A.menuRows())
   m.first = m.first or 1
   if m.sel < m.first then m.first = m.sel elseif m.sel > m.first + vis - 1 then m.first = m.sel - vis + 1 end
   m.first = math.max(1, math.min(m.first, n - vis + 1))
-  local w = 470
+  local w = math.min(470, A.W - 12)
   local h = 34 + vis * 26 + (n > vis and 14 or 0)
   local x, y = floor((A.W - w) / 2), floor(((A.fullH or A.H) - h) / 2)
   return x, y, w, h, vis
@@ -590,7 +646,7 @@ end
 function A.menuItemY(i)
   A.menu.sel = i
   local _, y = A.menuLayout()
-  return y + 28 + (i - A.menu.first) * 26 + (#A.menu.items > MENU_ROWS and 7 or 0)
+  return y + 28 + (i - A.menu.first) * 26 + (#A.menu.items > A.menuRows() and 7 or 0)
 end
 
 function A.drawMenu()

@@ -11,27 +11,50 @@ local NUM_CH = Song.NUM_CH
 M.strip, M.param = 1, 1
 M.off = 0           -- tracks scrolled off to the left; the MASTER strip always stays on screen
 local VIS = 8        -- track strips on screen: 8 on the Brick, more in a wide window (all 16 once they fit)
+local BIG_PITCH = 101  -- strip width + gap in the Brick layout
+local function big() return A.bigUI and M.drawBig ~= nil end
 local function updateVis()
-  VIS = math.max(8, math.min(NUM_CH, math.floor((A.W - 14 - 112) / 112)))
+  if big() then VIS = max(1, min(NUM_CH, floor((A.W - 4 - BIG_PITCH) / BIG_PITCH)))
+  else VIS = math.max(8, math.min(NUM_CH, math.floor((A.W - 14 - 112) / 112))) end
   M.off = max(0, min(NUM_CH - VIS, M.off))
   return VIS
 end
 M.visibleStrips = updateVis
 
--- keep the selected track's strip on screen
+-- keep the selected track's strip on screen (Brick layout: whole pages of strips)
 local function follow()
   updateVis()
   if M.strip <= NUM_CH then
-    if M.strip <= M.off then M.off = M.strip - 1
+    if big() then M.off = floor((M.strip - 1) / VIS) * VIS
+    elseif M.strip <= M.off then M.off = M.strip - 1
     elseif M.strip > M.off + VIS then M.off = M.strip - VIS end
   end
   M.off = max(0, min(NUM_CH - VIS, M.off))
   M.lastStrip = M.strip
 end
 
--- scroll the strips by d tracks; the selection moves along if it would leave the screen
+-- pages: groups of the track strips that fit (MASTER is always on screen)
+function M.pages()
+  updateVis()
+  local list = {}
+  local n = math.ceil(NUM_CH / VIS)
+  for i = 1, n do
+    local a = (i - 1) * VIS + 1
+    list[i] = string.format("TRACKS %d-%d", a, min(NUM_CH, a + VIS - 1))
+  end
+  return list, min(n, floor(M.off / VIS) + 1)
+end
+function M.setPage(i)
+  updateVis()
+  M.off = max(0, min(NUM_CH - VIS, (i - 1) * VIS))
+  if M.strip <= NUM_CH then M.strip = M.off + 1 end
+  M.lastStrip = M.strip
+end
+
+-- scroll the strips by d tracks (Brick layout: by pages); the selection moves along if it would leave the screen
 function M.scroll(d)
   updateVis()
+  if big() then d = d * VIS end
   M.off = max(0, min(NUM_CH - VIS, M.off + d))
   if M.strip <= NUM_CH then
     if M.strip <= M.off then M.strip = M.off + 1 elseif M.strip > M.off + VIS then M.strip = M.off + VIS end
@@ -113,8 +136,13 @@ function M.press(b)
     if M.strip <= NUM_CH then A.engine.mute[M.strip] = not A.engine.mute[M.strip] end
   elseif b == "start" then A.toggleSong()
   elseif b == "a" then A.aUsed = false
-  elseif b == "b" then
-    -- reset the selected value
+  elseif b == "b" then M.bCombo = A.held.a and true or false
+  end
+  if b == "b" and A.held.a then A.aUsed = true; M.resetSel() end
+end
+
+-- the selected value back to its default (A+B, right-click)
+function M.resetSel()
     local p = params()[min(M.param, #params())]
     if p.toggle then A.engine[p.key][M.strip] = false
     elseif M.strip <= NUM_CH then
@@ -122,22 +150,36 @@ function M.press(b)
     elseif p.key ~= "master" then
       A.edit(); A.song.master[p.key] = Song.newMaster()[p.key]
     end
+end
+
+-- edit mode (tap A on a control): up/down change it, left/right go to the next control, B leaves it
+M.editing = false
+function M.release(b)
+  if b == "a" and not A.aUsed then
+    local p = params()[min(M.param, #params())]
+    if p.toggle then change("right")
+    elseif not M.editing then
+      M.editing = true
+      A.say("EDIT: up/down change (hold A = bigger)   left/right: next control   B: leave edit mode")
+    end
+  elseif b == "b" and not A.held.a and not M.bCombo then
+    if M.editing then M.editing = false; A.say("Edit mode off") else A.goScreen("pattern") end
   end
 end
 
-function M.release() end
-
 function M.dir(d)
   local n = #params()
-  if d == "up" then M.param = (min(M.param, n) - 2) % n + 1
-  elseif d == "down" then M.param = min(M.param, n) % n + 1
-  else change(d); if A.held.a then A.aUsed = true end end
+  -- left/right: previous / next control; up/down: change the value in edit mode, else previous / next control
+  if not M.editing and (d == "up" or d == "down") then d = d == "up" and "left" or "right" end
+  if d == "left" then M.param = (min(M.param, n) - 2) % n + 1
+  elseif d == "right" then M.param = min(M.param, n) % n + 1
+  else change(d == "up" and "right" or "left"); if A.held.a then A.aUsed = true end end
 end
 
 M.mouseHelp = "Mouse: drag knobs and faders   wheel: change   track bar below: click a track, wheel or < > scrolls   right/double-click: reset"
 
 M.help = {
-  "L1/R1: choose track 1-16 or MASTER (the strips scroll along)   L2/R2: scroll the strips   up/down: control   left/right: change   B: reset",
+  "L1/R1: choose track 1-16 or MASTER (the strips scroll along)   L2/R2: scroll the strips   D-pad: control   A: edit mode (up/down change, left/right next, B leaves)   A+B: reset   B: back",
   "X: mute track   X+Y: solo   Y: play pattern   START: play song   Effect Zxx in a pattern sweeps the track filter",
 }
 
@@ -165,7 +207,7 @@ local function controlHit(s, i, p, x, y, w, h, faderTop, faderH, faderHi)
   A.hit(x, y, w, h, {
     click = function(b, mx, my, double)
       select(s, i)
-      if b == 2 or (b == 1 and double and not faderTop) then M.press("b"); grab = nil; return end
+      if b == 2 or (b == 1 and double and not faderTop) then M.resetSel(); grab = nil; return end
       if b ~= 1 then return end
       grab = { y = my, f = (valueOf(s, p) - p.lo) / (p.hi - p.lo) }
       if faderTop then setValue(s, p, (faderHi or p.hi) * (1 - (my - faderTop) / faderH)) end
@@ -205,7 +247,7 @@ function M.draw()
     local x = x0 + (slot - 1) * (sw + 10)
     local master = s > NUM_CH
     local focus = s == M.strip
-    W.panel(x, 76, sw, PH, master and "MASTER" or ("TRACK " .. s))
+    W.panel(x, 76, sw, PH, master and "MASTER" or M.stripTitle(s, sw))
     if focus then
       lg.setColor(C.accent[1], C.accent[2], C.accent[3], 0.7); lg.rectangle("line", x - 1.5, 74.5, sw + 3, PH + 3, 5, 5)
     end
@@ -311,6 +353,87 @@ function M.draw()
   local xr = bx0 + n * cw
   W.stepButton(xr, y, 26, 20, 1, off >= NUM_CH - VIS)
   A.hit(xr, y, 26, 20, { click = function(b) if b == 1 then M.scroll(1) end end, repeatFn = function() M.scroll(1) end })
+end
+
+-- the Brick layout: 4 track strips (pages: PAGE drop-down, SELECT + left/right, L2/R2) and MASTER
+-- a strip's title that fits its panel whole (W.panel would cut "TRACK 10" to "TRACK 1")
+function M.stripTitle(s, sw)
+  for _, t in ipairs({ "TRACK " .. s, "TRK " .. s, tostring(s) }) do
+    if A.font:getWidth(t) <= sw - 28 then return t end
+  end
+  return tostring(s)
+end
+local BIG_KNOBS = { { 24, 50 }, { 70, 50 }, { 24, 124 }, { 70, 124 } }
+function M.drawBig()
+  local lg = love.graphics
+  local C = A.COL
+  local e = A.engine
+  local sw = BIG_PITCH - 7
+  local solo = e:anySolo()
+  updateVis()
+  if M.strip ~= M.lastStrip then follow() end
+  local off = M.off
+  local top, ph = 2, A.H - 4
+  local bot = top + ph
+  for slot = 1, VIS + 1 do
+    local s = slot > VIS and NUM_CH + 1 or off + slot
+    local x = 4 + (slot - 1) * BIG_PITCH
+    local master = s > NUM_CH
+    local focus = s == M.strip
+    W.panel(x, top, sw, ph, master and "MASTER" or M.stripTitle(s, sw))
+    if focus then
+      lg.setColor(C.accent[1], C.accent[2], C.accent[3], 0.8); lg.rectangle("line", x - 1.5, top - 1.5, sw + 3, ph + 3, 5, 5)
+    end
+    A.hit(x, top, sw, ph, { click = function() select(s) end, wheel = function(dy)
+      if A.shiftDown() then M.scroll(dy > 0 and -1 or 1) end end })
+    local ps = master and MASTER_PARAMS or TRACK_PARAMS
+    local selIdx = focus and min(M.param, #ps) or nil
+    local knobs = master and { 1, 2, 3 } or { 2, 3, 4, 5 }
+    for k, i in ipairs(knobs) do
+      local p = ps[i]
+      local v = valueOf(s, p)
+      local kx, ky = x + BIG_KNOBS[k][1], top + BIG_KNOBS[k][2]
+      W.knob(kx, ky, 10, (v - p.lo) / (p.hi - p.lo), {
+        label = SHORT[p.key], value = fmt(p, v), selected = selIdx == i, bipolar = p.key == "pan",
+      })
+      controlHit(s, i, p, kx - 23, ky - 22, 46, 72)
+    end
+    -- fader and LED meter
+    local vi = master and 4 or 1
+    local vp = ps[vi]
+    local vol = valueOf(s, vp)
+    local fy = top + 204
+    local fh = max(20, bot - 56 - fy)
+    local hi = master and 100 or vp.hi
+    W.fader(x + 34, fy, fh, vol / hi, { label = master and "MASTER" or "VOL", value = fmt(vp, vol), selected = selIdx == vi })
+    controlHit(s, vi, vp, x + 4, fy - 12, 58, fh + 24, fy, fh, hi)
+    local lvl
+    if master then
+      lvl = 0
+      for c = 1, NUM_CH do lvl = max(lvl, A.vu[c] or 0) end
+    else
+      local muted = e.mute[s] or (solo and not e.solo[s])
+      lvl = muted and 0 or (A.vu[s] or 0)
+    end
+    local peak = lvl / 2.2
+    local db = peak > 0 and 20 * math.log10(peak) or -99
+    W.ledMeter(x + 68, fy, 10, fh, max(0, min(1, (db + 48) / 48)), 16)
+    if not master then
+      for k, key in ipairs({ "mute", "solo" }) do
+        local i = k == 1 and 6 or 7
+        local on = e[key][s] and true or false
+        local bx = x + (k == 1 and 5 or 49)
+        W.ledButton(bx, bot - 32, 40, 24, key == "mute" and "M" or "S", on, { selected = selIdx == i })
+        A.hit(bx, bot - 32, 40, 24, { click = function(b)
+          select(s, i)
+          if b == 1 then e[key][s] = not e[key][s] elseif b == 2 then e[key][s] = false end
+        end })
+      end
+    else
+      lg.setFont(A.small); lg.setColor(C.dim)
+      lg.print("PING-PONG", x + 10, bot - 28)
+    end
+  end
 end
 
 return M

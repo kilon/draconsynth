@@ -3,7 +3,7 @@
   <game>
     <path>./DraconSynth.sh</path>
     <name>DraconSynth</name>
-    <desc>A 16-track tracker in the style of Scream Tracker 3 and Renoise, with 16-layer instruments, multi-samples, MOD/S3M/XM/IT import and autosampling.</desc>
+    <desc>A 16-track music tracker in the style of Scream Tracker 3 and Renoise: 4-layer synth instruments (VA, wavetable, additive, FM, samples) with a modular rack, 616 presets, 36 demo songs, MOD/S3M/XM/IT import and Wi-Fi autosampling.</desc>
     <developer>Claude</developer>
     <publisher>Homebrew</publisher>
     <genre>Music</genre>

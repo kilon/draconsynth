@@ -26,7 +26,18 @@ Song.WAVES = { "square", "pulse25", "pulse12", "saw", "tri", "sine", "noise", "s
 Song.MODULES = { "va", "wt", "add", "fm", "sample" }
 Song.MODULE_LABEL = { va = "VA", wt = "WAVETABLE", add = "ADDITIVE", fm = "FM", sample = "SAMPLE" }
 Song.MODULE_SHORT = { va = "VA", wt = "WT", add = "ADD", fm = "FM", sample = "SMP" }
-Song.VA_WAVES = { "square", "pulse25", "pulse12", "saw", "tri", "sine", "noise" }
+Song.VA_WAVES = { "square", "pulse25", "pulse12", "saw", "tri", "sine", "noise", "draw" }
+-- "draw": the oscillator's own wave, o.table = DRAW_N points in -1..1 (drawn on the instrument screen)
+Song.DRAW_N = 64
+function Song.drawTable(o)
+  local t = o.table
+  if type(t) ~= "table" or #t ~= Song.DRAW_N then
+    t = {}
+    for i = 1, Song.DRAW_N do t[i] = math.sin((i - 1) / Song.DRAW_N * 2 * math.pi) end
+    o.table = t
+  end
+  return t
+end
 Song.NUM_VA = 6            -- oscillators in the VA module
 Song.NUM_PARTIALS = 32     -- additive partials
 Song.FM_RATIOS = { 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 }
@@ -593,7 +604,9 @@ function Song.serializeInstrument(it)
   return table.concat(o)
 end
 
-function Song.serialize(s)
+-- tick (optional) is called after every instrument and pattern: A.snapStep runs this in a coroutine and
+-- yields there, so the undo snapshot is made a few milliseconds per frame
+function Song.serialize(s, tick)
   local o = {}
   local function add(x) o[#o + 1] = x end
   add("-- DraconSynth song v2\nreturn {\n")
@@ -602,7 +615,7 @@ function Song.serialize(s)
   add("order={")
   for _, p in ipairs(s.order) do add(tostring(p) .. ",") end
   add("},\ninstruments={\n")
-  for i = 1, Song.MAX_INS do add(" " .. Song.serializeInstrument(s.instruments[i]) .. ",\n") end
+  for i = 1, Song.MAX_INS do add(" " .. Song.serializeInstrument(s.instruments[i]) .. ",\n"); if tick then tick() end end
   -- the song's own user presets
   add("},\npresets={\n")
   for _, pr in ipairs(s.presets or {}) do add(" " .. Song.serializeInstrument(pr) .. ",\n") end
@@ -634,6 +647,7 @@ function Song.serialize(s)
         end
       end
       add(" }},\n")
+      if tick then tick() end
     end
   end
   add("},\n}\n")
@@ -667,6 +681,12 @@ local function readLayer(src, it)
       if type(o) == "table" then
         it.oscs[j] = Song.newVaOsc(VASET[o.wave] and o.wave or "saw", clamp(o.level, 0, 100, 100),
           clamp(o.coarse, -48, 48, 0), clamp(o.fine, -100, 100, 0), o.on == true)
+        if type(o.table) == "table" then
+          -- a drawn wave: DRAW_N numbers in -1..1
+          local t = {}
+          for i = 1, Song.DRAW_N do t[i] = clamp(o.table[i], -1, 1, 0) end
+          it.oscs[j].table = t
+        end
       end
     end
   end

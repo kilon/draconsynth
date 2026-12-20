@@ -86,6 +86,8 @@ W="$STAGE/windows/DraconSynth"
 mkdir -p "$W"
 cat "$LW/love.exe" "$DIST/DraconSynth-$V.love" > "$W/DraconSynth.exe"
 cp "$LW"/*.dll "$W/"
+# the native DSP core: a fused exe loads it from its own folder (native.lua)
+cp gamedata/native/dscore-windows-x64.dll "$W/"
 copy_companion "$W/companion"
 rm -f "$W/companion/"*.sh
 cat > "$W/companion/run-sampler.bat" <<'BAT'
@@ -129,6 +131,8 @@ sed -i 's/$/\r/' "$W/README-Windows.txt" "$W/companion/run-sampler.bat"
 echo "  DraconSynth-$V-Windows.zip"
 
 # ---------------------------------------------------------------- PortMaster (TrimUI Brick)
+# a fresh game-list screenshot of the current look (skipped when xvfb / LOVE are missing)
+"$ROOT/tools/screenshot.sh" || echo "  (screenshot not updated)"
 P="$STAGE/pm"
 mkdir -p "$P"
 cp "portmaster/DraconSynth.sh" "$P/"
@@ -136,6 +140,8 @@ cp -r portmaster/dragonsynth "$P/dragonsynth"
 cp README.md "$P/dragonsynth/README.md"
 cp docs/MANUAL.md "$P/dragonsynth/MANUAL.md"
 copy_gamedata "$P/dragonsynth/gamedata"
+# the Brick only needs the ARM64 core
+rm -f "$P/dragonsynth/gamedata/native/"*x64*
 chmod +x "$P/DraconSynth.sh"
 ( cd "$P" && zip -q -9 -r -X "$DIST/DraconSynth-$V-PortMaster.zip" "DraconSynth.sh" dragonsynth )
 echo "  DraconSynth-$V-PortMaster.zip"
@@ -146,6 +152,13 @@ unzip -tq "$DIST/DraconSynth-$V-Windows.zip" >/dev/null
 unzip -tq "$DIST/DraconSynth-$V-PortMaster.zip" >/dev/null
 tar tzf "$DIST/DraconSynth-$V-Linux.tar.gz" >/dev/null
 unzip -l "$DIST/DraconSynth-$V.love" | grep -q " main.lua$" || { echo "main.lua missing from .love"; exit 1; }
+# every package carries the native DSP core for its platform (the game falls back to the slow Lua engine without it)
+# (listings go to a variable first: grep -q would stop reading early and pipefail would count that as a failure)
+has() { local list; list="$($1 "$2")"; grep "$3" <<< "$list" > /dev/null || { echo "$4"; exit 1; }; }
+has "unzip -l" "$DIST/DraconSynth-$V-PortMaster.zip" "gamedata/native/libdscore-linux-arm64.so$" "ARM64 core missing from PortMaster zip"
+has "unzip -l" "$DIST/DraconSynth-$V-Windows.zip" "DraconSynth/dscore-windows-x64.dll$" "Windows core missing"
+has "tar tzf" "$DIST/DraconSynth-$V-Linux.tar.gz" "gamedata/native/libdscore-linux-x64.so$" "Linux core missing"
+has "unzip -l" "$DIST/DraconSynth-$V.love" "native/libdscore-linux-x64.so$" "cores missing from .love"
 ( cd "$DIST" && sha256sum DraconSynth-"$V"* > "SHA256SUMS-$V.txt" )
 echo "== built:"
 ls -lh "$DIST" | tail -n +2

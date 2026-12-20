@@ -21,6 +21,12 @@ echo "== companion tests"
 echo "== test modules (MOD, S3M, XM, IT) for the importer"
 "$PY" -I "$ROOT/tests/make_modules.py" "$FIX/songs" && echo "  ok   written" || fail=1
 
+echo "== native DSP core"
+if [ native/dscore.c -nt gamedata/native/libdscore-linux-x64.so ] || [ ! -f gamedata/native/libdscore-linux-x64.so ]; then
+  if command -v clang >/dev/null; then native/build.sh >/dev/null && echo "  ok   rebuilt" || { echo "  FAIL native/build.sh"; fail=1; }
+  else echo "  FAIL native/dscore.c changed but clang is missing (sudo pacman -S clang lld)"; fail=1; fi
+else echo "  ok   up to date"; fi
+
 echo "== accidental globals (gamedata/*.lua)"
 g=0
 for f in gamedata/*.lua; do
