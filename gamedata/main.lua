@@ -200,9 +200,25 @@ local Kbd = require("kbd")
 local Volume = require("volume")
 local OL = require("onlinelib")
 
+A.Y_DOUBLE = 0.4     -- seconds: a second Y press this soon after a Y tap opens the note keyboard
+
 local function press(btn)
   -- the note keyboard takes every button while it is open (not inside a menu)
   if Kbd.on and not A.menu and not A.export then Kbd.press(btn); return end
+  -- double-tap Y: the note keyboard, on every screen (the first tap's menu closes again); only two Y presses
+  -- in a row count (any other button in between cancels it)
+  if btn ~= "y" then A.yTapT = nil end
+  if btn == "y" and not A.export then
+    local now = love.timer.getTime()
+    if A.yTapT and now - A.yTapT < A.Y_DOUBLE then
+      A.yTapT = nil
+      A.menu, A.menuEat = nil, false
+      A.held.y, A.rep.y = nil, nil
+      Kbd.open()
+      return
+    end
+    A.yDownT, A.yUsed = now, false
+  end
   if btn == "pageprev" or btn == "pagenext" then
     -- previous / next page (like SELECT + left/right); inside a menu: its previous / next page
     if A.menu then A.menuDir(btn == "pageprev" and "left" or "right")
@@ -257,6 +273,12 @@ function A.openScreenMenu()
 end
 
 local function release(btn)
+  -- a Y tap (short, not used with the D-pad): remembered for the double tap
+  if btn == "y" and A.yDownT then
+    local now = love.timer.getTime()
+    if now - A.yDownT < A.Y_DOUBLE and not A.yUsed then A.yTapT = now else A.yTapT = nil end
+    A.yDownT = nil
+  end
   if Kbd.on and not A.held[btn] then Kbd.release(btn); return end
   if not A.held[btn] then return end
   A.held[btn] = nil
@@ -773,9 +795,9 @@ function love.draw()
   A.shift(0, A.SCREEN_DY)
   if OL.on then OL.draw(big)
   elseif big then A.screens[A.screen].drawBig() else A.screens[A.screen].draw() end
-  if Kbd.on and not OL.on then Kbd.draw() end
+  if Kbd.on then Kbd.draw() end
   A.unshift()
-  A.helpOverride = (OL.on and OL.HELP) or (Kbd.on and Kbd.HELP) or nil
+  A.helpOverride = (Kbd.on and Kbd.HELP) or (OL.on and OL.HELP) or nil
   drawSides()
   if big then Big.drawHeader(W); Big.drawFooter(W, H)
   else drawHeader(); drawFooter() end

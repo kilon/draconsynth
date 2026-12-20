@@ -1,4 +1,4 @@
--- kbd.lua : the note preview keyboard (pattern / piano roll menu, first entry)
+-- kbd.lua : the note preview keyboard: double-tap Y on any screen (main.lua), or the pattern / piano roll menu
 -- Every button plays a note of the current instrument while it is held; the key lights up.
 --   white keys: LEFT C, DOWN D, RIGHT E, UP F, Y G, B A, A B, X C (the next C)
 --   black keys (hold A + ...): LEFT C#, DOWN D#, RIGHT F#, UP G#, Y A#
@@ -18,7 +18,7 @@ K.WHITE_LABEL = { [0] = "LEFT", [2] = "DOWN", [4] = "RIGHT", [5] = "UP", [7] = "
 K.BLACK_LABEL = { [1] = "A+L", [3] = "A+D", [6] = "A+R", [8] = "A+U", [10] = "A+Y" }
 K.HELP = {
   "NOTE KEYBOARD   LEFT DOWN RIGHT UP Y B A X: C D E F G A B C   hold A + LEFT DOWN RIGHT UP Y: C# D# F# G# A#",
-  "L1/R1 (or the page buttons): octave down / up   START or MENU: close the keyboard",
+  "L1/R1 (or the page buttons): octave down / up   START or MENU: close the keyboard   (open it anywhere: Y twice)",
 }
 
 function K.open()

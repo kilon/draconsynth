@@ -1629,6 +1629,41 @@ if okMain then
     A.newSong(); A.dirty = false; A.ins = 1; I.sel = "module"
   end)
 
+  test("double-tap Y opens the note keyboard on every screen (a single tap still opens the menu)", function()
+    local Kbd = require("kbd")
+    local function wait(s) local t0 = love.timer.getTime(); while love.timer.getTime() - t0 < s do end end
+    A.bigUI = false
+    for _, name in ipairs(A.SCREENS) do
+      A.goScreen(name); A.menu = nil; frame()
+      key("a"); key("a")
+      ok(Kbd.on, name .. ": double-tap Y opens the note keyboard"); ok(not A.menu, name .. ": the first tap's menu is gone")
+      love.draw()
+      key("return"); frame(); ok(not Kbd.on, name .. ": START closes it")
+      A.menu = nil
+      wait(0.5)
+    end
+    -- a single tap: the menu (pattern screen), no keyboard
+    A.goScreen("pattern"); frame()
+    key("a"); frame(); ok(A.menu, "single tap: the menu"); ok(not Kbd.on)
+    wait(0.5); key("a"); ok(not Kbd.on, "a slow second tap is not a double tap")
+    A.menu = nil; wait(0.5)
+    key("a"); frame(); key("down"); key("a"); ok(not Kbd.on, "another button between the taps: no keyboard")
+    A.menu = nil; wait(0.5)
+    -- Y used with the D-pad (instrument piano) is not a tap
+    A.goScreen("instrument"); frame()
+    love.keypressed("a", "a", false); key("right"); love.keyreleased("a", "a")
+    key("a"); ok(not Kbd.on, "Y + D-pad, then Y: no keyboard")
+    A.engine:previewOff(); A.menu = nil; wait(0.5)
+    -- inside the online library and the Brick layout
+    local OL = require("onlinelib")
+    OL.trees.VCSL = OL.trees.VCSL or OL.buildTree({})
+    OL.open(); key("a"); key("a"); ok(Kbd.on, "over the online library"); love.draw()
+    key("return"); OL.close(); A.menu = nil; wait(0.5)
+    A.bigUI = true; A.goScreen("mixer"); frame()
+    key("a"); key("a"); ok(Kbd.on, "Brick layout"); love.draw()
+    key("return"); A.bigUI = false; A.menu = nil; A.goScreen("pattern"); frame()
+  end)
+
   test("Brick buttons: volume keys (raw buttons outside the mapping) do nothing; face buttons go by their labels", function()
     local fake = {
       getID = function() return 99 end, isGamepad = function() return true end, getName = function() return "fake" end,
@@ -1660,6 +1695,7 @@ if okMain then
     ok(not A.menu, "X opens no menu")
     love.gamepadpressed(nil, "x"); love.gamepadreleased(nil, "x"); frame()
     ok(A.menu, "the Brick's Y (SDL x) opens the pop-up menu")
+    A.yTapT = nil -- a slow second tap (a quick one opens the note keyboard)
     love.gamepadpressed(nil, "x"); love.gamepadreleased(nil, "x"); frame()
     ok(not A.menu, "Y again closes it")
     A.settings.swap = true; ok(not A.padSwapped(), "the SWAP setting turns it back")

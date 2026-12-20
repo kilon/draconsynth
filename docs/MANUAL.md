@@ -97,6 +97,8 @@ DraconSynth uses the buttons the same way on every screen:
 * **X** (hold) hears the sound: the row on the PATTERN screen, C-3 on the instrument screen.
 * **Y** (tap) opens the screen's **pop-up menu**, the same as **MENU**. Held with the D-pad it is a modifier
   (instrument: Y + D-pad plays the piano), and then no menu opens.
+* **Y twice quickly** (double-tap) opens the **note keyboard** on any screen, page or menu: play the current
+  instrument with the buttons; START or MENU closes it.
 * **A + B** clears or resets: the selected knob to its default, a pattern field (note off on the note column),
   an order entry on the SONG screen.
 * Holding **B** with the D-pad is a modifier (pattern: select a block; instrument: the modulation ring), not "back".
@@ -139,7 +141,8 @@ desktop starts in the normal layout; the choice is remembered. On the Brick itse
 
 ### Note keyboard
 
-The first entry of the pattern menu (**Y** or MENU, also in the piano roll) opens the **note keyboard**: a piano
+**Double-tap Y** anywhere in DraconSynth (or the first entry of the pattern menu, also in the piano roll) opens
+the **note keyboard**: a piano
 over the bottom of the screen that plays the current instrument with the buttons, as long as you hold them.
 The key you play lights up.
 
