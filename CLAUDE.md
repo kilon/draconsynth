@@ -156,6 +156,11 @@ companion/dragon_sampler.py runs on the computer:
 - Instrument screen: piano under the CRTs (W.piano; click/drag plays, wheel = octave; pad: hold Y + D-pad), editor
   panel drawn 20 px higher (EDIT_DY).
 - widgets.lua: 80s hardware widgets (knob, fader, LED button, character LCD, CRT monitor with a GLSL shader for curvature/scanlines/glow; falls back to plain drawing if the shader can't compile). Used by the instrument screen.
+- Rack style (Dec 2026, Reason-like): scr_instr wraps I.draw/I.drawBig with W.rack = true (and light C.dim/dim2 =
+  W.RACK_DIM/DIM2). Then W.panel = W.rackUnit (ears + screws, brushed faceplate in the device colour W.faceColor(accent),
+  name plate), knobs = black with a metal skirt + white pointer, LED buttons grey plastic, LCD strips recessed.
+  Accents: W.ACCENT[module / effect type], W.TITLE_ACCENT for named panels; I.deviceName(L, slot) names the editor
+  device. CRTs and the layout are unchanged; other screens keep the dragon look.
 - Samples are mixed to mono, and only the first 20 s are kept (memory limit on the Brick).
 
 - Modulation UI (scr_instr.lua): knobs show a green ring (W.knob opts.modArc: range, base->now, dot) from I.modState

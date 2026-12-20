@@ -193,6 +193,10 @@ A parameter of 00 repeats the last value for D, E, F, G, H, J and R.
 
 ## Instruments and multi-samples
 
+The instrument screen looks like a hardware rack: every part is its own rack unit with its own colour.
+The oscillator module (VA red, WT teal, ADD amber, FM purple, SAMPLE green, GRANULAR magenta), the filter,
+each LFO and each effect have their own name plate and faceplate colour.
+
 Put your files in `gamedata/samples/`:
 
 * **Single sounds:** `.wav`, `.ogg`, `.flac` or `.mp3`. Set the layer's *MODULE* to **SAMPLE**, pick the file, and set the *Root note* (the note that plays it at its original pitch).

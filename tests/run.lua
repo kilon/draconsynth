@@ -2496,6 +2496,40 @@ if okMain then
     ok(love.filesystem.getInfo("floppy.ogg") or io.open("gamedata/floppy.ogg"), "floppy.ogg is in the game")
   end)
 
+  test("instrument screen draws in rack style (rack units, device plates), other screens do not", function()
+    local W = require("widgets")
+    local I = require("scr_instr")
+    local seen, plates = false, {}
+    local realUnit = W.rackUnit
+    W.rackUnit = function(x, y, w, h, title, acc, small)
+      seen = true
+      if title then plates[#plates + 1] = title end
+      return realUnit(x, y, w, h, title, acc, small)
+    end
+    A.goScreen("instrument")
+    I.slot = "filter"
+    for _ = 1, 2 do frame() end
+    ok(seen, "panels are rack units"); eq(W.rack, false, "rack style ends with the instrument draw")
+    local found = false
+    for _, t in ipairs(plates) do if t:find("FILTER") then found = true end end
+    ok(found, "the open slot has its own device plate")
+    local name, acc = I.deviceName({ osc = "gran", afx = { { type = "reverb" } } }, "fx1")
+    ok(name:find("REVERB") and acc == W.ACCENT.reverb, "effects get their own plate colour")
+    local f = W.faceColor(W.ACCENT.va)
+    ok(f[1] > 0.4 and f[2] < 0.1 and f[3] < 0.1, "VA faceplate is a saturated red")
+    f = W.faceColor(W.ACCENT.sample)
+    ok(f[2] > 0.4 and f[1] < 0.2, "SAMPLE faceplate is green")
+    eq(A.COL.dim ~= W.RACK_DIM, true, "dim colours are restored after the instrument draw")
+    seen = false
+    A.goScreen("mixer"); frame()
+    ok(not seen, "the mixer keeps its own look")
+    A.setBig(true); A.goScreen("instrument"); frame(); A.setBig(false)
+    ok(seen, "Brick layout: the page is a rack unit")
+    W.rackUnit = realUnit
+    I.slot = "osc"
+    A.goScreen("pattern")
+  end)
+
   test("quit saves settings", function() love.quit(); ok(love.filesystem.read("settings.txt")) end)
 end
 

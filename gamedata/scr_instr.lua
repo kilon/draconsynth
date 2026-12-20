@@ -2649,13 +2649,29 @@ local function drawMatrixEditor(it)
   lg.print("Or right-click a knob: pick its sources there.", 344, yb + 54)
 end
 
+-- the rack device name and plate colour of a slot (rack style: each module / effect is its own device)
+function I.deviceName(it, sl)
+  local k = tonumber(sl:match("%d+$"))
+  if sl == "osc" then
+    return (Song.MODULE_LABEL[it.osc] or "OSCILLATOR") .. "  OSCILLATOR", W.ACCENT[it.osc]
+  elseif sl == "filter" then
+    return "FILTER  " .. (Song.FILTER_MODEL_LABEL[it.fmodel] or ""), W.ACCENT.filter
+  elseif sl == "matrix" then return "MOD MATRIX", W.ACCENT.matrix
+  elseif sl:sub(1, 2) == "fx" then
+    local f = it.afx and it.afx[k]
+    local ty = f and f.type or "off"
+    return "FX " .. k .. "  " .. (ty == "off" and "EMPTY SLOT" or (Song.AFX_LABEL[ty] or ty)), W.ACCENT[ty] or W.ACCENT.fx
+  end
+  return "LFO " .. (k or ""), W.ACCENT.lfo
+end
+
 local function drawEditor(it)
   EH = A.H - 50 - EDIT_DY - EY
   local L = ensureMods(it)
   local sl0 = I.slot
   local k0 = slotNum(sl0)
-  W.panel(EX, EY, EW, EH, (sl0 == "osc" and "OSCILLATOR") or (sl0 == "filter" and "FILTER") or (sl0 == "matrix" and "MOD MATRIX")
-    or (sl0:sub(1, 2) == "fx" and ("FX " .. k0 .. "  EFFECT")) or ("LFO " .. k0))
+  local title, acc = I.deviceName(it, sl0)
+  W.panel(EX, EY, EW, EH, title, acc)
   local sl = I.slot
   if sl == "osc" then drawOscEditor(it)
   elseif sl == "filter" then drawFilterEditor(it)
@@ -3456,15 +3472,11 @@ function I.drawBig()
   local pages = I.bigPages(it)
   local pi = bigPageOf(pages)
   local page = pages[pi]
-  W.panel(4, 2, A.W - 8, A.H - 4, nil)
-  -- title line: instrument, layer, page
-  lg.setFont(A.small)
-  lg.setColor(C.label)
+  -- the page is one rack device; its name plate: instrument, layer, module
   local ins = A.song.instruments[A.ins]
-  local t = string.format("INS %02d %s   LAYER %d/%d   %s", A.ins, (ins.name or ""):upper(), I.layer, Song.MAX_LAYERS,
+  local t = string.format("INS %02d %s   L%d/%d   %s", A.ins, (ins.name or ""):upper(), I.layer, Song.MAX_LAYERS,
     (Song.MODULE_LABEL and Song.MODULE_LABEL[it.osc]) or (it.osc or ""):upper())
-  while #t > 1 and A.small:getWidth(t) > A.W - 24 do t = t:sub(1, -2) end
-  lg.print(t, 12, 6)
+  W.panel(4, 2, A.W - 8, A.H - 4, t, W.ACCENT[it.osc], true)
   if SE.active() then
     SE.draw(10, BIG_TOP + 2, A.W - 20, A.H - BIG_TOP - 10)
     return
@@ -3496,6 +3508,22 @@ function I.drawBig()
   for i = 1, n do
     lg.setColor(i == pi and C.cursor or C.dim2)
     lg.circle("fill", A.W - 14 - (n - i) * 10, 11, i == pi and 3.5 or 2.5)
+  end
+end
+
+-- the instrument screen draws in rack style (widgets: rack units, black knobs, plastic buttons)
+for _, name in ipairs({ "draw", "drawBig" }) do
+  local f = I[name]
+  I[name] = function(...)
+    W.rack = true
+    -- dim text must stay readable on the coloured faceplates: light greys instead of dark purples
+    local C = A.COL
+    local d1, d2 = C.dim, C.dim2
+    C.dim, C.dim2 = W.RACK_DIM, W.RACK_DIM2
+    local ok, err = pcall(f, ...)
+    C.dim, C.dim2 = d1, d2
+    W.rack = false
+    if not ok then error(err, 0) end
   end
 end
 
