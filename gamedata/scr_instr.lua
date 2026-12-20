@@ -392,13 +392,49 @@ function I.slotLoaded(L, id)
   if id:sub(1, 2) == "fx" then return L.afx[slotNum(id)].type ~= "off" end
   return Song.lfoLoaded(L, slotNum(id))
 end
+-- Empty FX / LFO slots are not shown. The rack shows the loaded ones and one ADD place: the first empty slot
+-- after the last loaded one (else the first empty one); nil when all 6 are in use. kind = "fx" or "lfo".
+function I.addSlot(L, kind)
+  ensureMods(L)
+  local last = 0
+  for k = 1, 6 do if I.slotLoaded(L, kind .. k) then last = k end end
+  for k = last + 1, 6 do if not I.slotLoaded(L, kind .. k) then return kind .. k end end
+  for k = 1, 6 do if not I.slotLoaded(L, kind .. k) then return kind .. k end end
+  return nil
+end
+-- the last loaded slot of a kind (it carries the ADD button)
+function I.lastLoaded(L, kind)
+  local last
+  for k = 1, 6 do if I.slotLoaded(L, kind .. k) then last = kind .. k end end
+  return last
+end
+-- the slots shown: AUDIO = OSC, FILTER, the loaded effects, ADD; MOD = the loaded LFOs, ADD, MATRIX
+function I.visibleRack(L)
+  local audio, mod = { "osc", "filter" }, {}
+  for k = 1, 6 do if I.slotLoaded(L, "fx" .. k) then audio[#audio + 1] = "fx" .. k end end
+  local af = I.addSlot(L, "fx"); if af then audio[#audio + 1] = af end
+  for k = 1, 6 do if I.slotLoaded(L, "lfo" .. k) then mod[#mod + 1] = "lfo" .. k end end
+  local al = I.addSlot(L, "lfo"); if al then mod[#mod + 1] = al end
+  mod[#mod + 1] = "matrix"
+  return audio, mod, { [af or "-"] = true, [al or "-"] = true }
+end
+-- ADD: put a new effect / LFO into the ADD slot (its list opens: pick what to load)
+function I.addNew(kind)
+  local L = cur(true)
+  local sl = I.addSlot(L, kind)
+  if not sl then A.say(kind == "fx" and "All 6 effect slots are in use" or "All 6 LFOs are in use"); return end
+  I.slot = sl
+  I.sel = kind == "fx" and "addFx" or "addLfo"
+  I.slotMenu(sl)
+end
+
 function I.slotLabel(L, id)
   ensureMods(L)
   if id == "osc" then return Song.MODULE_SHORT[L.osc] or "OSC" end
   if id == "matrix" then return "MTRX" end
-  if not I.slotLoaded(L, id) then          -- an empty slot says what goes in it: +FX1, +LFO2, +FILT
+  if not I.slotLoaded(L, id) then          -- the ADD place (an empty filter: +FILT)
     if id == "filter" then return "+FILT" end
-    return "+" .. (id:sub(1, 2) == "fx" and "FX" or "LFO") .. slotNum(id)
+    return "+ADD"
   end
   if id == "filter" then return Song.FILTER_TYPE_LABEL[L.ftype] or "FILT" end
   if id:sub(1, 2) == "fx" then return Song.AFX_SHORT[L.afx[slotNum(id)].type] end
@@ -407,14 +443,14 @@ end
 function I.slotTitle(L, id)
   ensureMods(L)
   if id == "osc" then return "OSCILLATOR " .. (Song.MODULE_LABEL[L.osc] or "") end
-  if id == "filter" then return I.slotLoaded(L, id) and ("FILTER " .. (Song.FILTER_TYPE_LABEL[L.ftype] or "")) or "FILTER (empty)" end
+  if id == "filter" then return I.slotLoaded(L, id) and ("FILTER " .. (Song.FILTER_TYPE_LABEL[L.ftype] or "")) or "FILTER OFF (bypassed)" end
   if id == "matrix" then return "MOD MATRIX" end
   local k = slotNum(id)
   if id:sub(1, 2) == "fx" then
     local t = L.afx[k].type
-    return "FX " .. k .. " " .. (t == "off" and "(empty)" or Song.AFX_LABEL[t])
+    return t == "off" and "+ ADD EFFECT" or ("FX " .. k .. " " .. Song.AFX_LABEL[t])
   end
-  return "LFO " .. k .. (I.slotLoaded(L, id) and "" or " (empty)")
+  return I.slotLoaded(L, id) and ("LFO " .. k) or "+ ADD LFO"
 end
 
 def("rack", { label = "Rack slot", short = "RACK", kind = "rack", ui = true, get = function() return I.slot end })
@@ -459,6 +495,11 @@ lfoField("lfoPhase", "phase", { label = "LFO start phase", short = "PHASE", lo =
   fmt = function(v) return floor(v * 3.6 + 0.5) .. "deg" end })
 lfoField("lfoMode", "mode", { label = "LFO mode", short = "MODE", kind = "enum", opts = Song.LFO_MODES,
   optLabel = function(v) return Song.LFO_MODE_LABEL[v] end })
+
+def("addFx", { label = "Add an effect (A)", short = "ADD SLOT", kind = "open", ui = true,
+  get = function() return "+ ADD EFFECT" end, set = function() end, open = function() I.addNew("fx") end })
+def("addLfo", { label = "Add an LFO (A)", short = "ADD SLOT", kind = "open", ui = true,
+  get = function() return "+ ADD LFO" end, set = function() end, open = function() I.addNew("lfo") end })
 
 -- the rack device's own presets (devpresets.lua): up/down steps them, A = the list
 def("devPreset", { label = "Device preset", short = "PRESET", kind = "enum",
@@ -519,14 +560,22 @@ function I.params(it)
   elseif sl == "matrix" then
     add({ "mxRow", "mxCol", "mxSrc", "mxDst", "mxAmt" })
   elseif sl:sub(1, 2) == "fx" then
-    t[#t + 1] = "fxType"
     local f = ensureMods(it).afx[slotNum()]
     if f.type ~= "off" then
+      t[#t + 1] = "fxType"
       t[#t + 1] = "fxMix"
       for j = 1, 4 do if Song.AFX_PARAMS[f.type][j] then t[#t + 1] = "fxP" .. j end end
+      if sl == I.lastLoaded(it, "fx") and I.addSlot(it, "fx") then t[#t + 1] = "addFx" end
+    else
+      t[#t + 1] = "addFx"                -- an empty slot: only the ADD button
     end
   else
-    add({ "lfoWave", "lfoRate", "lfoSync", "lfoDelay", "lfoFade", "lfoPhase", "lfoMode" })
+    if Song.lfoLoaded(ensureMods(it), slotNum()) then
+      add({ "lfoWave", "lfoRate", "lfoSync", "lfoDelay", "lfoFade", "lfoPhase", "lfoMode" })
+      if sl == I.lastLoaded(it, "lfo") and I.addSlot(it, "lfo") then t[#t + 1] = "addLfo" end
+    else
+      t[#t + 1] = "addLfo"
+    end
   end
   add({ "envTab", "envA", "envD", "envS", "envR" })
   for _, id in ipairs(ENV_EXTRA[I.envTab]) do if id ~= "fenv" or sl ~= "filter" then t[#t + 1] = id end end
@@ -569,9 +618,13 @@ local function adjust(d, bigStep, id)
   if p.kind == "layer" then selectLayer(I.layer + sgn); return end
   if p.kind == "draw" or p.kind == "open" then return end
   if p.kind == "rack" then
+    local a, m = I.visibleRack(cur())
+    local list = {}
+    for _, id in ipairs(a) do list[#list + 1] = id end
+    for _, id in ipairs(m) do list[#list + 1] = id end
     local idx = 1
-    for i, id in ipairs(I.RACK) do if id == I.slot then idx = i end end
-    I.slot = I.RACK[(idx - 1 + sgn) % #I.RACK + 1]
+    for i, id in ipairs(list) do if id == I.slot then idx = i end end
+    I.slot = list[(idx - 1 + sgn) % #list + 1]
     return
   end
   if p.kind == "patch" then I.stepPreset(sgn, big); return end
@@ -773,7 +826,8 @@ function I.slotMenu(id)
     for _, t in ipairs(Song.AFX_TYPES) do
       if t ~= "off" then
         item((now == t and "> " or "  ") .. Song.AFX_LABEL[t], function()
-          change(function(T) ensureMods(T).afx[k] = Song.newAfx(t) end) end)
+          change(function(T) ensureMods(T).afx[k] = Song.newAfx(t) end)
+          if I.sel == "addFx" then I.sel = "fxType" end end)
       end
     end
     item("  (empty) unload", function() I.unloadSlot(id) end)
@@ -783,7 +837,10 @@ function I.slotMenu(id)
     title = "LFO SLOT " .. k
     for _, w in ipairs(Song.LFO_WAVES) do
       item((Song.lfoLoaded(L, k) and L.lfos[k].wave == w and "> " or "  ") .. "Load LFO " .. k .. ": " .. Song.LFO_WAVE_LABEL[w],
-        function() change(function(T) local o = ensureMods(T).lfos[k]; o.on = true; o.wave = w end) end)
+        function()
+          change(function(T) local o = ensureMods(T).lfos[k]; o.on = true; o.wave = w end)
+          if I.sel == "addLfo" then I.sel = "lfoWave" end
+        end)
     end
     item("  Unload (clears its matrix rows)", function() I.unloadSlot(id) end)
   end
@@ -2293,7 +2350,8 @@ local function drawRack(it)
   lg.setFont(A.small)
   local L = ensureMods(it)
   rackTiles = {}
-  for row, list in ipairs({ I.RACK_AUDIO, I.RACK_MOD }) do
+  local va, vm, isAdd = I.visibleRack(L)
+  for row, list in ipairs({ va, vm }) do
     local y = row == 1 and 174 or 222
     lg.setColor(C.dim)
     lg.print(row == 1 and "AUDIO" or "MOD", 272, y + 11)
@@ -2306,7 +2364,8 @@ local function drawRack(it)
       local x = 318 + (k - 1) * 44
       local loaded = I.slotLoaded(L, id)
       local open = I.slot == id
-      W.ledButton(x, y, 40, 36, I.slotLabel(L, id), loaded, { selected = open and I.sel == "rack", dim = not loaded })
+      W.ledButton(x, y, 40, 36, I.slotLabel(L, id), loaded,
+        { selected = open and (I.sel == "rack" or I.sel == "addFx" or I.sel == "addLfo"), dim = not loaded and not isAdd[id] })
       if open then lg.setColor(C.cursor); lg.rectangle("fill", x + 4, y + 38, 32, 3) end
       rackTiles[#rackTiles + 1] = { id = id, x = x, y = y }
       A.hit(x, y, 40, 36, {
@@ -2457,8 +2516,8 @@ local function drawFxEditor(it)
   W.rackSection(268, 322, 408, 36)
   if f.type ~= "off" then W.rackSection(268, 368, 408, 102, "PARAMETERS") end
   W.rackSection(268, 494, 408, 138)
-  W.ledButton(274, y0, 230, 28, (f.type == "off" and "LOAD AN EFFECT" or Song.AFX_LABEL[f.type]) .. " v", f.type ~= "off",
-    { selected = I.sel == "fxType" })
+  W.ledButton(274, y0, 230, 28, (f.type == "off" and "+ ADD EFFECT" or Song.AFX_LABEL[f.type]) .. " v", f.type ~= "off",
+    { selected = I.sel == "fxType" or (f.type == "off" and I.sel == "addFx") })
   A.hit(274, y0, 230, 28, {
     click = function(b) if b == 1 then I.sel = "fxType"; I.slotMenu(I.slot) end end,
     wheel = function(dy) I.sel = "fxType"; adjust(dy > 0 and "right" or "left", nil, "fxType") end,
@@ -2484,12 +2543,20 @@ local function drawFxEditor(it)
   end
   -- the whole chain of this layer
   lg.setColor(C.line[1], C.line[2], C.line[3], 0.4); lg.line(EX + 10, 466.5, EX + EW - 10, 466.5)
-  lg.setColor(C.text); lg.print("EFFECT CHAIN (in series, left to right in the rack)", 280, 476)
+  lg.setColor(C.text); lg.print("EFFECT CHAIN (in series)", 280, 476)
+  if f.type ~= "off" and I.slot == I.lastLoaded(L, "fx") and I.addSlot(L, "fx") then
+    -- ADD: a new effect after this one
+    W.ledButton(548, 470, 124, 24, "+ ADD EFFECT", false, { selected = I.sel == "addFx" })
+    A.hit(548, 470, 124, 24, { click = function(b) if b == 1 then I.addNew("fx") end end })
+  end
+  local row = 0
   for j = 1, Song.NUM_AFX do
     local fj = L.afx[j]
-    local y = 500 + (j - 1) * 22
+    if fj.type == "off" and j ~= k then goto nextFx end         -- empty slots are not listed
+    row = row + 1
+    local y = 500 + (row - 1) * 22
     local txt
-    if fj.type == "off" then txt = string.format("FX %d  ---", j)
+    if fj.type == "off" then txt = string.format("FX %d  + ADD EFFECT", j)
     else
       txt = string.format("FX %d  %-11s MIX %3d", j, Song.AFX_LABEL[fj.type], fj.mix)
       for q = 1, 4 do
@@ -2501,6 +2568,7 @@ local function drawFxEditor(it)
     lg.setColor(j == k and C.cursor or (fj.type ~= "off" and C.text or C.dim2))
     lg.print(txt:sub(1, 62), 280, y + 2)
     A.hit(272, y - 1, 400, 20, { click = function(b) if b == 1 then I.slot = "fx" .. j; I.sel = "rack" end end })
+    ::nextFx::
   end
   lg.setColor(C.dim)
   lg.print("Mouse: drag an FX tile onto another one to swap them.", 280, 640)
@@ -2548,7 +2616,10 @@ local function drawLfoEditor(it)
     W.ledButton(x, 466, 88, 26, Song.LFO_MODE_LABEL[m], o.mode == m, { selected = I.sel == "lfoMode" and o.mode == m })
     A.hit(x, 466, 88, 26, { click = function(b) if b == 1 then I.sel = "lfoMode"; change(function(T) P.lfoMode.set(T, m) end) end end })
   end
-  lg.setColor(C.dim); lg.print(loaded and "LOADED" or "EMPTY: change to load", 556, 472)
+  if not loaded or (I.slot == I.lastLoaded(L, "lfo") and I.addSlot(L, "lfo")) then
+    W.ledButton(556, 466, 116, 26, "+ ADD LFO", false, { selected = I.sel == "addLfo" })
+    A.hit(556, 466, 116, 26, { click = function(b) if b == 1 then I.addNew("lfo") end end })
+  end
   -- the shape over 2 seconds, with delay and fade in
   local gx, gy, gw, gh = 274, 502, 398, 136
   W.screenBack(gx, gy, gw, gh)
@@ -3499,10 +3570,11 @@ local function slotPageTitle(L, sl, title)
   local what = ""
   if sl:sub(1, 2) == "fx" then
     local f = L.afx and L.afx[slotNum(sl)]
-    what = (f and f.type ~= "off") and Song.AFX_LABEL[f.type] or "(empty)"
-  elseif sl:sub(1, 3) == "lfo" then what = I.slotLoaded(L, sl) and "" or "(empty)"
+    if f and f.type ~= "off" then what = Song.AFX_LABEL[f.type] else return "EFFECTS: + ADD" end
+  elseif sl:sub(1, 3) == "lfo" then
+    if not I.slotLoaded(L, sl) then return "LFO: + ADD" end
   elseif sl == "filter" then
-    what = I.slotLoaded(L, sl) and (Song.FILTER_TYPE_LABEL[L.ftype] or "") or "(empty)"
+    what = I.slotLoaded(L, sl) and (Song.FILTER_TYPE_LABEL[L.ftype] or "") or "OFF"
   end
   local t = head
   if what ~= "" then t = t .. " " .. what end
@@ -3518,21 +3590,35 @@ function I.allPages()
     if p.label == "BROWSER" or p.label == "ZONE" then out[#out + 1] = { title = p.title, slot = I.slot, page = p } end
   end
   local saved = I.slot
-  for _, list in ipairs({ I.RACK_AUDIO, I.RACK_MOD }) do
-    for _, sl in ipairs(list) do
-      I.slot = sl
-      local ps = sl == saved and here or I.bigPages(L)
-      for _, p in ipairs(ps) do
-        if p.label == sl:upper() then
-          out[#out + 1] = { title = slotPageTitle(L, sl, p.title), slot = sl, page = p }
-        end
+  local function slotPages(sl)
+    I.slot = sl
+    local ps = sl == saved and here or I.bigPages(L)
+    for _, p in ipairs(ps) do
+      if p.label == sl:upper() then
+        out[#out + 1] = { title = slotPageTitle(L, sl, p.title), slot = sl, page = p }
       end
     end
   end
+  -- which FX / LFO slots get pages: the loaded ones (the last one carries the ADD button); none loaded = the
+  -- ADD place; the open slot always
+  local function kindPages(kind)
+    local any = false
+    for k = 1, 6 do
+      local sl = kind .. k
+      if I.slotLoaded(L, sl) or sl == saved then slotPages(sl); any = true end
+    end
+    if not any then local a = I.addSlot(L, kind); if a then slotPages(a) end end
+  end
+  slotPages("osc")
+  slotPages("filter")
   I.slot = saved
   for _, p in ipairs(here) do
-    if p.label:sub(1, 4) == "ENV " then out[#out + 1] = { title = p.title, slot = I.slot, page = p } end
+    if p.label:sub(1, 4) == "ENV " then out[#out + 1] = { title = p.title, slot = saved, page = p } end
   end
+  kindPages("lfo")
+  slotPages("matrix")
+  kindPages("fx")
+  I.slot = saved
   return out
 end
 
@@ -3578,6 +3664,12 @@ local function textCell(id, x, y, w, it)
   lg.setFont(A.small)
   lg.setColor(sel and C.cursor or C.text)
   lg.print(p.short or id, x + 4, y)
+  if p.kind == "open" then
+    -- a push button (RECORD, EDIT, + ADD EFFECT ...): tap A
+    W.ledButton(x + 4, y + 18, w - 8, 28, valueText(p, it), false, { selected = sel })
+    A.hit(x + 4, y + 18, w - 8, 28, { click = function(b) if b == 1 then I.sel = id; p.open() end end })
+    return
+  end
   if sel then lg.setColor(C.cursor); lg.rectangle("line", x + 0.5, y + 15.5, w - 1, 33, 4, 4) end
   W.lcdStrip(x + 28, y + 18, w - 56, 28, valueText(p, it), false)
   stepButtons(id, x + 4, x + w - 26, y + 20, 24, false)
@@ -3619,14 +3711,17 @@ local function drawFxCRT(it, x, y, w, h)
   W.crt(x, y, w, h, "EFFECT CHAIN", col, function(cw, ch)
     local lg = love.graphics
     local rowH = math.floor((ch - 12) / Song.NUM_AFX)
+    local shown = 0
     for j = 1, Song.NUM_AFX do
       local f = L.afx[j]
-      local yy = 6 + (j - 1) * rowH
+      if f.type ~= "off" or j == k then shown = shown + 1 end
+      local yy = 6 + (shown - 1) * rowH
+      if f.type == "off" and j ~= k then goto continue end      -- empty slots are not shown
       if j == k then
         lg.setColor(col[1], col[2], col[3], 0.18); lg.rectangle("fill", 4, yy - 1, cw - 8, rowH - 1, 2, 2)
       end
       local txt
-      if f.type == "off" then txt = string.format("FX %d  ---  (empty)", j)
+      if f.type == "off" then txt = string.format("FX %d  + ADD EFFECT", j)
       else
         local d = I.DEVICE[f.type]
         txt = string.format("FX %d  %-12s MIX %3d", j, d and d[1]:upper() or f.type:upper(), f.mix)
@@ -3636,10 +3731,9 @@ local function drawFxCRT(it, x, y, w, h)
         end
       end
       W.crtText(txt, 10, yy + math.floor((rowH - 14) / 2), col, j == k and 1 or (f.type == "off" and 0.35 or 0.7))
-      if j < Song.NUM_AFX then
-        lg.setColor(col[1], col[2], col[3], 0.25); lg.line(18, yy + rowH - 1, 18, yy + rowH + 1)
-      end
+      ::continue::
     end
+    if shown == 0 then W.crtText("No effects yet: + ADD EFFECT (A)", 10, 8, col, 0.8) end
   end)
 end
 

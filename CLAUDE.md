@@ -172,6 +172,10 @@ companion/dragon_sampler.py runs on the computer:
   hl, hr, lpl, lpr). DS_VERSION 4. The old "reverb" stays as it was so old songs sound the same.
   Factory presets and demos use the hall: Presets.hallFromReverb converts every { "reverb", ... } spec in rack() and
   make_demos.lua applyRack (TIME = (size - 62) * 2, same mix; hall input gain 0.45 = the old reverb's level).
+- Rack slots shown (Dec 2026): only loaded FX / LFOs + one ADD place (I.addSlot: first empty after the last loaded),
+  I.visibleRack(L) for the desktop tiles and the RACK control; controls "addFx"/"addLfo" (kind open -> I.addNew) on the
+  last loaded slot and as the only control of an empty one. Brick PAGE list (I.allPages): BROWSER, ZONE, OSC, FILTER,
+  ENV, LFOs, MATRIX, FX (none loaded = "EFFECTS: + ADD"); I.setPage opens the slot.
 - Effect libraries researched (Dec 2026) for better FX in dscore.c, all MIT-compatible: Mutable Instruments
   (MIT: Clouds/Rings reverb, diffuser, pitch shifter, ensemble), Airwindows (MIT), DaisySP main repo (MIT; ReverbSc etc. are
   LGPL - not usable), Signalsmith (MIT), el-visio dattorro-verb (MIT), Freeverb (PD), Cytomic SVF papers (PD), ADAA (BSD-3).

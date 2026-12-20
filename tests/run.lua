@@ -1155,9 +1155,13 @@ if okMain then
     key("x"); frame()
     eq(A.song.instruments[1].afx[2].type, "off", "MENU: unload the slot")
     -- LFO 1 and the matrix: LFO 1 -> CUTOFF (values change in edit mode)
-    I.slot = "lfo1"; I.sel = "lfoWave"; frame()
-    I.editing = true; key("down"); I.editing = false; frame()
+    -- an empty LFO slot shows only + ADD LFO: tap A, pick the wave
+    I.slot = "lfo1"; I.sel = "addLfo"; frame()
+    key("x"); frame(); ok(A.menu, "+ ADD LFO: the LFO list")
+    for i, it in ipairs(A.menu.items) do if it.label:find(Song.LFO_WAVE_LABEL.tri, 1, true) then A.menu.sel = i end end
+    key("x"); frame()
     eq(A.song.instruments[1].lfos[1].wave, "tri", "LFO wave TRI"); ok(A.song.instruments[1].lfos[1].on, "loaded")
+    eq(I.sel, "lfoWave", "on the new LFO's first control")
     I.slot = "matrix"; I.mxRow, I.mxCol = 1, 2; I.sel = "mxCol"; frame()
     I.editing = true; key("up"); I.editing = false; frame(); eq(I.mxCol, 3)
     key("right"); key("right"); key("right"); frame(); eq(I.sel, "mxAmt")
@@ -1432,14 +1436,16 @@ if okMain then
     I.ensureMods(it)
     it.afx[1] = Song.newAfx("chorus"); it.afx[3] = Song.newAfx("delay"); frame()
     local function tile(k, row) return 318 + (k - 1) * 44 + 20, (row == 2 and 222 or 174) + 18 end
+    -- only loaded effects have tiles (OSC, FILTER, FX1, FX3), then one +ADD tile
     local x, y = tile(3); click(x, y); frame(); eq(I.slot, "fx1", "click a loaded tile opens it"); ok(not A.menu)
-    x, y = tile(4); click(x, y); frame(); eq(I.slot, "fx2"); ok(A.menu, "an empty tile asks what to load")
+    x, y = tile(4); click(x, y); frame(); eq(I.slot, "fx3", "the next tile is the next loaded effect"); ok(not A.menu)
+    x, y = tile(5); click(x, y); frame(); eq(I.slot, "fx4", "+ADD: the slot after the last effect"); ok(A.menu, "asks what to load")
     key("s"); frame(); ok(not A.menu)
-    local x1, y1 = tile(3); local x2, y2 = tile(5)
+    local x1, y1 = tile(3); local x2, y2 = tile(4)
     drag(x1, y1, x2, y2)
     eq(A.song.instruments[1].afx[1].type, "delay", "dragged FX 1 onto FX 3: swapped")
     eq(A.song.instruments[1].afx[3].type, "chorus")
-    x, y = tile(7, 2); click(x, y); frame(); eq(I.slot, "matrix")
+    x, y = tile(2, 2); click(x, y); frame(); eq(I.slot, "matrix", "MOD row: +ADD (no LFO yet), MATRIX")
     -- 16 x 16 matrix cell row 2, column 3: x 274 + 74 + 2 * 20, y 322 + 54 - 20 (editor 20 px higher) + 15
     local cx, cy = 274 + 74 + 2 * 20 + 10, 322 + 54 - 20 + 15 + 7
     drag(cx, cy, cx, cy - 30)
@@ -2228,38 +2234,48 @@ if okMain then
 
   ---------------------------------------------------------------- Brick layout (2x)
   local function selectWith(d) love.keypressed("tab", "tab", false); key(d); love.keyreleased("tab"); frame() end
-  test("Brick: the effects are on the instrument's PAGE list (every rack slot), load one with the pad", function()
+  test("Brick: rack pages - OSC, FILTER, ENV, LFO, MATRIX, then the effects; no empty slots, + ADD buttons", function()
     resetUI()
     local I = A.screens.instrument
     A.setBig(true); A.goScreen("instrument"); I.layer = 1; I.slot = "osc"; I.sel = "patch"
-    local L = I.cur(true); L.afx = Song.defaultAfx()
+    local L = I.cur(true); L.afx = Song.defaultAfx(); L.lfos = Song.defaultLfos()
     frame()
     selectWith("down")
     ok(A.menu and A.menu.title == "PAGE", "SELECT + down: page list")
-    local want
-    for i, it in ipairs(A.menu.items) do if it.label:find("^FX 1") then want = i end end
-    ok(want, "FX 1 is in the page list")
-    ok(A.menu.items[want].label:find("empty"), "shows it is empty: " .. A.menu.items[want].label)
     local labels = {}
-    for _, it in ipairs(A.menu.items) do labels[#labels + 1] = it.label end
-    local all = table.concat(labels, "|")
-    for _, x in ipairs({ "FILTER", "FX 6", "LFO 1", "MATRIX", "ENV" }) do ok(all:find(x), x .. " listed") end
-    A.menu.sel = want; key("x"); frame()
-    eq(I.slot, "fx1", "the page opens rack slot FX 1"); eq(I.sel, "fxType", "on its EFFECT control")
-    -- tap A: the effect list; pick HALL REVERB
-    key("x"); frame()
-    ok(A.menu, "effect list")
+    for i, it in ipairs(A.menu.items) do labels[i] = it.label end
+    local function at(pat) for i, l in ipairs(labels) do if l:find(pat) then return i end end end
+    ok(at("^OSC") < at("^FILTER"), "OSC before FILTER")
+    ok(at("^FILTER") < at("^ENV"), "the envelope after the filter")
+    ok(at("^ENV") < at("^LFO"), "then the modulation")
+    ok(at("^MATRIX") < at("^EFFECTS"), "the effects at the end")
+    ok(not table.concat(labels, "|"):find("empty"), "no empty slots: " .. table.concat(labels, "|"))
+    A.menu.sel = at("^EFFECTS: %+ ADD"); key("x"); frame()
+    eq(I.sel, "addFx", "the page with the + ADD EFFECT button")
+    key("x"); frame(); ok(A.menu, "tap A: the effect list")
     for i, it in ipairs(A.menu.items) do if it.label:find("HALL") then A.menu.sel = i end end
     key("x"); frame()
-    eq(L.afx[1].type, "hall", "HALL REVERB loaded in FX 1")
-    local labels2 = I.pages()
-    local f1
-    for _, l in ipairs(labels2) do if l:find("^FX 1") then f1 = l end end
-    ok(f1 and f1:find("HALL"), "the page list names it: " .. tostring(f1))
-    -- SELECT + right walks on through the rack
-    local before = I.slot
-    for _ = 1, 3 do selectWith("right") end
-    ok(I.slot ~= before, "SELECT + right turns pages into the next slots (" .. I.slot .. ")")
+    eq(L.afx[1].type, "hall", "HALL REVERB loaded in FX 1"); eq(I.sel, "fxType", "on the new effect")
+    local l2 = I.pages()
+    local all = table.concat(l2, "|")
+    ok(all:find("FX 1 HALL REVERB"), "the page list names it: " .. all)
+    ok(not all:find("EFFECTS: %+ ADD"), "no ADD page once an effect is there")
+    -- the last effect carries + ADD EFFECT
+    local has = false
+    for _, id in ipairs(I.params(L)) do if id == "addFx" then has = true end end
+    ok(has, "+ ADD EFFECT on the last effect")
+    I.sel = "addFx"; key("x"); frame(); ok(A.menu, "add a second effect")
+    for i, it in ipairs(A.menu.items) do if it.label:find("DELAY") then A.menu.sel = i end end
+    key("x"); frame()
+    eq(L.afx[2].type, "delay", "FX 2 DELAY"); eq(I.slot, "fx2")
+    has = false
+    I.slot = "fx1"
+    for _, id in ipairs(I.params(L)) do if id == "addFx" then has = true end end
+    ok(not has, "only the last effect has the ADD button")
+    -- the RACK control steps the shown slots only
+    I.slot = "fx2"; I.sel = "rack"; key("down"); frame()
+    eq(I.slot, "fx3", "after the last effect: its ADD place")
+    key("down"); frame(); ok(I.slot ~= "fx4", "no more empty effect slots: " .. I.slot)
     A.setBig(false); I.slot = "osc"; I.sel = "patch"; L.afx = Song.defaultAfx()
     A.goScreen("pattern")
   end)

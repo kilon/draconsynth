@@ -199,11 +199,14 @@ The instrument screen looks like a hardware rack: every part is its own rack uni
 The oscillator module (VA red, WT teal, ADD amber, FM purple, SAMPLE green, GRANULAR magenta), the filter,
 each LFO and each effect have their own name plate and faceplate colour.
 
-**Where the effects are.** Each layer has 6 effect slots (FX 1-6) in its RACK. On the desktop they are the tiles
-of the AUDIO row (an empty one says `+FX1`): click one to load an effect. On the Brick, **SELECT + down** opens the
-PAGE list of the instrument: it has a page for every rack slot (OSC, FILTER, FX 1 ... FX 6 with the loaded effect
-or "(empty)", LFO 1-6, MATRIX). Pick FX 1, tap **A** on EFFECT and choose one (e.g. HALL REVERB). SELECT + left /
-right turns through the pages, slot by slot. An effect page shows the whole effect chain on its CRT.
+**Where the effects are.** Each layer has up to 6 effects (FX 1-6) and 6 LFOs in its RACK. Only loaded ones are
+shown; after the last one there is an **+ ADD** place. On the desktop: the tiles of the AUDIO row (OSC, FILTER, the
+effects, `+ADD`) and the MOD row (the LFOs, `+ADD`, MATRIX); click `+ADD` to load a new one. On the Brick,
+**SELECT + down** opens the instrument's PAGE list, in this order: BROWSER, ZONE, OSC, FILTER, ENV (envelopes),
+LFOs, MATRIX, then the **effects** (each with its name, e.g. "FX 1 HALL REVERB"). With no effect yet the list
+has **EFFECTS: + ADD**. The last effect page (and the last LFO page) has a **+ ADD EFFECT** (**+ ADD LFO**) button:
+select it with left/right, tap **A**, pick what to load. SELECT + left / right turns through the pages. An
+effect page shows the whole effect chain on its CRT.
 
 **Device presets.** Every rack device has its own presets, shown on the green display in its header:
 effects (e.g. *Cathedral* reverb: Small Room, Plate, Concert Hall...), the filter, the LFOs, and the oscillator
