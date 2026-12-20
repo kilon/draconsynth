@@ -862,6 +862,9 @@ function I.stepIns(d)
   A.ins = A.stepIns(A.ins, d, true, true)
   I.layer = 1
   I.emptySel = 1
+  -- PATCH MEMORY shows the song's instruments (SONG tab), scrolled to the selected one; on the PRESET control
+  -- up/down bring the presets back (I.dir)
+  I.browse, I.autoBrowse = "song", I.sel == "patch"
   if I.emptySlot() then A.say(string.format("Slot %02d is empty: A = + NEW INSTRUMENT", A.ins))
   else A.say(string.format("Instrument %02d %s", A.ins, A.song.instruments[A.ins].name)) end
 end
@@ -1157,6 +1160,8 @@ function I.dir(d)
     local p = P[I.sel]
     local up = d == "up"
     local k = p and p.kind
+    -- the PRESET control after L1/R1 showed the instruments: up/down browse the presets again
+    if k == "patch" and I.browse == "song" then I.followBrowse() end
     local numeric = k == "enum" and type((optsOf(p) or {})[1]) == "number"     -- e.g. FM ratios: up = more
     if not numeric and (k == "patch" or k == "rack" or k == "enum" or k == "action" or k == "sample" or k == "multi"
       or k == "preset") then

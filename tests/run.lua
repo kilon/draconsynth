@@ -1541,6 +1541,22 @@ if okMain then
     A.ins = 14; key("2"); frame(); eq(A.ins, 14, "R2 stops at the last instrument")
     A.newSong(); A.dirty = false; A.ins = 1
   end)
+  test("instruments: L1/R1 on the PRESET control show the SONG tab at the selected instrument; up/down = presets again", function()
+    local I = A.screens.instrument
+    A.newSong(); A.dirty = false
+    A.goScreen("instrument"); A.ins = 1; I.layer = 1; I.sel = "module"; frame()
+    I.sel = "module"; key("left"); frame()
+    for _ = 1, 30 do if I.sel == "patch" then break end; key("left"); frame() end
+    eq(I.sel, "patch", "on the PRESET control")
+    ok(I.browse ~= "song", "the preset list shows")
+    key("w"); frame()
+    eq(A.ins, 2); eq(I.browse, "song", "R1: the SONG tab"); love.draw()
+    key("w"); frame(); eq(A.ins, 3); eq(I.browse, "song", "stays on the instruments while stepping")
+    A.bigUI = true; love.draw(); A.bigUI = false
+    key("down"); frame()
+    ok(I.browse ~= "song", "down on PRESET: the presets again")
+    A.doUndo(); A.newSong(); A.dirty = false; A.ins = 1; I.sel = "module"; I.browse = "song"; I.autoBrowse = false
+  end)
 
   test("Brick buttons: volume keys (raw buttons outside the mapping) do nothing; face buttons go by their labels", function()
     local fake = {
