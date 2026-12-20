@@ -2,18 +2,22 @@
 -- /usr/bin/volume-button: knulli-audio setSystemVolume +-5, repeating while held). DraconSynth does not touch
 -- its master track; it only shows a "VOLUME" slider overlay with the device volume while the buttons are used
 -- (gone V.SHOW seconds after the last press).
--- The level shown is predicted at once (+-5, the same repeat timing as volume-button) and corrected by reading
--- the real value (V.READ_CMD) in a love.thread, so the audio never waits for the shell.
+-- The first step of a press is shown at once (+-5); after that the slider follows the real value (V.READ_CMD,
+-- read in a love.thread so the audio never waits for the shell). The system is slow (each step runs pactl:
+-- about 0.25 s a step while held), so the repeats are not guessed, and while a button is down (and V.SETTLE
+-- seconds after) a reading only counts when it moves the way the button goes: an old value read before the
+-- system's step cannot pull the slider back. The first reading after that is taken as it is.
 local A = require("app")
 local W = require("widgets")
 
 local V = {}
-V.SHOW, V.STEP = 2.5, 5
+V.SHOW, V.STEP, V.SETTLE, V.POLL = 2.5, 5, 0.6, 0.15
 V.READ_CMD = "knulli-audio getSystemVolume"
 V.shownAt = nil          -- love.timer time of the last press (nil = hidden)
 V.level = nil            -- device volume 0..100 (nil = not known yet)
 V.reader = nil           -- tests: function() -> number (instead of the thread)
-local held, heldT, repT, readT = nil, 0, 0, 0
+local held, readT = nil, 0
+local dir, settleT = nil, 0     -- direction of the last press; time left in which readings may only go that way
 
 local function now() return love.timer.getTime() end
 
@@ -46,11 +50,21 @@ local function startThread()
   return V.thread
 end
 
+-- a reading of the real volume: while a button is down (and shortly after) only a step the same way counts
+local function got(v)
+  v = math.max(0, math.min(100, v))
+  if V.level and dir and (held or settleT > 0) then
+    if (dir > 0 and v < V.level) or (dir < 0 and v > V.level) then return end
+  end
+  V.level = v
+end
+V.got = got
+
 -- ask for the real volume (the answer arrives in V.update)
 function V.read()
   if V.reader then
     local v = tonumber(V.reader())
-    if v then V.level = math.max(0, math.min(100, v)) end
+    if v then got(v) end
     return
   end
   if not A.onBrick or not startThread() then return end
@@ -59,40 +73,38 @@ end
 
 ------------------------------------------------------------------ buttons
 
--- the shown level moves at once; the system does the real change
-local function predict(d)
+-- a press: its first step is shown at once; the system does the real change
+function V.press(d)
+  held, dir, readT, settleT = d, d, V.POLL, V.SETTLE
   if V.level then V.level = math.max(0, math.min(100, V.level + d * V.STEP)) end
   V.shownAt = now()
 end
-
-function V.press(d)
-  held, heldT, repT, readT = d, 0, 0, 0.15
-  predict(d)
-end
 function V.release()
+  if not held then return end
   held = nil
-  readT = 0.15            -- read the final value shortly after the system's last step
+  settleT = V.SETTLE      -- the system may still finish a step: only that way until then
+  readT = V.POLL
 end
 
 function V.update(dt)
-  if held then
-    -- volume-button: one step, then after 0.5 s a step every 0.1 s while held
-    heldT = heldT + dt
-    if heldT > 0.5 then
-      repT = repT + dt
-      while repT >= 0.1 do repT = repT - 0.1; predict(held) end
-    end
+  if held then V.shownAt = now() end                 -- stays up while the button is held
+  if not held and settleT > 0 then
+    settleT = settleT - dt
+    if settleT <= 0 then readT = 0.01 end             -- then one reading that is taken as it is
   end
   if readT > 0 then
     readT = readT - dt
-    if readT <= 0 then V.read(); if held then readT = 0.3 end end
+    if readT <= 0 then
+      V.read()
+      if held or settleT > 0 then readT = V.POLL end  -- follow the system while it steps
+    end
   end
   if V.res then
     while true do
       local out = V.res:pop()
       if not out then break end
       local v = tonumber(tostring(out):match("(%d+)"))
-      if v then V.level = math.max(0, math.min(100, v)) end
+      if v then got(v) end
     end
   end
 end

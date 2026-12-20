@@ -1443,16 +1443,32 @@ if okMain then
     eq(A.settings.master, 45, "the master track is not changed"); eq(A.engine.master, 0.45)
     ok(V.visible(), "the overlay shows")
     eq(A.ch, 1, "no page turned"); ok(not A.menu)
-    love.joystickpressed(brick, 1); love.joystickreleased(brick, 1); frame()
+    love.joystickpressed(brick, 1); sys = 30; love.joystickreleased(brick, 1); frame()
     eq(V.level, 30, "VOLUME DOWN: -5 at once")
-    -- holding: the shown level follows the system's repeat; the reading corrects it
-    love.joystickpressed(brick, 2)
-    for _ = 1, 60 do love.update(1 / 60) end
-    ok(V.level > 30, "held: repeats (" .. V.level .. ")")
-    sys = 52
+    -- holding: the first step at once, then the slider follows the system's (slow) steps, never back
+    for _ = 1, 60 do love.update(1 / 60) end          -- the settle time of the last press is over
+    love.joystickpressed(brick, 2); eq(V.level, 35, "held: the first step at once")
+    sys = 30                                           -- an old reading (before the system's first step)
+    for _ = 1, 12 do love.update(1 / 60) end
+    eq(V.level, 35, "an old, lower reading does not pull the slider back while UP is held")
+    local seen, last, back = {}, V.level, false
+    for step = 1, 6 do
+      sys = 30 + 5 * step                              -- the system steps about every 0.25 s
+      for _ = 1, 15 do love.update(1 / 60); if V.level < last then back = true end; last = V.level end
+      seen[#seen + 1] = V.level
+    end
+    ok(not back, "held: the slider never goes down (" .. table.concat(seen, " ") .. ")")
+    eq(V.level, 60, "held: it follows the system")
+    ok(V.visible(), "the overlay stays while held")
+    sys = 65
     love.joystickreleased(brick, 2)
-    for _ = 1, 20 do love.update(1 / 60) end
-    eq(V.level, 52, "the real value after release")
+    for _ = 1, 12 do love.update(1 / 60) end
+    eq(V.level, 65, "the system's last step after release")
+    -- after the settle time a reading is taken as it is (e.g. the system's limit)
+    sys = 62
+    for _ = 1, 60 do love.update(1 / 60) end
+    eq(V.level, 62, "after settling: the real value, whichever way")
+    sys = 52; V.got(52); eq(V.level, 52)
     love.draw()
     V.shownAt = love.timer.getTime() - V.SHOW - 1
     frame()
