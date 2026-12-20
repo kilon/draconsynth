@@ -34,6 +34,7 @@ It started as "BrickTracker" and was renamed.
 | modimport.lua | MOD / S3M / XM / IT / MPTM import |
 | scr_song.lua | order list + pattern matrix, song settings |
 | scr_instr.lua | instrument editor: MODULE drop-down, per-module panels and CRTs, envelope tabs AMP/FILTER/PITCH/MOD, menu with presets and FM algorithms (fill the operator matrix) |
+| devpresets.lua | rack device presets (DP): factory presets per effect type / filter / LFO, oscillator module presets = the module fields of the factory instruments with that module (Presets.make), user device presets in device_presets.txt (save dir, all songs); DP.kind(L, slot) = device key, DP.apply / current / label ("Hall *" = changed) / saveUser / deleteUser. scr_instr control "devPreset" (right after RACK) + the patch display in the device header |
 | afx.lua | per-layer audio effects (drive, ring, crush, chorus, flanger, phaser, delay, reverb, comp, eq, trem); AFX.process works in place on a stereo block, FFI delay lines |
 | synth.lua | built-in wavetables (256 x 16 frames, Synth.FAMILIES, TABLE_BY_NAME) + WAV tables from samples/wavetables/, additive table cache, partial shapes |
 | presets.lua | 616 read-only factory presets (37 categories), user-preset helpers (user presets live in song.presets), the builders (FMX, P, E) passed to the preset files below, developer overrides (presets_dev.lua) |
@@ -160,7 +161,13 @@ companion/dragon_sampler.py runs on the computer:
   W.RACK_DIM/DIM2). Then W.panel = W.rackUnit (ears + screws, brushed faceplate in the device colour W.faceColor(accent),
   name plate), knobs = black with a metal skirt + white pointer, LED buttons grey plastic, LCD strips recessed.
   Accents: W.ACCENT[module / effect type], W.TITLE_ACCENT for named panels; I.deviceName(L, slot) names the editor
-  device. CRTs and the layout are unchanged; other screens keep the dragon look.
+  device (I.DEVICE: logo + subtitle per module / effect, e.g. Wyrm VA, Cathedral reverb). Device header: bypass switch,
+  gothic logo, subtitle, patch display (device preset, < > + click = list), dragon emblem; W.rackSection = recessed
+  labelled area. CRTs and the layout are unchanged; other screens keep the dragon look.
+- Effect libraries researched (Dec 2026) for better FX in dscore.c, all MIT-compatible: Mutable Instruments
+  (MIT: Clouds/Rings reverb, diffuser, pitch shifter, ensemble), Airwindows (MIT), DaisySP main repo (MIT; ReverbSc etc. are
+  LGPL - not usable), Signalsmith (MIT), el-visio dattorro-verb (MIT), Freeverb (PD), Cytomic SVF papers (PD), ADAA (BSD-3).
+  Not usable: Surge, Vital, Chow tape, dragonfly, MVerb, Valley (GPL). Ported code needs a licenses/ file + origin comment.
 - Samples are mixed to mono, and only the first 20 s are kept (memory limit on the Brick).
 
 - Modulation UI (scr_instr.lua): knobs show a green ring (W.knob opts.modArc: range, base->now, dot) from I.modState

@@ -194,12 +194,16 @@ local function rackScrew(x, y)
 end
 W.rackScrew = rackScrew
 
--- a rack device: x, y, w, h like W.panel (the same content area); accent = plate stripe colour
--- (small = a compact plate in the small font, for the Brick pages)
+-- a rack device: x, y, w, h like W.panel (the same content area).
+-- title: a string, or { name = logo, sub = subtitle, lcd = patch display text, right = false (keep the right
+-- end of the header free for the caller's own buttons) }. accent = the device colour; small = compact (Brick).
+-- Returns the patch display's rectangle (x, y, w, h) when it drew one.
 function W.rackUnit(x, y, w, h, title, accent, small)
   local lg = love.graphics
   local E = W.RACK_EAR
-  accent = accent or W.ACCENT[W.TITLE_ACCENT[title or ""] or "gold"]
+  local T = type(title) == "table" and title or nil
+  local key = T and T.name or title or ""
+  accent = accent or W.ACCENT[W.TITLE_ACCENT[key:upper()] or "gold"]
   local F = W.faceColor(accent)
   lg.setColor(0, 0, 0, 0.6); lg.rectangle("fill", x + 2, y + 3, w, h)
   -- faceplate: the device colour, lighter at the top, brushed
@@ -214,31 +218,99 @@ function W.rackUnit(x, y, w, h, title, accent, small)
     lg.setColor(1, 1, 1, ((yy * 7) % 5) * 0.007 + 0.015); lg.line(x + E, yy + 0.5, x + w - E, yy + 0.5)
   end
   lg.setColor(1, 1, 1, 0.16); lg.line(x, y + 0.5, x + w, y + 0.5)
-  lg.setColor(0, 0, 0, 0.55); lg.line(x, y + h - 0.5, x + w, y + h - 0.5)
-  -- rack ears with two screws each
+  -- lower lip and a vent grille in the bottom right corner
+  lg.setColor(0, 0, 0, 0.35); lg.rectangle("fill", x + E, y + h - 4, w - 2 * E, 4)
+  lg.setColor(1, 1, 1, 0.08); lg.line(x + E, y + h - 4.5, x + w - E, y + h - 4.5)
+  if h > 80 and w > 120 then
+    for v = 0, 5 do
+      local vx = x + w - E - 14 - v * 7
+      lg.setColor(0, 0, 0, 0.45); lg.rectangle("fill", vx, y + h - 22, 3, 12, 1, 1)
+      lg.setColor(1, 1, 1, 0.10); lg.line(vx + 3.5, y + h - 21, vx + 3.5, y + h - 10)
+    end
+  end
+  -- rack rails: dark metal with square holes, a screw at each end
   for k = 0, 1 do
     local ex = k == 0 and x or x + w - E
     lg.setColor(0.10, 0.10, 0.11); lg.rectangle("fill", ex, y, E, h)
-    lg.setColor(1, 1, 1, 0.10); lg.line(ex + 0.5, y, ex + 0.5, y + h)
+    lg.setColor(1, 1, 1, 0.12); lg.line(ex + 0.5, y, ex + 0.5, y + h)
     lg.setColor(0, 0, 0, 0.6); lg.line(ex + E - 0.5, y, ex + E - 0.5, y + h)
     if h > 40 then
       rackScrew(ex + E / 2, y + 9); rackScrew(ex + E / 2, y + h - 9)
+      for hy = y + 22, y + h - 24, 16 do
+        lg.setColor(0, 0, 0, 0.85); lg.rectangle("fill", ex + E / 2 - 1.5, hy, 3, 5)
+        lg.setColor(1, 1, 1, 0.10); lg.line(ex + E / 2 - 1.5, hy + 5.5, ex + E / 2 + 1.5, hy + 5.5)
+      end
     end
   end
-  if title then
-    -- device name plate: black, coloured stripe on the left, silkscreen capitals; a thin coloured line runs on
-    local f = small and A.small or A.font
-    local sx, sy, sh = x + E + 4, y + (small and 3 or 5), small and 15 or 19
-    local t = title:upper()
-    lg.setFont(f)
-    local maxW = w - 2 * E - (small and 70 or 30)
-    while #t > 1 and f:getWidth(t) > maxW do t = t:sub(1, -2) end
-    local pw = f:getWidth(t) + 22
-    lg.setColor(1, 1, 1, 0.30); lg.rectangle("fill", sx + pw, sy + sh / 2 - 1, x + w - E - 6 - sx - pw, 2)
-    lg.setColor(0.035, 0.035, 0.04); lg.rectangle("fill", sx, sy, pw, sh, 2, 2)
-    lg.setColor(1, 1, 1, 0.12); lg.rectangle("line", sx + 0.5, sy + 0.5, pw - 1, sh - 1, 2, 2)
-    lg.setColor(accent); lg.rectangle("fill", sx + 2, sy + 2, 5, sh - 4)
-    lg.setColor(W.RACK_TEXT); lg.print(t, sx + 13, floor(sy + (sh - f:getHeight()) / 2))
+  if not title then return end
+  -- header strip: bypass switch, device logo + subtitle, patch display, emblem
+  local hh = small and 17 or 25
+  local hx, hw = x + E, w - 2 * E
+  lg.setColor(F[1] * 0.45, F[2] * 0.45, F[3] * 0.45); lg.rectangle("fill", hx, y + 1, hw, hh)
+  lg.setColor(1, 1, 1, 0.07); lg.rectangle("fill", hx, y + 1, hw, hh / 2)
+  lg.setColor(0, 0, 0, 0.5); lg.line(hx, y + hh + 1.5, hx + hw, y + hh + 1.5)
+  lg.setColor(1, 1, 1, 0.18); lg.line(hx, y + hh + 2.5, hx + hw, y + hh + 2.5)
+  -- bypass switch (on): a slot with a lever at the top
+  local bx, by, bh = hx + 4, y + 3, hh - 4
+  lg.setColor(0.02, 0.02, 0.02); lg.rectangle("fill", bx, by, 7, bh, 2, 2)
+  lg.setColor(0.78, 0.78, 0.80); lg.rectangle("fill", bx + 1, by + 1, 5, bh * 0.45, 1, 1)
+  lg.setColor(1, 0.55, 0.10); lg.circle("fill", bx + 3.5, by + bh + 1 - (small and 2 or 3), 1.2)
+  -- logo
+  local name = T and T.name or title
+  local sub = T and T.sub
+  local lf = (not small and A.gothSmall) or A.small
+  local lx = bx + 14
+  local right = x + w - E - 6
+  local lcdW = T and T.lcd and (T.lcdW or (small and 120 or 150)) or 0
+  local emblem = not (T and T.right == false) and A.dragon and not small
+  if emblem then right = right - 26 end
+  local lcdX = right - (T and T.reserve or 0) - lcdW
+  local room = lcdX - lx - 8 - (lcdW > 0 and 42 or 0)     -- (the caller's < > buttons sit left of the display)
+  lg.setFont(lf)
+  local t = name
+  while #t > 1 and lf:getWidth(t) > room do t = t:sub(1, -2) end
+  local ty = floor(y + 1 + (hh - lf:getHeight()) / 2) + (lf == A.gothSmall and 1 or 0)
+  lg.setColor(0, 0, 0, 0.6); lg.print(t, lx + 1, ty + 1)
+  lg.setColor(W.RACK_TEXT); lg.print(t, lx, ty)
+  local used = lf:getWidth(t)
+  if sub and room - used > 40 then
+    lg.setFont(A.small)
+    local st = sub
+    while #st > 1 and A.small:getWidth(st) > room - used - 12 do st = st:sub(1, -2) end
+    lg.setColor(accent[1], accent[2], accent[3], 0.95)
+    lg.print(st, lx + used + 10, floor(y + 1 + (hh - A.small:getHeight()) / 2) + 1)
+  end
+  local rect
+  if lcdW > 0 then
+    local ly, lh = y + 3, hh - 4
+    lg.setColor(0.02, 0.02, 0.025); lg.rectangle("fill", lcdX, ly, lcdW, lh, 2, 2)
+    lg.setColor(0.03, 0.10, 0.04); lg.rectangle("fill", lcdX + 2, ly + 2, lcdW - 4, lh - 4, 1, 1)
+    lg.setFont(A.small)
+    local lt = T.lcd
+    while #lt > 1 and A.small:getWidth(lt) > lcdW - 10 do lt = lt:sub(1, -2) end
+    lg.setColor(0.70, 1.0, 0.45); lg.print(lt, lcdX + 5, floor(ly + (lh - A.small:getHeight()) / 2))
+    rect = { lcdX, ly, lcdW, lh }
+  end
+  if emblem then
+    local sc = (hh - 4) / A.dragon:getHeight()
+    lg.setColor(accent[1], accent[2], accent[3], 0.9)
+    lg.draw(A.dragon, x + w - E - 6 - A.dragon:getWidth() * sc, y + 3, 0, sc, sc)
+  end
+  return rect
+end
+
+-- a recessed section inside a device: darker inset with a bevel; label sits on the top edge
+function W.rackSection(x, y, w, h, label)
+  local lg = love.graphics
+  lg.setColor(0, 0, 0, 0.28); lg.rectangle("fill", x, y, w, h, 3, 3)
+  lg.setColor(0, 0, 0, 0.45); lg.line(x + 2, y + 0.5, x + w - 2, y + 0.5); lg.line(x + 0.5, y + 2, x + 0.5, y + h - 2)
+  lg.setColor(1, 1, 1, 0.13); lg.line(x + 2, y + h - 0.5, x + w - 2, y + h - 0.5); lg.line(x + w - 0.5, y + 2, x + w - 0.5, y + h - 2)
+  if label then
+    lg.setFont(A.small)
+    local lw = A.small:getWidth(label) + 10
+    local fh = A.small:getHeight()
+    lg.setColor(0.04, 0.04, 0.045); lg.rectangle("fill", x + 8, y - fh / 2, lw, fh, 2, 2)
+    lg.setColor(W.RACK_TEXT); lg.print(label, x + 13, floor(y - fh / 2))
   end
 end
 
@@ -246,6 +318,7 @@ end
 -- (in rack style: a rack unit; accent = its name plate colour)
 function W.panel(x, y, w, h, title, accent, small)
   if W.rack then return W.rackUnit(x, y, w, h, title, accent, small) end
+  if type(title) == "table" then title = (title.sub and (title.sub .. "  ") or "") .. title.name end
   local lg = love.graphics
   local C = A.COL
   lg.setColor(0, 0, 0, 0.55); lg.rectangle("fill", x + 2, y + 3, w, h, 3, 3)
@@ -428,6 +501,8 @@ function W.knob(cx, cy, r, frac, opts)
       end
     end
     lg.setColor(0.17, 0.17, 0.19); lg.circle("fill", cx, cy, r * 0.62)
+    lg.setColor(0.80, 0.80, 0.84, 0.55); lg.setLineWidth(1.2); lg.arc("line", "open", cx, cy, r * 0.62, pi * 0.95, pi * 1.85)
+    lg.setColor(0, 0, 0, 0.6); lg.arc("line", "open", cx, cy, r * 0.62, pi * 1.95, pi * 2.85); lg.setLineWidth(1)
     lg.setColor(0.24, 0.24, 0.26); lg.circle("fill", cx - r * 0.12, cy - r * 0.14, r * 0.40)
     lg.setColor(1, 1, 1, 0.10); lg.circle("fill", cx - r * 0.22, cy - r * 0.26, r * 0.18)
     local px1, py1 = cx + cos(ang) * r * 0.20, cy + sin(ang) * r * 0.20
@@ -536,8 +611,15 @@ function W.ledButton(x, y, w, h, label, on, opts)
   if W.rack then
     -- grey plastic button, lighter top half; lit: a warm glow over it
     lg.setColor(0.06, 0.06, 0.07); lg.rectangle("fill", x, y, w, h, 3, 3)
-    lg.setColor(on and 0.36 or 0.27, on and 0.33 or 0.27, on and 0.30 or 0.29); lg.rectangle("fill", x + 1, y + 1, w - 2, h - 2, 3, 3)
-    lg.setColor(1, 1, 1, 0.07); lg.rectangle("fill", x + 2, y + 2, w - 4, h / 2 - 2, 2, 2)
+    if on then
+      -- lit segment: red, like a selected switch on a hardware unit
+      lg.setColor(0.68, 0.08, 0.07); lg.rectangle("fill", x + 1, y + 1, w - 2, h - 2, 3, 3)
+      lg.setColor(0.90, 0.22, 0.14); lg.rectangle("fill", x + 2, y + 2, w - 4, h / 2 - 2, 2, 2)
+      lg.setColor(1, 0.45, 0.25, 0.25); lg.rectangle("line", x - 0.5, y - 0.5, w + 1, h + 1, 4, 4)
+    else
+      lg.setColor(0.27, 0.27, 0.29); lg.rectangle("fill", x + 1, y + 1, w - 2, h - 2, 3, 3)
+      lg.setColor(1, 1, 1, 0.07); lg.rectangle("fill", x + 2, y + 2, w - 4, h / 2 - 2, 2, 2)
+    end
     lg.setColor(0, 0, 0, 0.35); lg.line(x + 3, y + h - 1.5, x + w - 3, y + h - 1.5)
   elseif on then
     lg.setColor(0.55, 0.05, 0.06); lg.rectangle("fill", x, y, w, h, 3, 3)

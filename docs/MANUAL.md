@@ -197,6 +197,14 @@ The instrument screen looks like a hardware rack: every part is its own rack uni
 The oscillator module (VA red, WT teal, ADD amber, FM purple, SAMPLE green, GRANULAR magenta), the filter,
 each LFO and each effect have their own name plate and faceplate colour.
 
+**Device presets.** Every rack device has its own presets, shown on the green display in its header:
+effects (e.g. *Cathedral* reverb: Small Room, Plate, Concert Hall...), the filter, the LFOs, and the oscillator
+module (its presets are the module part of the factory sounds that use it). On the pad, the control right after
+RACK is **DEVICE PRESET**: up/down = previous / next, A = the list. MENU: *Save device preset* stores the device's
+settings as a user preset (in `device_presets.txt`, so every song sees them), *Delete this user device preset*.
+With the mouse: click the display for the list, `<` `>` beside it step, the wheel too. A `*` after the name means
+you changed something since loading it.
+
 Put your files in `gamedata/samples/`:
 
 * **Single sounds:** `.wav`, `.ogg`, `.flac` or `.mp3`. Set the layer's *MODULE* to **SAMPLE**, pick the file, and set the *Root note* (the note that plays it at its original pitch).

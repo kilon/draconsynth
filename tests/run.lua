@@ -1052,7 +1052,8 @@ if okMain then
     key("right"); frame(); eq(I.sel, "patch", "then wrap to PRESET")
     eq(I.browse, "factory", "PATCH MEMORY turns into the preset browser")
     key("right"); frame(); eq(I.sel, "layer"); eq(I.browse, "song", "and back to the instruments")
-    I.sel = "module"; key("left"); frame(); eq(I.sel, "rack", "left from MODULE: the RACK")
+    I.sel = "module"; key("left"); frame(); eq(I.sel, "devPreset", "left from MODULE: the device preset")
+    key("left"); frame(); eq(I.sel, "rack", "then the RACK")
     key("left"); frame(); eq(I.sel, "transpose", "then the layer TRANSPOSE knob")
     I.sel = "vol"; A.song.instruments[1].vol = 40; local v0 = 40
     key("up"); frame(); eq(A.song.instruments[1].vol, v0 + 1, "up changes the value at once (no edit mode)")
@@ -1098,6 +1099,7 @@ if okMain then
     for _ = 1, 7 do key("down") end; key("x"); frame()
     eq(A.song.instruments[1].afx[1].type, "reverb", "REVERB loaded in FX 1")
     eq(A.screen, "instrument")
+    key("right"); frame(); eq(I.sel, "devPreset", "after the RACK: the device's presets")
     key("right"); frame(); eq(I.sel, "fxType")
     key("right"); frame(); eq(I.sel, "fxMix")
     key("up"); frame(); eq(A.song.instruments[1].afx[1].mix, Song.AFX_DEFAULTS.reverb[1] + 1, "MIX +1")
@@ -1106,7 +1108,8 @@ if okMain then
     eq(A.song.instruments[1].afx[2].type, "reverb", "moved right into FX 2"); eq(A.song.instruments[1].afx[1].type, "off")
     eq(I.slot, "fx2", "the rack follows the effect")
     key("escape"); frame(); ok(A.menu, "MENU")
-    for _ = 1, 4 do key("down") end; key("x"); frame()
+    for i, it in ipairs(A.menu.items) do if it.label:find(": unload") then A.menu.sel = i end end
+    key("x"); frame()
     eq(A.song.instruments[1].afx[2].type, "off", "MENU: unload the slot")
     -- LFO 1 and the matrix: LFO 1 -> CUTOFF (values change in edit mode)
     I.slot = "lfo1"; I.sel = "lfoWave"; frame()
@@ -1585,6 +1588,7 @@ if okMain then
     frame(); eq(ly.keyLo, 48, "KEY LO = C-4 with A+up x4")
     key("right"); key("down"); frame(); eq(ly.keyHi, Song.MAX_NOTE - 1, "right: KEY HI, down one")
     for _ = 1, 4 do key("right") end; frame(); eq(I.sel, "rack", "RACK of layer 2")
+    key("right"); frame(); eq(I.sel, "devPreset", "the module's presets")
     key("right"); frame(); eq(I.sel, "module", "MODULE of layer 2")
     key("x"); frame(); key("down"); key("x"); frame(); eq(ly.osc, "wt", "layer 2 module changed")
     eq(A.song.instruments[1].osc, "va", "layer 1 keeps its module")
@@ -2503,7 +2507,7 @@ if okMain then
     local realUnit = W.rackUnit
     W.rackUnit = function(x, y, w, h, title, acc, small)
       seen = true
-      if title then plates[#plates + 1] = title end
+      if title then plates[#plates + 1] = type(title) == "table" and (title.text or title.name) or title end
       return realUnit(x, y, w, h, title, acc, small)
     end
     A.goScreen("instrument")
@@ -2514,7 +2518,7 @@ if okMain then
     for _, t in ipairs(plates) do if t:find("FILTER") then found = true end end
     ok(found, "the open slot has its own device plate")
     local name, acc = I.deviceName({ osc = "gran", afx = { { type = "reverb" } } }, "fx1")
-    ok(name:find("REVERB") and acc == W.ACCENT.reverb, "effects get their own plate colour")
+    ok(name.text:find("REVERB") and name.name == "Cathedral" and acc == W.ACCENT.reverb, "effects get their own plate colour")
     local f = W.faceColor(W.ACCENT.va)
     ok(f[1] > 0.4 and f[2] < 0.1 and f[3] < 0.1, "VA faceplate is a saturated red")
     f = W.faceColor(W.ACCENT.sample)
@@ -2527,6 +2531,73 @@ if okMain then
     ok(seen, "Brick layout: the page is a rack unit")
     W.rackUnit = realUnit
     I.slot = "osc"
+    A.goScreen("pattern")
+  end)
+
+  test("rack devices have their own presets (pad: up/down, A = list, MENU: save / delete user preset)", function()
+    resetUI()
+    local I = require("scr_instr")
+    local DP = require("devpresets")
+    A.goScreen("instrument"); I.layer = 1
+    local L = I.cur(true)
+    L.afx = Song.defaultAfx(); L.afx[1] = Song.newAfx("reverb")
+    I.slot = "fx1"; I.sel = "rack"; frame()
+    -- the control after RACK is the device preset
+    key("right"); frame()
+    eq(I.sel, "devPreset", "right from RACK reaches DEVICE PRESET")
+    key("down"); frame()
+    local name = DP.current(L, "fx1")
+    ok(name ~= nil, "down loads a preset: " .. tostring(name))
+    local first = DP.list("fx:reverb")[1]
+    eq(name, first.name, "the first reverb preset")
+    eq(L.afx[1].p1, first.data.p1, "its SIZE is set")
+    key("down"); frame()
+    eq(DP.current(L, "fx1"), DP.list("fx:reverb")[2].name, "down again: the next one")
+    key("up"); frame()
+    eq(DP.current(L, "fx1"), first.name, "up: back")
+    -- tap A: the list; pick the third entry
+    key("x"); frame()
+    ok(A.menu, "A opens the preset list")
+    key("down"); key("down"); key("x"); frame()
+    eq(DP.current(L, "fx1"), DP.list("fx:reverb")[3].name, "picked from the list")
+    -- change a knob: the display marks it
+    L.afx[1].p2 = (L.afx[1].p2 + 7) % 100
+    ok(DP.label(L, "fx1"):find("%*"), "edited preset shows *")
+    -- save as a user preset (MENU) and find it in the list; delete it again
+    I.saveDevPreset()
+    local uname = DP.current(L, "fx1")
+    ok(uname:find("^User "), "user preset name: " .. uname)
+    ok(love.filesystem.read(DP.FILE), "saved to " .. DP.FILE)
+    DP.loadUser()
+    local found = false
+    for _, p in ipairs(DP.list("fx:reverb")) do if p.name == uname and p.user then found = true end end
+    ok(found, "the user preset is listed after reloading the file")
+    ok(DP.isUser(L, "fx1"), "it is a user preset")
+    I.deleteDevPreset()
+    found = false
+    for _, p in ipairs(DP.list("fx:reverb")) do if p.name == uname then found = true end end
+    ok(not found, "deleted")
+    -- filter, LFO and oscillator module presets
+    ok(#DP.names(L, "filter") >= 8, "filter presets")
+    ok(#DP.names(L, "lfo1") >= 8, "LFO presets")
+    L.osc = "va"
+    local va = DP.names(L, "osc")
+    ok(#va > 20, "VA module presets come from the factory instruments: " .. #va)
+    ok(DP.apply(L, "osc", va[5]), "a module preset loads")
+    eq(DP.current(L, "osc"), va[5], "and is shown")
+    ok(type(L.oscs) == "table" and #L.oscs >= 1, "it sets the oscillators")
+    -- every factory effect preset is in range
+    for t, list in pairs(DP.FX) do
+      ok(Song.AFX_PARAMS[t], "effect type " .. t .. " exists")
+      for _, r in ipairs(list) do for j = 2, 6 do ok(r[j] >= 0 and r[j] <= 100, t .. " " .. r[1]) end end
+    end
+    -- Brick layout: the device preset is a control on the pages too
+    A.setBig(true); I.slot = "fx1"; frame()
+    local onPage = false
+    for _, pg in ipairs(I.bigPages(L)) do for _, c in ipairs(pg.ids) do if c[1] == "devPreset" then onPage = true end end end
+    ok(onPage, "Brick pages show DEVICE PRESET")
+    A.setBig(false)
+    I.slot = "osc"; I.sel = "patch"
     A.goScreen("pattern")
   end)
 

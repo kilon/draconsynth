@@ -24,6 +24,7 @@ I.partial = 1      -- additive partial being edited (1..32)
 I.browse = "song"  -- PATCH MEMORY shows: "song" (the 64 instruments), "factory" or "user" presets
 
 -- the layer being edited; create = true makes a missing layer real (call A.edit() first)
+local DP = require("devpresets")
 local function cur(create)
   return Song.getLayer(A.song.instruments[A.ins], I.layer, create == true)
 end
@@ -456,6 +457,13 @@ lfoField("lfoPhase", "phase", { label = "LFO start phase", short = "PHASE", lo =
 lfoField("lfoMode", "mode", { label = "LFO mode", short = "MODE", kind = "enum", opts = Song.LFO_MODES,
   optLabel = function(v) return Song.LFO_MODE_LABEL[v] end })
 
+-- the rack device's own presets (devpresets.lua): up/down steps them, A = the list
+def("devPreset", { label = "Device preset", short = "PRESET", kind = "enum",
+  opts = function() return DP.names(cur(), I.slot) end,
+  get = function(L) return DP.current(L, I.slot) end,
+  set = function(L, v) DP.apply(L, I.slot, v) end,
+  fmtL = function(L) return DP.label(L, I.slot) or "-" end })
+
 -- modulation matrix: the cursor cell (I.mxRow, I.mxCol)
 I.mxRow, I.mxCol = 1, 1
 local function mxOf(L) return ensureMods(L).mx end
@@ -489,6 +497,7 @@ function I.params(it)
   local t = { "patch", "layer", "on", "keyLo", "keyHi", "velLo", "velHi", "transpose", "rack" }
   local function add(list) for _, id in ipairs(list) do t[#t + 1] = id end end
   local sl = I.slot
+  if DP.kind(it, sl) and #DP.names(it, sl) > 0 then t[#t + 1] = "devPreset" end
   if sl == "osc" then
     t[#t + 1] = "module"
     local mp = MODULE_PARAMS[it.osc]
@@ -1196,6 +1205,10 @@ function I.openMenu()
       I.browse = "factory"; I.sel = "patch"; I.autoBrowse = false; I.scrollTo = I.currentPreset() end },
     { label = "Factory presets by category...", fn = factoryMenu },
     { label = "User presets of this song...", fn = userMenu },
+    { label = "Device presets of " .. I.slot:upper() .. "...", fn = function()
+      if #optsOf(P.devPreset) > 0 then I.sel = "devPreset"; I.dropdown("devPreset") else A.say("This rack slot has no presets") end end },
+    { label = "Save device preset (" .. I.slot:upper() .. ")", fn = I.saveDevPreset },
+    { label = "Delete this user device preset", dim = not DP.isUser(cur(), I.slot), fn = I.deleteDevPreset },
     { label = "Rack slot " .. I.slot:upper() .. ": load / change...", fn = function() I.slotMenu(I.slot) end },
     { label = "Rack slot " .. I.slot:upper() .. ": unload", fn = function() I.unloadSlot(I.slot) end },
     { label = "Oscillator module...", fn = function() I.dropdown("module") end },
@@ -1733,6 +1746,7 @@ I.help = {
   "PIANO: hold Y + left/right: semitone, Y + up/down: octave (plays the key)   hold X: hear C-3",
   "PRESET (first control): up/down = previous/next preset, hold A + up/down = category, A = category list   MENU: more",
   "RACK: up/down picks a slot (AUDIO: OSC > FILTER > FX1-6   MOD: LFO1-6, MATRIX), A: load/change its module   MENU: unload, move",
+  "DEVICE PRESET (next control after RACK, the green display in the device header): up/down = previous/next, A = list, MENU: save / delete",
   "Hold X: hear C-3   Y or MENU: copy / paste instrument, presets, layers, modulation, record, edit sample   SELECT+D-pad: pages",
   "SAMPLE / GRANULAR: RECORD (A) = microphone or RESAMPLE, EDIT (A) = the sample editor on the CRT (markers, loop, process menu)",
   "VA: DRAW (A) = draw the wave on the CRT: D-pad moves the pen, A draws (hold A + D-pad = line), Y: wave tools, X: hear it, B: done",
@@ -2345,7 +2359,8 @@ local function drawOscEditor(it)
     wheel = function(dy) I.sel = "module"; adjust(dy > 0 and "right" or "left", nil, "module") end,
   })
   -- common knob row
-  lg.setColor(C.line[1], C.line[2], C.line[3], 0.4); lg.line(MX + 10, 476.5, MX + MW - 10, 476.5)
+  if W.rack then W.rackSection(MX + 6, 474, MW - 12, 78)
+  else lg.setColor(C.line[1], C.line[2], C.line[3], 0.4); lg.line(MX + 10, 476.5, MX + MW - 10, 476.5) end
   for k, id in ipairs({ "vol", "detune", "pan", "sweep", "sweepMs" }) do
     knob(id, 304 + (k - 1) * 84, 500, 15, it)
   end
@@ -2373,6 +2388,8 @@ local function drawFilterEditor(it)
   local lg = love.graphics
   local C = A.COL
   local y0 = 326
+  W.rackSection(268, 322, 408, 34)
+  W.rackSection(268, 361, 408, 101, "FILTER")
   for k, t in ipairs(Song.FILTER_TYPES) do
     local x = 272 + (k - 1) * 58
     W.ledButton(x, y0, 54, 26, Song.FILTER_TYPE_LABEL[t], it.ftype == t and Song.filterLoaded(it),
@@ -2433,6 +2450,9 @@ local function drawFxEditor(it)
   local k = slotNum()
   local f = L.afx[k]
   local y0 = 326
+  W.rackSection(268, 322, 408, 36)
+  if f.type ~= "off" then W.rackSection(268, 368, 408, 102, "PARAMETERS") end
+  W.rackSection(268, 494, 408, 138)
   W.ledButton(274, y0, 230, 28, (f.type == "off" and "LOAD AN EFFECT" or Song.AFX_LABEL[f.type]) .. " v", f.type ~= "off",
     { selected = I.sel == "fxType" })
   A.hit(274, y0, 230, 28, {
@@ -2503,6 +2523,9 @@ local function drawLfoEditor(it)
   local k = slotNum()
   local o = L.lfos[k]
   local loaded = Song.lfoLoaded(L, k)
+  W.rackSection(268, 322, 408, 36)
+  W.rackSection(268, 362, 408, 97, "TIMING")
+  W.rackSection(268, 462, 408, 34)
   for j, w in ipairs(Song.LFO_WAVES) do
     local x = 274 + (j - 1) * 57
     W.ledButton(x, 326, 53, 28, Song.LFO_WAVE_LABEL[w], o.wave == w and loaded, { selected = I.sel == "lfoWave" and o.wave == w })
@@ -2649,20 +2672,72 @@ local function drawMatrixEditor(it)
   lg.print("Or right-click a knob: pick its sources there.", 344, yb + 54)
 end
 
--- the rack device name and plate colour of a slot (rack style: each module / effect is its own device)
+-- rack devices: each module / effect is its own unit with a logo and a subtitle
+I.DEVICE = {
+  va = { "Wyrm", "Virtual Analog Synth" }, wt = { "Scale Table", "Wavetable Oscillator" },
+  add = { "Hoard", "Additive Oscillator" }, fm = { "Fire FM", "8-Operator FM" },
+  sample = { "Lair Sampler", "Sample Player" }, gran = { "Ember Grains", "Granular Oscillator" },
+  filter = { "Claw", "Filter" }, lfo = { "Pulse", "LFO" }, matrix = { "Rune Matrix", "Modulation Matrix" },
+  off = { "Empty Slot", "Load an effect" },
+  drive = { "Inferno", "Distortion" }, ring = { "Ouroboros", "Ring Modulator" }, crush = { "Bonecrusher", "Bitcrusher" },
+  chorus = { "Choir", "Chorus Ensemble" }, flanger = { "Wingbeat", "Flanger" }, phaser = { "Phase Wyrm", "Phaser" },
+  delay = { "Echo Cave", "Delay" }, reverb = { "Cathedral", "Reverb" }, comp = { "Grip", "Compressor" },
+  eq = { "Forge", "3-Band EQ" }, trem = { "Tremor", "Tremolo / Auto-pan" },
+}
+
+-- the rack device of a slot: title table for W.panel ({ name, sub, lcd }) and its colour
 function I.deviceName(it, sl)
   local k = tonumber(sl:match("%d+$"))
-  if sl == "osc" then
-    return (Song.MODULE_LABEL[it.osc] or "OSCILLATOR") .. "  OSCILLATOR", W.ACCENT[it.osc]
-  elseif sl == "filter" then
-    return "FILTER  " .. (Song.FILTER_MODEL_LABEL[it.fmodel] or ""), W.ACCENT.filter
-  elseif sl == "matrix" then return "MOD MATRIX", W.ACCENT.matrix
+  local kind, acc, sub
+  if sl == "osc" then kind, acc = it.osc, W.ACCENT[it.osc]
+  elseif sl == "filter" then kind, acc = "filter", W.ACCENT.filter
+  elseif sl == "matrix" then kind, acc = "matrix", W.ACCENT.matrix
   elseif sl:sub(1, 2) == "fx" then
     local f = it.afx and it.afx[k]
-    local ty = f and f.type or "off"
-    return "FX " .. k .. "  " .. (ty == "off" and "EMPTY SLOT" or (Song.AFX_LABEL[ty] or ty)), W.ACCENT[ty] or W.ACCENT.fx
+    kind = f and f.type or "off"
+    acc = W.ACCENT[kind] or W.ACCENT.fx
+  else kind, acc = "lfo", W.ACCENT.lfo end
+  local d = I.DEVICE[kind] or { (kind or "?"):upper(), "" }
+  sub = d[2]
+  if sl:sub(1, 2) == "fx" then sub = "FX " .. k .. "  " .. sub
+  elseif kind == "lfo" then sub = "LFO " .. (k or "") end
+  if sl == "filter" then sub = sub .. "  " .. (Song.FILTER_MODEL_LABEL[it.fmodel] or "") end
+  local t = { name = d[1], sub = sub, kind = kind }
+  t.lcd = DP.label(it, sl)
+  if sl == "osc" then t.right, t.reserve, t.lcdW = false, 162, 116 end
+  -- (tests and the plain look read the title as text)
+  t.text = (sub .. "  " .. d[1]):upper()
+  return t, acc
+end
+
+-- the device's patch display (header): selection ring, click = the list, wheel / arrows = previous / next
+function I.devPresetHit(r)
+  local x, y, w, h = r[1], r[2], r[3], r[4]
+  if I.sel == "devPreset" then
+    love.graphics.setColor(A.COL.cursor); love.graphics.setLineWidth(2)
+    love.graphics.rectangle("line", x - 2, y - 2, w + 4, h + 4, 3, 3); love.graphics.setLineWidth(1)
   end
-  return "LFO " .. (k or ""), W.ACCENT.lfo
+  if not P.devPreset or #optsOf(P.devPreset) == 0 then return end
+  A.hit(x, y, w, h, {
+    click = function(b) if b == 1 then I.sel = "devPreset"; I.dropdown("devPreset") end end,
+    wheel = function(dy) I.sel = "devPreset"; adjust(dy > 0 and "left" or "right", nil, "devPreset") end,
+  })
+  for k = 1, 2 do
+    local bx = x - 40 + (k - 1) * 19
+    W.stepButton(bx, y, 17, h, k == 1 and -1 or 1)
+    A.hit(bx, y, 17, h, { click = function(b) if b == 1 then I.sel = "devPreset"; adjust(k == 1 and "left" or "right", nil, "devPreset") end end })
+  end
+end
+
+-- user device presets (MENU)
+function I.saveDevPreset()
+  local L = cur(true)
+  local name = DP.saveUser(L, I.slot)
+  if name then A.say("Device preset saved: " .. name) else A.say("This rack slot has no presets") end
+end
+function I.deleteDevPreset()
+  local name = DP.deleteUser(cur(), I.slot)
+  if name then A.say("Device preset deleted: " .. name) end
 end
 
 local function drawEditor(it)
@@ -2671,7 +2746,8 @@ local function drawEditor(it)
   local sl0 = I.slot
   local k0 = slotNum(sl0)
   local title, acc = I.deviceName(it, sl0)
-  W.panel(EX, EY, EW, EH, title, acc)
+  local lcd = W.panel(EX, EY, EW, EH, title, acc)
+  if lcd then I.devPresetHit(lcd) end
   local sl = I.slot
   if sl == "osc" then drawOscEditor(it)
   elseif sl == "filter" then drawFilterEditor(it)
@@ -3476,7 +3552,9 @@ function I.drawBig()
   local ins = A.song.instruments[A.ins]
   local t = string.format("INS %02d %s   L%d/%d   %s", A.ins, (ins.name or ""):upper(), I.layer, Song.MAX_LAYERS,
     (Song.MODULE_LABEL and Song.MODULE_LABEL[it.osc]) or (it.osc or ""):upper())
-  W.panel(4, 2, A.W - 8, A.H - 4, t, W.ACCENT[it.osc], true)
+  -- (the device of the open rack slot: its logo and colour)
+  local dev, acc = I.deviceName(it, I.slot)
+  W.panel(4, 2, A.W - 8, A.H - 4, { name = dev.name, sub = t }, acc, true)
   if SE.active() then
     SE.draw(10, BIG_TOP + 2, A.W - 20, A.H - BIG_TOP - 10)
     return
