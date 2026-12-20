@@ -82,11 +82,11 @@ function S.press(b)
   end
   if S.info and b ~= "start" then return end
   if b == "start" then A.toggleSong(A.ordIdx); return end
-  if b == "y" and S.col == 2 then A.togglePattern(); return end
   if b == "b" then S.bCombo = A.held.a and true or false end
   if S.col == 1 then
+    A.ordIdx = max(1, min(A.ordIdx, #order))           -- the entry may be gone (deleted, another song)
     if b == "a" then A.aUsed = false
-    elseif b == "b" and A.held.a then
+    elseif (b == "b" and A.held.a) or b == "delete" then
       -- A+B: delete the order entry
       A.aUsed = true
       if #order > 1 then
@@ -94,7 +94,7 @@ function S.press(b)
         table.remove(order, A.ordIdx)
         A.ordIdx = min(A.ordIdx, #order)
       else A.say("The song needs at least one order entry") end
-    elseif b == "y" or b == "x" then
+    elseif b == "x" or b == "newEmpty" then
       local p = Song.firstUnusedPattern(A.song)
       if not p then A.say("No free patterns left"); return end
       A.edit()
@@ -121,7 +121,7 @@ function S.press(b)
   end
 end
 
--- settings edit mode (tap A on a setting): up/down change it, left/right next setting, B leaves it
+-- settings: left/right choose, up/down change (no edit mode); A toggles switches; B = back
 S.editing = false
 function S.release(b)
   if S.info then return end
@@ -132,11 +132,7 @@ function S.release(b)
   if b == "a" and S.col == 2 and not A.aUsed and SETTINGS[S.sel].cycle then S.genreMenu(); return end
   if b == "a" and S.col == 2 and not A.aUsed then
     local it = SETTINGS[S.sel]
-    if it.toggle then it.toggle()
-    elseif not S.editing then
-      S.editing = true
-      A.say("EDIT: up/down change (hold A = bigger)   left/right: next setting   B: leave edit mode")
-    end
+    if it.toggle then it.toggle() end         -- switches toggle; values change with up/down
     return
   end
   if b == "a" and S.col == 1 and not A.aUsed then
@@ -159,8 +155,7 @@ function S.dir(d)
     elseif d == "up" then A.ordIdx = max(1, A.ordIdx - 1)
     elseif d == "down" then A.ordIdx = min(#order, A.ordIdx + 1) end
   else
-    -- left/right: previous / next setting; up/down: change it in edit mode, else previous / next setting
-    if not S.editing and (d == "up" or d == "down") then d = d == "up" and "left" or "right" end
+    -- left/right: previous / next setting; up/down: change it (hold A = bigger steps)
     if d == "left" then S.sel = (S.sel - 2) % #SETTINGS + 1
     elseif d == "right" then S.sel = S.sel % #SETTINGS + 1
     else
@@ -189,11 +184,12 @@ local function orderMenu()
   A.openMenu(string.format("ORDER %02d  -  PATTERN %02d", A.ordIdx - 1, A.song.order[A.ordIdx] - 1), {
     { label = "Edit this pattern", fn = function() openPattern(A.ordIdx) end },
     { label = "Play song from here", fn = function() if A.engine.playing then A.engine:stop() end; A.toggleSong(A.ordIdx) end },
-    { label = "Add new empty pattern after", fn = function() S.press("y") end },
+    { label = "Play / stop this pattern", fn = function() A.togglePattern() end },
+    { label = "Add new empty pattern after", fn = function() S.press("newEmpty") end },
     { label = "Clone pattern after", fn = function() S.press("x") end },
     { label = "Move entry up", fn = function() S.press("l2") end },
     { label = "Move entry down", fn = function() S.press("r2") end },
-    { label = "Delete entry", fn = function() S.press("b") end },
+    { label = "Delete entry", fn = function() S.press("delete") end },
   })
 end
 
@@ -212,8 +208,8 @@ end
 S.mouseHelp = "Mouse: click entry  double-click / block: edit pattern  right-click: order menu  wheel: scroll  knobs: drag (Shift fine)  GENRE: click"
 
 S.help = {
-  "Order: D-pad move   hold A+D-pad: pattern number   tap A: edit pattern   Y: new   X: clone   A+B: delete   L2/R2: move entry   B: back",
-  "L1/R1: order list / settings   Settings: D-pad choose, A: edit mode (up/down change, left/right next, B leaves), GENRE: A = list   START: play",
+  "Order: D-pad move   hold A+D-pad: pattern number   tap A: edit pattern   Y: menu (new, play...)   X: clone   A+B: delete   L2/R2: move entry   B: back",
+  "L1/R1: order list / settings   Settings: left/right choose, up/down change (hold A: bigger), A: switch, GENRE: A = list   Y: menu   START: play",
 }
 
 -- knob ranges and panel labels for SETTINGS 1..6 (7 is the swap switch, 8 the genre)
@@ -479,5 +475,8 @@ function S.drawBig()
   elseif S.col == 2 then drawSettingsBig()
   else drawOrderBig() end
 end
+
+-- MENU / tap Y: the order entry menu
+function S.openMenu() orderMenu() end
 
 return S

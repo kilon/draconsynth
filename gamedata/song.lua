@@ -23,9 +23,12 @@ end
 Song.WAVES = { "square", "pulse25", "pulse12", "saw", "tri", "sine", "noise", "sample", "multi" }
 
 -- oscillator modules: every layer has one
-Song.MODULES = { "va", "wt", "add", "fm", "sample" }
-Song.MODULE_LABEL = { va = "VA", wt = "WAVETABLE", add = "ADDITIVE", fm = "FM", sample = "SAMPLE" }
-Song.MODULE_SHORT = { va = "VA", wt = "WT", add = "ADD", fm = "FM", sample = "SMP" }
+Song.MODULES = { "va", "wt", "add", "fm", "sample", "gran" }
+Song.MODULE_LABEL = { va = "VA", wt = "WAVETABLE", add = "ADDITIVE", fm = "FM", sample = "SAMPLE", gran = "GRANULAR" }
+-- GRANULAR: grain window shapes (smooth = hann-like (4x(1-x))^2, tri, square = flat with short edges)
+Song.GRAIN_WINDOWS = { "smooth", "tri", "square" }
+Song.MAX_GRAINS = 16
+Song.MODULE_SHORT = { va = "VA", wt = "WT", add = "ADD", fm = "FM", sample = "SMP", gran = "GRN" }
 Song.VA_WAVES = { "square", "pulse25", "pulse12", "saw", "tri", "sine", "noise", "draw" }
 -- "draw": the oscillator's own wave, o.table = DRAW_N points in -1..1 (drawn on the instrument screen)
 Song.DRAW_N = 64
@@ -352,6 +355,9 @@ function Song.newInstrument(wave, name)
     root = 48,        -- note that plays a single sample at its original pitch (C-4)
     multi = nil,      -- .sfz or .sf2 file inside samples/
     preset = 1,       -- preset number for .sf2 files
+    -- GRANULAR (plays grains of `sample`): position / spray (% of the sample), grain size ms, density grains/s,
+    -- pitch jitter cents, scan speed % (100 = moves through the sample at its own speed), reverse chance %, window
+    grPos = 30, grSpray = 10, grSize = 80, grDens = 30, grJit = 0, grScan = 0, grRev = 0, grWin = "smooth",
     vol = 48,         -- 0..64
     a = 2,            -- attack ms
     d = 200,          -- decay ms
@@ -387,7 +393,7 @@ end
 ------------------------------------------------------------------ layers
 Song.MAX_LAYERS = 4          -- layer 1 + 3 (more layers cost too much CPU on the Brick)
 Song.OLD_MAX_LAYERS = 16     -- songs from before v0.4 could have 16: layers 5..16 are dropped when they load
-Song.SOUND_FIELDS = { "osc", "oscs", "wt", "wtPos", "wtScan", "wtScanMs", "wtScanMode", "partials", "fmOps", "fmMx", "fmOut",
+Song.SOUND_FIELDS = { "osc", "oscs", "wt", "wtPos", "wtScan", "wtScanMs", "wtScanMode", "grPos", "grSpray", "grSize", "grDens", "grJit", "grScan", "grRev", "grWin", "partials", "fmOps", "fmMx", "fmOut",
   "wave", "sample", "loop", "root", "multi", "preset", "vol", "a", "d", "s", "r",
   "sweep", "sweepMs", "detune", "pan", "loopStart", "loopEnd",
   "cut", "res", "fa", "fd", "fs", "fr", "fenv", "pa", "pd", "ps", "pr", "penv", "ma", "md", "ms", "mr", "menv", "mdest",
@@ -571,7 +577,7 @@ local function q(v)
   return tostring(v)
 end
 
-local INS_FIELDS = { "name", "osc", "oscs", "wt", "wtPos", "wtScan", "wtScanMs", "wtScanMode", "partials", "fmOps", "fmMx", "fmOut", "wave", "sample", "loop", "root", "multi", "preset", "vol", "a", "d", "s", "r", "sweep", "sweepMs", "detune", "pan",
+local INS_FIELDS = { "name", "osc", "oscs", "wt", "wtPos", "wtScan", "wtScanMs", "wtScanMode", "grPos", "grSpray", "grSize", "grDens", "grJit", "grScan", "grRev", "grWin", "partials", "fmOps", "fmMx", "fmOut", "wave", "sample", "loop", "root", "multi", "preset", "vol", "a", "d", "s", "r", "sweep", "sweepMs", "detune", "pan",
   "loopStart", "loopEnd",
   "cut", "res", "fa", "fd", "fs", "fr", "fenv", "pa", "pd", "ps", "pr", "penv", "ma", "md", "ms", "mr", "menv", "mdest",
   "ftype", "fmodel", "drive", "ktrack", "fon", "lfos", "mx", "afx",
@@ -727,6 +733,14 @@ local function readLayer(src, it)
   it.root    = clamp(src.root, 0, Song.MAX_NOTE, 48)
   it.multi   = type(src.multi) == "string" and src.multi or nil
   it.preset  = clamp(src.preset, 1, 999, 1)
+  it.grPos   = clamp(src.grPos, 0, 100, 30)
+  it.grSpray = clamp(src.grSpray, 0, 100, 10)
+  it.grSize  = clamp(src.grSize, 5, 1000, 80)
+  it.grDens  = clamp(src.grDens, 1, 200, 30)
+  it.grJit   = clamp(src.grJit, 0, 1200, 0)
+  it.grScan  = clamp(src.grScan, -200, 200, 0)
+  it.grRev   = clamp(src.grRev, 0, 100, 0)
+  it.grWin   = (src.grWin == "tri" or src.grWin == "square") and src.grWin or "smooth"
   it.vol     = clamp(src.vol, 0, 64, 48)
   it.a       = clamp(src.a, 0, 5000, 2)
   it.d       = clamp(src.d, 0, 5000, 200)

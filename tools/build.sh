@@ -151,10 +151,10 @@ unzip -tq "$DIST/DraconSynth-$V.love" >/dev/null
 unzip -tq "$DIST/DraconSynth-$V-Windows.zip" >/dev/null
 unzip -tq "$DIST/DraconSynth-$V-PortMaster.zip" >/dev/null
 tar tzf "$DIST/DraconSynth-$V-Linux.tar.gz" >/dev/null
-unzip -l "$DIST/DraconSynth-$V.love" | grep -q " main.lua$" || { echo "main.lua missing from .love"; exit 1; }
 # every package carries the native DSP core for its platform (the game falls back to the slow Lua engine without it)
 # (listings go to a variable first: grep -q would stop reading early and pipefail would count that as a failure)
 has() { local list; list="$($1 "$2")"; grep "$3" <<< "$list" > /dev/null || { echo "$4"; exit 1; }; }
+has "unzip -l" "$DIST/DraconSynth-$V.love" " main.lua$" "main.lua missing from .love"
 has "unzip -l" "$DIST/DraconSynth-$V-PortMaster.zip" "gamedata/native/libdscore-linux-arm64.so$" "ARM64 core missing from PortMaster zip"
 has "unzip -l" "$DIST/DraconSynth-$V-Windows.zip" "DraconSynth/dscore-windows-x64.dll$" "Windows core missing"
 has "tar tzf" "$DIST/DraconSynth-$V-Linux.tar.gz" "gamedata/native/libdscore-linux-x64.so$" "Linux core missing"

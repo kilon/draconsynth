@@ -10,6 +10,7 @@ local W = require("widgets")
 local Engine = require("engine")
 local Synth = require("synth")
 local Presets = require("presets")
+local SE = require("sampedit")
 
 local I = {}
 local floor, min, max, abs = math.floor, math.min, math.max, math.abs
@@ -33,6 +34,8 @@ local function baseName(f) return ((f:match("([^/]+)$") or f):gsub("%.%w+$", "")
 -- single samples: top level of samples/ and folders that are not multi-sample folders
 local function sampleList()
   return A.listFiles("samples", A.SAMPLE_EXT, 2, function(dir)
+    -- folders of a multi-sample are skipped, except recorded/ and edited/ (their takes are in sub-folders)
+    if dir == "samples/recorded" or dir == "samples/edited" then return false end
     for _, n in ipairs(love.filesystem.getDirectoryItems(dir)) do
       if n:lower():match("%.sfz$") or n:lower():match("%.sf2$") then return true end
     end
@@ -304,6 +307,26 @@ field("multi", "multi", { label = "Multi-sample (SFZ/SF2)", short = "MULTI", kin
 field("preset", "preset", { label = "SF2 preset", short = "PRESET", kind = "preset" })
 field("root", "root", { label = "Root note", short = "ROOT", kind = "note", lo = 0, hi = Song.MAX_NOTE })
 field("loop", "loop", { label = "Force loop", short = "LOOP", kind = "bool" })
+def("srec", { label = "Record a sample (A: microphone / resample)", short = "RECORD", kind = "open", ui = true,
+  get = function() return "A: REC" end, set = function() end,
+  open = function() I.record((cur().osc == "sample" and cur().wave == "multi") and "multi" or "single") end })
+def("sedit", { label = "Edit the sample on the CRT (A)", short = "EDIT", kind = "open", ui = true,
+  get = function() return "A: EDIT" end, set = function() end, open = function() I.editSample() end })
+
+-- GRANULAR (the sample is the source)
+local function pct(v) return floor(v + 0.5) .. "%" end
+field("grPos", "grPos", { label = "Grain position", short = "POSITION", lo = 0, hi = 100, step = 1, big = 10, fmt = pct })
+field("grSpray", "grSpray", { label = "Position spray (random)", short = "SPRAY", lo = 0, hi = 100, step = 1, big = 10, fmt = pct })
+field("grSize", "grSize", { label = "Grain size", short = "SIZE", lo = 5, hi = 1000, step = 5, big = 50, curve = 2, fmt = ms })
+field("grDens", "grDens", { label = "Density (grains per second)", short = "DENSITY", lo = 1, hi = 200, step = 1, big = 10, curve = 2,
+  fmt = function(v) return v .. "/s" end })
+field("grJit", "grJit", { label = "Pitch jitter (cents)", short = "JITTER", lo = 0, hi = 1200, step = 5, big = 100, curve = 2,
+  fmt = function(v) return v .. "c" end })
+field("grScan", "grScan", { label = "Scan speed (moves the position)", short = "SCAN", lo = -200, hi = 200, step = 1, big = 10,
+  bipolar = true, fmt = function(v) return signed(v, "%") end })
+field("grRev", "grRev", { label = "Reverse grains (chance)", short = "REVERSE", lo = 0, hi = 100, step = 1, big = 10, fmt = pct })
+field("grWin", "grWin", { label = "Grain window", short = "WINDOW", kind = "enum", opts = Song.GRAIN_WINDOWS,
+  optLabel = function(v) return v:upper() end })
 
 -- common
 field("vol", "vol", { label = "Volume", short = "VOLUME", lo = 0, hi = 64, step = 1, big = 8 })
@@ -473,6 +496,9 @@ function I.params(it)
       mp = { "smode", it.wave == "multi" and "multi" or "sample" }
       if it.wave == "multi" then mp[#mp + 1] = "preset" else mp[#mp + 1] = "root" end
       mp[#mp + 1] = "loop"
+      mp[#mp + 1] = "srec"; mp[#mp + 1] = "sedit"
+    elseif it.osc == "gran" then
+      mp = { "sample", "srec", "sedit", "root", "grPos", "grSpray", "grSize", "grDens", "grJit", "grScan", "grRev", "grWin" }
     end
     add(mp or {})
     add({ "vol", "detune", "pan", "sweep", "sweepMs" })
@@ -529,7 +555,7 @@ local function adjust(d, bigStep, id)
   local sgn = (d == "right" or d == 1) and 1 or -1
   local big = bigStep or A.held.a
   if p.kind == "layer" then selectLayer(I.layer + sgn); return end
-  if p.kind == "draw" then return end
+  if p.kind == "draw" or p.kind == "open" then return end
   if p.kind == "rack" then
     local idx = 1
     for i, id in ipairs(I.RACK) do if id == I.slot then idx = i end end
@@ -568,13 +594,14 @@ local function adjust(d, bigStep, id)
     for i, f in ipairs(list) do if f == it.sample then idx = i end end
     idx = (idx - 1 + sgn) % #list + 1
     change(function(L)
-      L.sample, L.wave, L.osc = list[idx], "sample", "sample"
+      L.sample = list[idx]
+      if L.osc ~= "gran" then L.wave, L.osc = "sample", "sample" end
       setName(L, baseName(list[idx]))
       if not A.engine:getSample(L.sample) then A.say("Could not load " .. L.sample) end
     end)
   elseif p.kind == "multi" then
     local list = multiList()
-    if #list == 0 then A.say("No .sfz or .sf2 files in samples/ (use the SAMPLER screen or copy them there)"); return end
+    if #list == 0 then A.say("No .sfz or .sf2 files in samples/ (use the AUTO SAMPLER screen, record takes, or copy them there)"); return end
     local idx = 0
     for i, f in ipairs(list) do if f == it.multi then idx = i end end
     idx = (idx - 1 + sgn) % #list + 1
@@ -639,6 +666,28 @@ end
 function I.dropdown(p)
   p = type(p) == "string" and P[p] or p
   if p.id == "wt" then I.tableMenu(); return end
+  if p.kind == "sample" or p.kind == "multi" then
+    -- the files in samples/ (and its folders: recorded/, edited/, imported modules)
+    local list = p.kind == "sample" and sampleList() or multiList()
+    if #list == 0 then A.say("No files in samples/ yet: RECORD one, or copy files there"); return end
+    local now = cur()[p.kind]
+    local items = {}
+    for _, f in ipairs(list) do
+      items[#items + 1] = { label = (f == now and "> " or "  ") .. f, fn = function()
+        change(function(L)
+          if p.kind == "sample" then
+            L.sample = f
+            if L.osc ~= "gran" then L.wave, L.osc = "sample", "sample" end
+            setName(L, baseName(f))
+            if not A.engine:getSample(f) then A.say("Could not load " .. f) end
+          else I.assignMulti(L, f) end
+        end)
+      end }
+    end
+    A.openMenu((p.kind == "sample" and "SAMPLE FILE" or "MULTI-SAMPLE") .. string.format("   (layer %d)", I.layer), items)
+    for i, f in ipairs(list) do if f == now then A.menu.sel = i end end
+    return
+  end
   local o = optsOf(p)
   local items = {}
   local now = (p.kind == "enum") and p.get(cur()) or nil
@@ -732,16 +781,15 @@ end
 ------------------------------------------------------------------ input
 
 function I.press(b)
+  if SE.active() and SE.press(b) then return end
   if b == "x" then A.engine:previewOn(A.ins, I.PREVIEW_NOTE); return end
   if I.pen then
-    if b == "a" then A.edit(); I.penWrite()
-    elseif b == "y" then I.drawMenu() end
+    if b == "a" then A.edit(); I.penWrite() end
     return
   end
   if b == "l1" then A.ins = (A.ins - 2) % Song.MAX_INS + 1
   elseif b == "r1" then A.ins = A.ins % Song.MAX_INS + 1
   elseif b == "l2" or b == "r2" then selectLayer(I.layer + (b == "l2" and -1 or 1))
-  elseif b == "y" then A.engine:previewOn(A.ins, A.last.note)
   elseif b == "start" then A.toggleSong()
   elseif b == "a" then A.aUsed = false
   elseif b == "b" then
@@ -751,12 +799,26 @@ function I.press(b)
   end
 end
 
+-- the recorder and the sample editor (sampedit.lua) for the edited layer
+function I.record(mode)
+  local L = cur(true)
+  if L.osc ~= "sample" and L.osc ~= "gran" then A.say("Recording is for SAMPLE and GRANULAR layers (MODULE)"); return end
+  I.editing = false
+  SE.openRec(A.ins, I.layer, mode)
+end
+function I.editSample()
+  I.editing = false
+  SE.open(A.ins, I.layer)
+end
+I.SE = SE
+
 function I.copy()
   A.insClip = Song.copyInstrument(A.song.instruments[A.ins])
   A.say("Instrument copied   (MENU: paste instrument)")
 end
 
 function I.release(b)
+  if SE.active() and SE.release(b) then return end
   if b == "x" then A.engine:previewOff(); return end
   if I.pen then
     if b == "b" then I.closeDraw() end
@@ -769,17 +831,17 @@ function I.release(b)
       else A.goScreen("pattern") end
     end
   elseif b == "a" and not A.aUsed then
-    -- tap A: a list opens its drop-down, a switch toggles, a knob / value goes into edit mode
+    -- tap A: a list opens its drop-down, a switch toggles, DRAW / RECORD / EDIT open (values: up/down)
     local p = P[I.sel]
-    if p and p.kind == "patch" then
-      if I.editing then I.categoryMenu() else I.setEditing(true) end
+    if p and p.kind == "patch" then I.categoryMenu()
     elseif p and p.kind == "draw" then I.openDraw()
-    elseif p and p.kind == "rack" then
-      if I.editing then I.slotMenu(I.slot) else I.setEditing(true) end
+    elseif p and p.kind == "open" then p.open()
+    elseif p and p.kind == "rack" then I.slotMenu(I.slot)
     elseif p and (p.kind == "enum" or p.kind == "action") then I.dropdown(p)
     elseif p and p.kind == "bool" then adjust("right")
     elseif p and p.kind == "tab" then adjust("right")
-    elseif p and not I.editing then I.setEditing(true) end
+    elseif p and (p.kind == "sample" or p.kind == "multi") then I.dropdown(p)
+    elseif p and p.kind == "preset" then adjust("right") end
   end
 end
 
@@ -952,9 +1014,11 @@ end
 I.PREVIEW_NOTE = 36
 
 function I.dir(d)
+  if SE.active() and SE.dir(d) then return end
   if I.pen then I.drawDir(d); return end
   -- holding Y plays the preview note: the D-pad walks the piano (left/right = semitone, up/down = octave)
   if A.held.y then
+    A.yUsed = true          -- Y + D-pad plays; Y alone opens the menu
     I.previewStep((d == "left" and -1) or (d == "right" and 1) or (d == "up" and 12) or -12)
     return
   end
@@ -965,8 +1029,8 @@ function I.dir(d)
     return
   end
   local it = cur()
-  -- left/right: previous / next control; up/down: change the value in edit mode, else previous / next control
-  if not I.editing and (d == "up" or d == "down") then d = d == "up" and "left" or "right" end
+  -- left/right: previous / next control; up/down: change its value (no edit mode). Lists that read top to
+  -- bottom (preset browser, rack slots, drop-downs, files) go up = previous, down = next; values go up = more.
   if d == "left" or d == "right" then
     local list = I.params(it)
     local idx = 1
@@ -975,7 +1039,15 @@ function I.dir(d)
     I.sel = list[idx]
     I.followBrowse()
   else
-    adjust(d == "up" and "right" or "left"); if A.held.a then A.aUsed = true end
+    local p = P[I.sel]
+    local up = d == "up"
+    local k = p and p.kind
+    local numeric = k == "enum" and type((optsOf(p) or {})[1]) == "number"     -- e.g. FM ratios: up = more
+    if not numeric and (k == "patch" or k == "rack" or k == "enum" or k == "action" or k == "sample" or k == "multi"
+      or k == "preset") then
+      up = not up
+    end
+    adjust(up and "right" or "left"); if A.held.a then A.aUsed = true end
   end
 end
 
@@ -1085,8 +1157,18 @@ local function userMenu()
 end
 
 function I.openMenu()
+  if SE.active() then SE.menu(); return end
+  if I.pen then I.drawMenu(); return end
   local ins = A.song.instruments[A.ins]
   local items = {}
+  local L = cur()
+  if L.osc == "sample" or L.osc == "gran" then
+    items[#items + 1] = { label = "Record a sample (microphone / resample)...", fn = function() I.record("single") end }
+    if L.osc == "sample" then
+      items[#items + 1] = { label = "Record a take into a multi-sample...", fn = function() I.record("multi") end }
+    end
+    items[#items + 1] = { label = "Edit the sample (CRT sample editor)", fn = I.editSample }
+  end
   -- developer mode: save the edited sound over the factory preset it came from
   if A.isDev() then
     local fi
@@ -1647,15 +1729,17 @@ end
 I.mouseHelp = "Mouse: click a rack slot (empty: load), drag FX tiles to re-order, drag knobs/points/cells, right-click: menu (knobs: modulate), drag the green ring: amount, piano: play"
 
 I.help = {
-  "D-pad: choose control   A: edit mode (up/down change, left/right next control, B leaves) / open a list   B: back   A+B: reset   L1/R1: instrument   L2/R2: layer   hold Y: preview",
-  "PIANO: hold Y plays the marked key   Y + left/right: semitone   Y + up/down: octave",
-  "PRESET (top control): A, then up/down = previous/next preset, hold A + up/down = category, A again = categories   MENU: more",
-  "RACK: A, then up/down picks a slot (AUDIO: OSC > FILTER > FX1-6   MOD: LFO1-6, MATRIX), A again: load/change module   MENU: unload, move",
-  "Hold X: hear C-3   MENU: copy / paste instrument, presets, layers, modulation   SELECT+D-pad or the LED buttons: pages",
+  "left/right: previous/next control   up/down: change it (hold A: bigger steps)   A: open a list / toggle   B: back   A+B: reset   L1/R1: instrument   L2/R2: layer   Y: menu",
+  "PIANO: hold Y + left/right: semitone, Y + up/down: octave (plays the key)   hold X: hear C-3",
+  "PRESET (first control): up/down = previous/next preset, hold A + up/down = category, A = category list   MENU: more",
+  "RACK: up/down picks a slot (AUDIO: OSC > FILTER > FX1-6   MOD: LFO1-6, MATRIX), A: load/change its module   MENU: unload, move",
+  "Hold X: hear C-3   Y or MENU: copy / paste instrument, presets, layers, modulation, record, edit sample   SELECT+D-pad: pages",
+  "SAMPLE / GRANULAR: RECORD (A) = microphone or RESAMPLE, EDIT (A) = the sample editor on the CRT (markers, loop, process menu)",
   "VA: DRAW (A) = draw the wave on the CRT: D-pad moves the pen, A draws (hold A + D-pad = line), Y: wave tools, X: hear it, B: done",
   "ENVELOPE (CRT): tabs AMP / FILTER / PITCH / MOD, ATTACK DECAY SUSTAIN RELEASE + AMOUNT   MATRIX: ROW, COLUMN, SOURCE, DEST, AMOUNT",
   "MODULATION: MENU > Modulate (pick sources)   hold B + up/down: amount of the green ring   hold B + left/right: which source   menus: left/right = page",
 }
+I.HELP_MAIN = I.help
 
 ------------------------------------------------------------------ waveform helpers
 
@@ -2130,6 +2214,30 @@ local function drawFM(it)
   end
 end
 
+-- RECORD / EDIT buttons (SAMPLE and GRANULAR panels)
+local function recEditButtons(x, y)
+  W.ledButton(x, y, 120, 30, "RECORD", SE.rec ~= nil, { selected = I.sel == "srec" })
+  A.hit(x, y, 120, 30, { click = function(b) if b == 1 then I.sel = "srec"; P.srec.open() end end })
+  W.ledButton(x + 130, y, 150, 30, "EDIT SAMPLE", SE.on, { selected = I.sel == "sedit" })
+  A.hit(x + 130, y, 150, 30, { click = function(b) if b == 1 then I.sel = "sedit"; I.editSample() end end })
+end
+
+local function drawGranModule(it)
+  local lg = love.graphics
+  local C = A.COL
+  strip("sample", 274, 186, 398, it)
+  recEditButtons(274, 226)
+  knob("root", 640, 240, 15, it)
+  local ks = { "grPos", "grSpray", "grSize", "grDens", "grJit", "grScan", "grRev" }
+  for k, id in ipairs(ks) do
+    local col, row = (k - 1) % 4, floor((k - 1) / 4)
+    knob(id, 318 + col * 96, 310 + row * 74, 17, it)
+  end
+  strip("grWin", 274 + 3 * 96 - 30, 368, 150, it)
+  lg.setFont(A.small); lg.setColor(C.dim)
+  lg.print("Grains of the sample: POSITION + SPRAY pick where, SIZE + DENSITY how many, SCAN moves through it.", 280, 438)
+end
+
 local function drawSampleModule(it)
   local lg = love.graphics
   local C = A.COL
@@ -2147,8 +2255,9 @@ local function drawSampleModule(it)
   A.hit(380, 330, 70, 32, { click = function(b) if b == 1 then I.sel = "loop"; adjust("right", nil, "loop") end end })
   W.ledButton(470, 330, 200, 32, "HOLD: PREVIEW", A.engine.voices[Song.NUM_CH + 1].active, {})
   previewHit(470, 330, 200, 32)
+  recEditButtons(274, 378)
   lg.setFont(A.small); lg.setColor(C.dim)
-  lg.print("Files: dragonsynth/gamedata/samples   (SAMPLER screen downloads SFZ/SF2)", 280, 420)
+  lg.print("Files: dragonsynth/gamedata/samples   (AUTO SAMPLER screen downloads SFZ/SF2)", 280, 420)
   lg.print("Imported modules keep their samples in samples/<module>/", 280, 438)
 end
 
@@ -2223,6 +2332,8 @@ local function drawOscEditor(it)
     drawADD(it)
   elseif it.osc == "fm" then
     drawFM(it)
+  elseif it.osc == "gran" then
+    drawGranModule(it)
   else
     drawSampleModule(it)
   end
@@ -2848,7 +2959,7 @@ local function drawModuleCRT(it, mx, my, mw, mh)
   local p = P[I.sel]
   local zoneView = p.zone
   local title = (zoneView and "LAYER MAP") or (it.osc == "add" and "PARTIALS") or (it.osc == "fm" and "FM OPERATORS")
-    or (it.osc == "wt" and "WAVETABLE") or (it.osc == "sample" and (it.wave == "multi" and "KEY MAP" or "SAMPLE")) or "WAVEFORM"
+    or (it.osc == "wt" and "WAVETABLE") or (it.osc == "sample" and (it.wave == "multi" and "KEY MAP" or "SAMPLE")) or (it.osc == "gran" and "GRAINS") or "WAVEFORM"
   local fmNodes, fbw, fbh
   local cw, ch = mw or (310 + A.extraW()), mh or (A.H - 50 - 74 - 460)
   mx, my = mx or 694, my or 460
@@ -2919,6 +3030,47 @@ local function drawModuleCRT(it, mx, my, mw, mh)
         W.crtText(string.format("%d REGIONS  KEY ->  VEL ^", #m.regions), 8, 4, col, 0.9)
       else
         W.crtText("NO MULTI-SAMPLE LOADED", 8, mid - 8, col)
+      end
+    elseif it.osc == "gran" then
+      local smp = A.engine:getSample(it.sample)
+      if smp then
+        local pts = {}
+        local wy, wh = 24, h - 40
+        for k = 0, w - 1, 2 do
+          local a = smp.data[floor(k / w * (smp.len - 1)) + 1] or 0
+          pts[#pts + 1] = k; pts[#pts + 1] = wy + wh / 2 - a * wh * 0.45
+        end
+        W.glowLine(pts, col, 0.55)
+        -- position and spray zone
+        local pos = it.grPos / 100 * w
+        local sp = it.grSpray / 100 * w * 0.5
+        lg.setColor(col[1], col[2], col[3], 0.14); lg.rectangle("fill", pos - sp, wy, sp * 2, wh)
+        lg.setColor(1, 1, 1, 0.7); lg.line(pos, wy, pos, wy + wh)
+        -- the grains playing now (voices of this layer)
+        local n = 0
+        local function grains(v)
+          if not (v and v.active and v.ins == it and v.c and v.smp) then return end
+          local c = v.c
+          local len = v.smp.len
+          for j = 1, Song.MAX_GRAINS do
+            local gl = c.gLen[j]
+            if gl > 0 then
+              n = n + 1
+              local x = (c.gPos[j] - 1) / max(1, len - 1) * w
+              local a = 1 - math.abs(2 * c.gAge[j] / gl - 1)
+              lg.setColor(1, 0.85, 0.3, 0.25 + 0.75 * a)
+              lg.circle("fill", x, wy + wh / 2 + ((j * 37) % 60 - 30) * wh / 80, 2 + 3 * a)
+            end
+          end
+        end
+        for _, v in ipairs(A.engine.voices) do
+          grains(v)
+          if v.sub then for _, sv in ipairs(v.sub) do grains(sv) end end
+        end
+        W.crtText(string.format("%s   POS %d%%  SPRAY %d%%  %s  %d/s%s", baseName(it.sample), it.grPos, it.grSpray,
+          ms(it.grSize), it.grDens, n > 0 and ("   " .. n .. " GRAINS") or ""), 8, 4, col, 0.9)
+      else
+        W.crtText("NO SAMPLE: RECORD ONE OR PICK A FILE", 8, mid - 8, col)
       end
     elseif it.osc == "sample" then
       local smp = A.engine:getSample(it.sample)
@@ -3115,6 +3267,7 @@ drawPiano = function(it)
 end
 
 function I.draw()
+  I.help = SE.active() and (SE.rec and SE.REC_HELP or SE.HELP) or I.HELP_MAIN
   if I.auditionUntil and love.timer.getTime() > I.auditionUntil then
     I.auditionUntil = nil
     if not A.held.y then A.engine:previewOff() end
@@ -3137,6 +3290,12 @@ function I.draw()
   drawEnvCRT(it)
   drawModuleCRT(it)
   drawPiano(it)
+  if SE.active() then
+    -- the sample editor / recorder covers the rack and editor panels (and blocks their clicks)
+    local x, y, w, h = 262, 146, A.W - 272, A.H - 156
+    A.hit(x, y, w, h, {})
+    SE.draw(x, y, w, h)
+  end
 end
 
 ------------------------------------------------------------------ Brick layout
@@ -3268,6 +3427,7 @@ local function textCell(id, x, y, w, it)
       elseif p.kind == "patch" then I.categoryMenu()
       elseif p.kind == "rack" then I.slotMenu(I.slot)
       elseif p.kind == "draw" then I.openDraw()
+      elseif p.kind == "open" then p.open()
       else adjust("right") end
     end,
     wheel = function(dy) I.sel = id; adjust(dy > 0 and "right" or "left") end,
@@ -3275,6 +3435,7 @@ local function textCell(id, x, y, w, it)
 end
 
 local function prepare()
+  I.help = SE.active() and (SE.rec and SE.REC_HELP or SE.HELP) or I.HELP_MAIN
   if I.auditionUntil and love.timer.getTime() > I.auditionUntil then
     I.auditionUntil = nil
     if not A.held.y then A.engine:previewOff() end
@@ -3304,6 +3465,10 @@ function I.drawBig()
     (Song.MODULE_LABEL and Song.MODULE_LABEL[it.osc]) or (it.osc or ""):upper())
   while #t > 1 and A.small:getWidth(t) > A.W - 24 do t = t:sub(1, -2) end
   lg.print(t, 12, 6)
+  if SE.active() then
+    SE.draw(10, BIG_TOP + 2, A.W - 20, A.H - BIG_TOP - 10)
+    return
+  end
   if I.pen then
     -- drawing a wave: the waveform CRT takes the whole page
     drawModuleCRT(it, 10, BIG_TOP + 2, A.W - 20, A.H - BIG_TOP - 10)

@@ -25,10 +25,11 @@ It started as "BrickTracker" and was renamed.
 | big.lua | the Brick layout (2x): compact header/footer, SCREEN and PAGE drop-downs, SELECT + D-pad page navigation |
 | app.lua | shared state, brown theme colours, undo/redo (whole-song snapshot per button press), file IO, popup menu, sample/SF2 loading |
 | native.lua | loads the native DSP core (gamedata/native/libdscore-linux-x64.so, -linux-arm64.so, dscore-windows-x64.dll) via FFI: cdef of the structs (must match native/dscore.c; checked with ds_sizes), library search (source dir, next to a fused exe, or extracted from a .love to the save dir), DRACONSYNTH_LUA_ENGINE=1 forces Lua |
-| engine.lua | voices per oscillator module (VA x6, WT, ADD, FM 8 operators + operator matrix, SAMPLE/multi), per-voice SVF filter + filter/pitch/mod envelopes, ST3-style sequencer and effects, track mixer (biquad low-pass, pan, delay send), master ping-pong delay |
+| engine.lua | voices per oscillator module (VA x6, WT, ADD, FM 8 operators + operator matrix, SAMPLE/multi, GRANULAR), per-voice SVF filter + filter/pitch/mod envelopes, ST3-style sequencer and effects, track mixer (biquad low-pass, pan, delay send), master ping-pong delay |
 | song.lua | data model, save/load (.dsy = Lua table text; old .btk loads too) |
 | multisample.lua | SFZ parser/loader, SoundFont 2 parser, preset to regions |
 | scr_pattern.lua | pattern editor, block select (hold B + d-pad), block menu (tap X) with transport and track banks |
+| kbd.lua | note preview keyboard (pattern/roll menu first entry): main.lua hands every button to Kbd.press/release while Kbd.on; white = LEFT DOWN RIGHT UP Y B A X, black = A + LEFT DOWN RIGHT UP Y, L1/R1 octave |
 | roll.lua | piano roll of one track (pattern MENU > Piano roll): Roll.on routes the pattern screen's input/drawing here |
 | modimport.lua | MOD / S3M / XM / IT / MPTM import |
 | scr_song.lua | order list + pattern matrix, song settings |
@@ -43,7 +44,8 @@ It started as "BrickTracker" and was renamed.
 | presets_synthwave.lua | the 120 synthwave presets (SW BASS / LEAD / PAD / ARP / KEYS / DRUMS, 20 each) |
 | scr_mixer.lua | 8 track strips + master |
 | scr_monitor.lua | system monitor: green CRT CPU + MEMORY, green CRT STORAGE, colour scope + spectrum CRT |
-| scr_sampler.lua | Wi-Fi autosampler control, library download |
+| scr_sampler.lua | AUTO SAMPLER screen: Wi-Fi autosampler control, library download |
+| sampedit.lua | microphone / resample recorder and the CRT sample editor (SAMPLE and GRANULAR layers) |
 | netthread.lua | HTTP requests in a love.thread (LuaSocket) |
 | json.lua, wav.lua | helpers |
 | hdr_dragon_l.png, hdr_dragon_r.png, hdr_title.png, icon.png | header art (2x size, drawn at 0.5), window icon (dragon head); dragonsynth.png in the repo root is the desktop/menu icon |
@@ -55,14 +57,16 @@ companion/dragon_sampler.py runs on the computer:
 - `--simulate` runs a fake synth for testing.
 
 ## Main decisions
-- **Pad scheme (Dec 2026, user's rule):** A = action (select, open a list, toggle, start edit mode), B = back
-  (leave edit mode / selection / pen / roll first, else to the pattern screen), A+B = clear/reset/delete.
-  Screens with controls have `editing` (A.ctlEdit makes W.knob/fader/ledButton blink): outside edit mode the
-  D-pad only moves between controls; in edit mode up/down change the value, left/right go to the next control.
-  Pattern: left/right walk the fields and wrap to the next row (L1/R1 = track), tap A = edit mode, hold X =
-  hear the row, A on the effect letter = effect list (P.fxMenu), MENU has Piano roll and Exit. Hold-B + D-pad stays
-  a modifier. The Brick's LED buttons: leftstick/rightstick or the first two raw joystick buttons outside the
-  SDL mapping = "pageprev"/"pagenext" (Big.stepPage); main.lua logs raw buttons once.
+- **Pad scheme (Dec 2026, user's rules):** A = action (open a list, toggle, open DRAW/RECORD/EDIT), B = back
+  (selection / pen / roll / sample editor first, else to the pattern screen), A+B = clear/reset/delete, hold X =
+  hear (pattern row, instrument C-3), tap Y = the screen's pop-up menu (= MENU; main.lua opens `openMenu` on Y
+  release unless A.yUsed: Y + D-pad is a modifier, e.g. the instrument piano). Instrument, mixer, song settings,
+  auto sampler: NO edit mode any more - left/right = previous/next control, up/down = change it (drop-downs step
+  their options; the preset browser and the rack slot go up = previous). Only the pattern keeps edit mode
+  (P.editing, blinking cursor): left/right walk the fields and wrap rows, A on the effect letter = effect list.
+  **Brick face buttons:** SDL names them by Xbox position, the Brick prints Nintendo labels, so A.padSwapped() =
+  settings.swap XOR A.onBrick swaps a<->b, x<->y. Raw joystick buttons outside the SDL mapping are the Brick's
+  VOLUME keys: never map them (they are only logged); LED buttons: leftstick/rightstick if they come that way.
 - **No audio glitches from edits:** A.edit's undo snapshot (Song.serialize, ~150 ms on the Brick) is made in the
   background while the song plays (A.snapStep, a coroutine, ~3 ms a frame); edits close together while playing join
   one undo step; A.audioCushion fills all 8 audio slots (normally 4 queued) before a slow step (undo/redo).
@@ -87,7 +91,20 @@ companion/dragon_sampler.py runs on the computer:
   written as WAVs to samples/<module>/. Add a format = add a reader to Import.FORMATS (+ Import.detect).
   tests/make_modules.py writes test modules (checked with libopenmpt's openmpt123 when installed).
 - Effects: A B C D E F G H J K Q R S T X Z (K cut, Q delay, R retrigger, S sample offset, Z track filter cutoff).
-- The Brick can't do MIDI or audio input, so the computer does the sampling and the Brick controls it over Wi-Fi.
+- The Brick can't do MIDI, so the computer does the auto sampling (AUTO SAMPLER screen, id "sampler") over Wi-Fi.
+- **Microphone (Brick):** the built-in codec records only with MIC1 boost on (else ALSA I/O errors), as GrainBrick does:
+  `amixer -c 0 sset "ADCL Input MIC1 Boost" on; "MIC1 gain volume" 31; "ADC volume" 160,160`, then
+  `arecord -D hw:0,0 -f S16_LE -r 48000 -c 1`. Never test with pw-record/parecord over SSH: PipeWire then keeps
+  the capture PCM open ("busy") until `/etc/init.d/S06audio restart`. Desktop: love.audio.getRecordingDevices.
+- **sampedit.lua (SE):** recorder (MIC via arecord file read each frame / OpenAL, RESAMPLE via A.tap called in
+  fillAudio) + CRT sample editor (markers s/e/ls/le, zoom, process menu P.*, own audio undo stack). Writes WAVs
+  with Wav.encodeMono; never changes originals (copy to samples/edited/; multis converted to our SFZ on open,
+  SFZ regions carry `file`). Recorded multis: samples/recorded/multi_<date>.sfz, zones from the roots (SE.zoneTakes).
+- **GRANULAR module** (osc "gran", C osc 6): grains of L.sample, Song.MAX_GRAINS 16 per voice (gPos/gInc/gAge/gLen
+  1-based, gT, gScan in ds_voice), window (4x(1-x))^2 / tri / square, position + WT-pos modulation (dv[8], mdest
+  wtpos). engine.lua grainBlock and dscore.c grainBlock must stay step-for-step identical (random call order).
+- Start-up: love.load loads the screen modules behind a loading screen (bootProgress draws + presents a frame per
+  step; on the Brick each step's time goes to log.txt).
 - Downloaded instruments go into the first "Empty" instrument slot.
 - Mouse (desktop): screens register click regions while drawing with `A.hit(x, y, w, h, {click, wheel, drag, up, hover})`; the last one drawn wins. `A.arrows` draws `<` `>` buttons only after the mouse has been used (`A.mouseUsed`), so the Brick's screen looks unchanged. Each screen has a `mouseHelp` footer line.
 - transport.lua: transport bar (header, second line) and keyboard note entry while `A.record` is on (pattern screen only; keys matched by scancode so any layout works). main.lua sends every key to `Transport.keypressed` first.

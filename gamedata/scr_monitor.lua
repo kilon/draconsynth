@@ -426,7 +426,6 @@ function M.setPage(i) M.page = max(1, min(#PAGES, i)) end
 function M.press(b)
   if b == "b" then A.goScreen("pattern")
   elseif b == "start" then A.toggleSong()
-  elseif b == "y" then A.togglePattern()
   elseif b == "l1" then M.setPage((M.page - 2) % #PAGES + 1)
   elseif b == "r1" then M.setPage(M.page % #PAGES + 1) end
 end
@@ -437,7 +436,7 @@ function M.dir(d)
 end
 
 M.help = {
-  "Left/right or L1/R1: page (SCOPE + SPECTRUM, CPU + MEMORY, STORAGE)   START: play song   Y: play pattern   B: back",
+  "Left/right or L1/R1: page (SCOPE + SPECTRUM, CPU + MEMORY, STORAGE)   START: play song   Y: menu   B: back",
   "Audio engine = the time the synth takes to mix the sound (100% = it only just keeps up). System = all programs",
 }
 M.mouseHelp = "Mouse: click the page buttons above the monitor; the numbers update every second, folder sizes every 10 seconds"
@@ -462,6 +461,18 @@ function M.drawBig()
   if M.page == 1 then drawScope(4, 2, w, h)
   elseif M.page == 2 then drawCpuMem(4, 2, w, h)
   else drawStorage(4, 2, w, h) end
+end
+
+-- MENU / tap Y
+function M.openMenu()
+  A.openMenu("MONITOR", {
+    { label = (A.engine.playing and "Stop" or "Play song"), fn = function() A.toggleSong() end },
+    { label = "Play / stop the pattern (loop)", fn = function() A.togglePattern() end },
+    { label = "Reset the CPU peak", fn = function() A.cpuReset(); A.say("CPU peak reset") end },
+    { label = "Page: SCOPE + SPECTRUM", fn = function() M.setPage(1) end },
+    { label = "Page: CPU + MEMORY", fn = function() M.setPage(2) end },
+    { label = "Page: STORAGE", fn = function() M.setPage(3) end },
+  })
 end
 
 return M

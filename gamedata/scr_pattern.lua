@@ -254,9 +254,11 @@ function P.openMenu()
   local selTxt = A.sel and "selection" or ("track " .. A.ch)
   local T = require("transport")
   A.openMenu("PATTERN  -  " .. selTxt, {
+    { label = "Note keyboard (play notes with the buttons)", fn = function() require("kbd").open() end },
     { label = "Piano roll (track " .. A.ch .. ")", fn = function() require("roll").open() end },
     { label = (A.engine.playing and "Pause" or (A.paused and "Resume" or "Play song")), fn = function()
       if A.engine.playing or A.paused then T.pause() else T.play() end end },
+    { label = "Play / stop this pattern (loop)", fn = function() A.togglePattern() end },
     { label = "Stop (twice: back to the start)", fn = T.stop },
     { label = "Rewind (previous order entry)", fn = T.rewind },
     { label = "Forward (next order entry)", fn = T.forward },
@@ -515,7 +517,8 @@ function P.press(b)
     A.xUsed = false
     P.previewRow()
   elseif b == "y" then
-    if h.x then toggleMute(A.ch) else A.togglePattern() end
+    -- tap Y = the pattern menu (main.lua); X + Y = mute the track
+    if h.x then toggleMute(A.ch); A.yUsed, A.xUsed = true, true end
   elseif b == "start" then
     if h.x then toggleSolo(A.ch) else A.toggleSong() end
   elseif b == "l1" or b == "r1" then
@@ -597,7 +600,7 @@ end
 P.GRID_HELP = {
   "Left/right: next field (then next row)   up/down: row   tap A: EDIT MODE (blinking cursor)   B: back / leave   hold X: hear the row",
   "EDIT MODE: up/down change the value   left/right: next field   A: enter the last value   A on the effect letter: effect list   B: leave",
-  "Hold A+D-pad: quick edit   A+B: clear the field (note column: note off)   hold B+D-pad: select block   L1/R1: track   L2/R2: instrument   Y: play pattern   START: song",
+  "Hold A+D-pad: quick edit   A+B: clear the field (note column: note off)   hold B+D-pad: select block   L1/R1: track   L2/R2: instrument   Y: menu (play pattern, piano roll...)   X+Y: mute   START: song",
   "MENU: piano roll, block menu (copy, paste, transpose...), transport, undo/redo, exit   X+L2/R2: undo/redo   X+D-pad: page / pattern",
   "Brick: the two LED buttons under the screen = previous / next page (as SELECT+left/right)",
 }

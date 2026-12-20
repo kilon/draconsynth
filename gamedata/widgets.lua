@@ -188,6 +188,16 @@ function W.tab(x, y, w, h, label, active, small)
   local f = small and A.small or A.font
   lg.setFont(f)
   local tw = f:getWidth(label)
+  -- a long label (AUTO SAMPLER) falls back to the small font, then to two lines
+  if tw > w - 6 and not small then f = A.small; lg.setFont(f); tw = f:getWidth(label) end
+  if tw > w - 6 and label:find(" ") then
+    local a, b = label:match("^(%S+)%s+(.+)$")
+    lg.setColor(active and { 1, 0.95, 0.55 } or C.text)
+    local fh = f:getHeight()
+    lg.print(a, floor(x + w / 2 - f:getWidth(a) / 2), floor(y + h / 2 - fh + 1))
+    lg.print(b, floor(x + w / 2 - f:getWidth(b) / 2), floor(y + h / 2 - 1))
+    return
+  end
   lg.setColor(active and { 1, 0.95, 0.55 } or C.text)
   lg.print(label, floor(x + w / 2 - tw / 2), floor(y + h / 2 - f:getHeight() / 2))
 end

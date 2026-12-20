@@ -16,7 +16,7 @@ local A = {
   menu = nil,
   screens = {},
   SCREENS = { "pattern", "song", "instrument", "mixer", "sampler", "file", "monitor" },
-  TAB_NAMES = { pattern = "PATTERN", song = "SONG", instrument = "INSTR", mixer = "MIXER", sampler = "SAMPLER", file = "FILE",
+  TAB_NAMES = { pattern = "PATTERN", song = "SONG", instrument = "INSTR", mixer = "MIXER", sampler = "AUTO SAMPLER", file = "FILE",
     monitor = "MONITOR" },
 }
 
@@ -612,7 +612,7 @@ function A.menuPress(b)
     local it = m.items[m.sel]
     A.menu = nil
     if it and it.fn then it.fn() end
-  elseif b == "b" or b == "x" or b == "menu" then
+  elseif b == "b" or b == "x" or b == "y" or b == "menu" then
     A.menu = nil
   end
 end

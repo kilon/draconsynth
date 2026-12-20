@@ -413,27 +413,20 @@ function S.press(b)
   if b == "start" then A.toggleSong(); return end
   if S.col == 1 then
     if b == "a" then A.aUsed = false end
-    if b == "y" and ROWS[S.sel].action then ROWS[S.sel].action() end
   else
     if b == "a" then
       local it = S.library[S.libSel]
       if it and not S.download then S.startDownload(it) end
-    elseif b == "y" then
-      if S.connected then fetchLibrary(); A.say("Refreshing library") end
     end
   end
 end
 
--- edit mode (tap A on a setting): up/down change it, left/right next setting, B leaves it
+-- settings: left/right choose, up/down change (no edit mode); A runs a button; B = back
 S.editing = false
 function S.release(b)
   if b == "a" and S.col == 1 and not A.aUsed then
     local row = ROWS[S.sel]
-    if row.action then row.action()
-    elseif (row.change or row.adjust) and not S.editing then
-      S.editing = true
-      A.say("EDIT: up/down change (hold A = bigger)   left/right: next setting   B: leave edit mode")
-    end
+    if row.action then row.action() end       -- values change with up/down
   elseif b == "b" and not A.held.a then
     if S.editing then S.editing = false; A.say("Edit mode off")
     elseif S.col == 2 then S.col = 1
@@ -449,13 +442,12 @@ function S.dir(d)
     return
   end
   local row = ROWS[S.sel]
-  -- left/right: previous / next setting; up/down: change it in edit mode, else previous / next setting
-  -- the manual address (edit mode): up/down change the chosen number, hold A + left/right picks the number
-  if S.editing and row.adjust then
+  -- left/right: previous / next setting; up/down: change it
+  -- the manual address: up/down change the chosen number, hold A + left/right picks the number
+  if row.adjust then
     if d == "up" or d == "down" then row.adjust(d == "up" and 1 or -1); return end
     if A.held.a then row.change(d == "right" and 1 or -1); A.aUsed = true; return end
   end
-  if not S.editing and (d == "up" or d == "down") then d = d == "up" and "left" or "right" end
   if d == "left" then S.sel = (S.sel - 2) % #ROWS + 1
   elseif d == "right" then S.sel = S.sel % #ROWS + 1
   elseif row.change then
@@ -467,8 +459,8 @@ end
 S.mouseHelp = "Mouse: click a button to run it   < > or wheel: change (Shift: bigger)   IP: click a number, wheel changes it   library: double-click downloads"
 
 S.help = {
-  "D-pad: choose   A: run a button / edit mode on a setting (up/down change, left/right next, B leaves)   B: back   L1/R1: settings / library",
-  "Manual address: A, then up/down change the number, hold A + left/right picks the number   Library: up/down + A download, Y refresh",
+  "left/right: choose   up/down: change a setting (IP: hold A + left/right picks the number)   A: run a button   B: back   L1/R1: settings / library",
+  "Manual address: A, then up/down change the number, hold A + left/right picks the number   Library: up/down + A download   Y: menu (refresh, test, start)",
 }
 
 ------------------------------------------------------------------ draw
@@ -490,7 +482,7 @@ end
 local function drawSettings()
   local lg = love.graphics
   local C = A.COL
-  W.panel(14, 76, 556, A.H - 136, "AUTOSAMPLER  -  hardware synth -> multi-sample")
+  W.panel(14, 76, 556, A.H - 136, "AUTO SAMPLER  -  hardware synth -> multi-sample")
   if S.col == 1 then lg.setColor(C.accent[1], C.accent[2], C.accent[3], 0.7); lg.rectangle("line", 12.5, 74.5, 559, A.H - 133, 5, 5) end
   local rh = 29
   local n = 0
@@ -622,7 +614,7 @@ local function drawLibrary(x, y, w, h)
   S.libFirst = max(1, min(S.libFirst, #S.library - nVis + 1))
   local first = S.libFirst
   W.crt(x, y, w, h, "LIBRARY ON COMPUTER", col, function(cw, ch)
-    W.crtText(S.col == 2 and "A: DOWNLOAD   Y: REFRESH" or "LIBRARY", 10, 6, col, 0.8)
+    W.crtText(S.col == 2 and "A: DOWNLOAD   Y: MENU" or "LIBRARY", 10, 6, col, 0.8)
     if S.download then
       local d = S.download
       W.crtText(string.format("LOADING %s  %d/%d", d.item.name:upper(), d.idx, #d.item.files), 10, 26, col)
@@ -684,7 +676,7 @@ end
 local function drawSettingsBig()
   local lg = love.graphics
   local C = A.COL
-  W.panel(4, 2, A.W - 8, A.H - 4, "AUTOSAMPLER")
+  W.panel(4, 2, A.W - 8, A.H - 4, "AUTO SAMPLER")
   local rh = 30
   local top = 30
   local nVis = floor((A.H - top - 10) / rh)
@@ -734,6 +726,18 @@ function S.drawBig()
   if S.statusPage then drawStatus(4, 2, A.W - 8, A.H - 4)
   elseif S.col == 2 then drawLibrary(4, 2, A.W - 8, A.H - 4)
   else drawSettingsBig() end
+end
+
+-- MENU / tap Y: the buttons of the settings list and the library
+function S.openMenu()
+  local items = {}
+  for _, r in ipairs(ROWS) do
+    if r.button and r.action then items[#items + 1] = { label = r.label, fn = r.action } end
+  end
+  items[#items + 1] = { label = "Connect to the computer found", fn = ROWS[1].action }
+  items[#items + 1] = { label = "Refresh the library", fn = function()
+    if S.connected then fetchLibrary(); A.say("Refreshing library") else A.say("Connect first") end end }
+  A.openMenu("AUTO SAMPLER", items)
 end
 
 return S

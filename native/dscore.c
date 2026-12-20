@@ -20,14 +20,14 @@ int _fltused = 0;
 #define EXPORT __attribute__((visibility("default")))
 #endif
 
-#define DS_VERSION 2
+#define DS_VERSION 3
 #define MAXN 2048
 #define NCH 16
 
 /* ------------------------------------------------------------------ structs (keep in step with native.lua) */
 
 typedef struct {
-  int osc;                    /* 1 va, 2 wt, 3 add, 4 fm, 5 sample */
+  int osc;                    /* 1 va, 2 wt, 3 add, 4 fm, 5 sample, 6 gran */
   double a, d, s, r;
   int mdest;                  /* 0 none, 1 wtpos, 2 level, 3 pan, 4 fine, 5 cut, 6 fb */
   double menv;
@@ -54,6 +54,9 @@ typedef struct {
   int fxType[7];              /* Song.AFX_TYPES index - 1: 0 off, 1 drive ... 11 trem */
   double fxMix[7], fxP[7][5];
   float *vaTab[7];            /* wave 8 "draw": DRAW_N points per oscillator (or NULL) */
+  /* GRANULAR (osc 6): position/spray %, size ms, density /s, jitter cents, scan %, reverse %, window 1..3 */
+  double grPos, grSpray, grSize, grDens, grJit, grScan, grRev;
+  int grWin;
 } ds_layer;
 #define DRAW_N 64
 
@@ -84,6 +87,9 @@ typedef struct {
   double dv[38], srcv[14];
   double lph[7], lsh0[7], lsh1[7];
   bool ldone[7], luse[7];
+  /* GRANULAR: time to the next grain, scan offset, 16 grains (1-based; gLen 0 = free) */
+  double gT, gScan;
+  double gPos[17], gInc[17], gAge[17], gLen[17];
 } ds_voice;
 
 typedef struct {
@@ -387,6 +393,70 @@ static double lfoStep(ds_voice *v, const ds_layer *L, int k, double bm, double r
 }
 
 /* render one voice into out[i0 .. i0+n-1]; returns the amp envelope stage (0 = the voice ended) */
+/* GRANULAR: engine.lua grainBlock, the same steps in the same order */
+#define NGRAIN 16
+static void grainBlock(ds_voice *v, const ds_layer *L, const float *data, double len, double srate, double rate,
+                       double p, double modPos, double dvPos, int m) {
+  double span = len - 1;
+  double inc0 = dexp2((p - v->root + v->tune / 100) / 12) * srate / rate;
+  double gsz = dmax(32, dfloor(L->grSize * rate / 1000));
+  double interval = rate / dmax(1, L->grDens);
+  double pos = L->grPos + modPos * 100 + dvPos * 100;
+  pos = dmin(100, dmax(0, pos));
+  double center = 1 + pos / 100 * span + v->gScan;
+  double spray = L->grSpray / 100 * span * 0.5;
+  double jit = L->grJit / 1200, rev = L->grRev;
+  int win = L->grWin;
+  double ov = gsz / interval;
+  double norm = 1 / dsqrt(dmax(1, ov));
+  double gT = v->gT;
+  for (int k = 0; k < m; k++) {
+    gT -= 1;
+    if (gT <= 0) {
+      gT += interval;
+      int j = 1;
+      while (j <= NGRAIN && v->gLen[j] > 0) j++;
+      if (j <= NGRAIN) {
+        double st = center + (drand() * 2 - 1) * spray;
+        while (st >= len) st -= span;
+        while (st < 1) st += span;
+        double inc = inc0;
+        if (jit > 0) inc = inc * dexp2((drand() * 2 - 1) * jit);
+        if (rev > 0 && drand() * 100 < rev) inc = -inc;
+        v->gPos[j] = st; v->gInc[j] = inc; v->gAge[j] = 0; v->gLen[j] = gsz;
+      }
+    }
+    double s = 0;
+    for (int j = 1; j <= NGRAIN; j++) {
+      double gl = v->gLen[j];
+      if (gl > 0) {
+        double x = v->gAge[j] / gl, w;
+        if (win == 1) { w = 4 * x * (1 - x); w = w * w; }
+        else if (win == 2) w = 1 - dabs(2 * x - 1);
+        else w = dmin(1, 10 * dmin(x, 1 - x));
+        double ps = v->gPos[j];
+        while (ps >= len) ps -= span;
+        while (ps < 1) ps += span;
+        double ip = dfloor(ps);
+        int ii = (int)ip;
+        double a = data[ii];
+        s += (a + (data[ii + 1] - a) * (ps - ip)) * w;
+        v->gPos[j] = ps + v->gInc[j];
+        double ag = v->gAge[j] + 1;
+        if (ag >= gl) v->gLen[j] = 0; else v->gAge[j] = ag;
+      }
+    }
+    S[k] = s * norm;
+  }
+  v->gT = gT;
+  double sc = v->gScan + m * L->grScan / 100 * srate / rate;
+  if (span > 0) {
+    while (sc >= span) sc -= span;
+    while (sc <= -span) sc += span;
+  }
+  v->gScan = sc;
+}
+
 EXPORT int ds_render_voice(ds_voice *v, const ds_layer *L, float *outL, float *outR, int i0, int n,
                            double master, ds_mon *mon, double rate) {
   outL += i0; outR += i0;
@@ -425,7 +495,7 @@ EXPORT int ds_render_voice(ds_voice *v, const ds_layer *L, float *outL, float *o
   int nva = 0;
   fmnet F;
   v->peak = 0;
-  if (osc == 5) {
+  if (osc == 5 || osc == 6) {
     if (!v->smp) return 0;
     data = v->smp; len = v->smpLen;
   } else if (osc == 2 || osc == 3) {
@@ -503,7 +573,9 @@ EXPORT int ds_render_voice(ds_voice *v, const ds_layer *L, float *outL, float *o
     v->sweepT = age + m;
     bool ended = 0;
 
-    if (osc == 5) {
+    if (osc == 6) {
+      grainBlock(v, L, data, len, v->smpRate, rate, p, mdest == 1 ? mod : 0, nroutes > 0 ? dv[8] : 0, m);
+    } else if (osc == 5) {
       double inc = dexp2((p - v->root + v->tune / 100) / 12) * v->smpRate / rate;
       for (int k = 0; k < m; k++) {
         double ip = dfloor(pos);

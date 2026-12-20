@@ -6,7 +6,14 @@ return function(GAME, SAVE)
   local function noop() end
   local function sh(cmd) local p = io.popen(cmd); local o = p:read("*a"); p:close(); return o end
   local function q(s) return "'" .. s:gsub("'", "'\\''") .. "'" end
-  local function isDir(p) return os.execute("test -d " .. q(p)) == 0 or os.execute("test -d " .. q(p)) == true end
+  -- a directory opens but cannot be read (EISDIR = 21): no "test -d" process per call (the tests call it a lot)
+  local function isDir(p)
+    local f = io.open(p, "rb")
+    if not f then return false end
+    local _, _, code = f:read(1)
+    f:close()
+    return code == 21
+  end
   local function isFile(p) local f = io.open(p, "rb"); if f then f:close(); return not isDir(p) end return false end
   local function resolve(rel)
     if isFile(SAVE .. "/" .. rel) or isDir(SAVE .. "/" .. rel) then return SAVE .. "/" .. rel end

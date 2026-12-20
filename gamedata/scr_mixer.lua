@@ -129,9 +129,11 @@ function M.press(b)
   elseif b == "r1" then M.strip = M.strip % (NUM_CH + 1) + 1; follow()
   elseif (b == "l2" or b == "r2") then M.scroll(b == "l2" and -1 or 1)
   elseif b == "y" then
+    -- tap Y = menu (main.lua); X + Y = solo
     if A.held.x then
+      A.yUsed = true
       if M.strip <= NUM_CH then A.engine.solo[M.strip] = not A.engine.solo[M.strip] end
-    else A.togglePattern() end
+    end
   elseif b == "x" then
     if M.strip <= NUM_CH then A.engine.mute[M.strip] = not A.engine.mute[M.strip] end
   elseif b == "start" then A.toggleSong()
@@ -152,16 +154,12 @@ function M.resetSel()
     end
 end
 
--- edit mode (tap A on a control): up/down change it, left/right go to the next control, B leaves it
+-- left/right choose a control, up/down change it (no edit mode); A toggles switches; B = back
 M.editing = false
 function M.release(b)
   if b == "a" and not A.aUsed then
     local p = params()[min(M.param, #params())]
-    if p.toggle then change("right")
-    elseif not M.editing then
-      M.editing = true
-      A.say("EDIT: up/down change (hold A = bigger)   left/right: next control   B: leave edit mode")
-    end
+    if p.toggle then change("right") end      -- switches toggle; values change with up/down
   elseif b == "b" and not A.held.a and not M.bCombo then
     if M.editing then M.editing = false; A.say("Edit mode off") else A.goScreen("pattern") end
   end
@@ -169,8 +167,7 @@ end
 
 function M.dir(d)
   local n = #params()
-  -- left/right: previous / next control; up/down: change the value in edit mode, else previous / next control
-  if not M.editing and (d == "up" or d == "down") then d = d == "up" and "left" or "right" end
+  -- left/right: previous / next control; up/down: change its value (hold A = bigger steps)
   if d == "left" then M.param = (min(M.param, n) - 2) % n + 1
   elseif d == "right" then M.param = min(M.param, n) % n + 1
   else change(d == "up" and "right" or "left"); if A.held.a then A.aUsed = true end end
@@ -179,8 +176,8 @@ end
 M.mouseHelp = "Mouse: drag knobs and faders   wheel: change   track bar below: click a track, wheel or < > scrolls   right/double-click: reset"
 
 M.help = {
-  "L1/R1: choose track 1-16 or MASTER (the strips scroll along)   L2/R2: scroll the strips   D-pad: control   A: edit mode (up/down change, left/right next, B leaves)   A+B: reset   B: back",
-  "X: mute track   X+Y: solo   Y: play pattern   START: play song   Effect Zxx in a pattern sweeps the track filter",
+  "L1/R1: choose track 1-16 or MASTER (the strips scroll along)   L2/R2: scroll the strips   left/right: control   up/down: change it (hold A: bigger)   A: switch   A+B: reset   B: back",
+  "X: mute track   X+Y: solo   Y: menu   START: play song   Effect Zxx in a pattern sweeps the track filter",
 }
 
 local function fmt(p, v)
@@ -434,6 +431,21 @@ function M.drawBig()
       lg.print("PING-PONG", x + 10, bot - 28)
     end
   end
+end
+
+-- MENU / tap Y
+function M.openMenu()
+  local s = M.strip
+  local items = {
+    { label = (A.engine.playing and "Stop" or "Play song"), fn = function() A.toggleSong() end },
+    { label = "Play / stop the pattern (loop)", fn = function() A.togglePattern() end },
+  }
+  if s <= NUM_CH then
+    items[#items + 1] = { label = (A.engine.mute[s] and "Unmute" or "Mute") .. " track " .. s, fn = function() A.engine.mute[s] = not A.engine.mute[s] end }
+    items[#items + 1] = { label = (A.engine.solo[s] and "Unsolo" or "Solo") .. " track " .. s, fn = function() A.engine.solo[s] = not A.engine.solo[s] end }
+  end
+  items[#items + 1] = { label = "Reset the selected control", fn = M.resetSel }
+  A.openMenu(s <= NUM_CH and ("MIXER  -  TRACK " .. s) or "MIXER  -  MASTER", items)
 end
 
 return M

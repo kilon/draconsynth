@@ -13,7 +13,7 @@ local clamp = Song.clamp
 R.HELP = {
   "PIANO ROLL: left/right: row   up/down: note   A: put / remove a note   B: back to the pattern   hold X: hear the note",
   "Hold A + up/down: move the note up/down   hold A + left/right: move the note earlier/later   B+up/down: octave",
-  "L1/R1: track   L2/R2: instrument   Y: play pattern   START: play song   MENU: pattern menu",
+  "L1/R1: track   L2/R2: instrument   START: play song   Y or MENU: pattern menu",
 }
 
 function R.open()
@@ -145,7 +145,6 @@ function R.press(b)
   elseif b == "x" then
     local n = noteAt(A.row)
     A.engine:previewOn((n and n.ins) or A.ins, R.pitch, n and n.vol); R.sounding = true
-  elseif b == "y" then A.togglePattern()
   elseif b == "start" then A.toggleSong()
   elseif b == "l1" or b == "r1" then
     A.ch = (A.ch - 1 + (b == "l1" and -1 or 1)) % Song.NUM_CH + 1

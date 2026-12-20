@@ -36,6 +36,8 @@ typedef struct {
   int fxType[7];
   double fxMix[7], fxP[7][5];
   float *vaTab[7];
+  double grPos, grSpray, grSize, grDens, grJit, grScan, grRev;
+  int grWin;
 } ds_layer;
 
 typedef struct {
@@ -65,6 +67,8 @@ typedef struct {
   double dv[38], srcv[14];
   double lph[7], lsh0[7], lsh1[7];
   bool ldone[7], luse[7];
+  double gT, gScan;
+  double gPos[17], gInc[17], gAge[17], gLen[17];
 } ds_voice;
 
 typedef struct {
@@ -128,7 +132,7 @@ void ds_mixdown(ds_eng *e, int n);
 void ds_to_int16(const ds_eng *e, short *p, int n);
 ]]
 
-local VERSION = 2
+local VERSION = 3
 
 local ok = pcall(ffi.cdef, CDEF)
 if not ok then return nil end

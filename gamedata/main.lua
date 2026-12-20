@@ -10,13 +10,9 @@ local Transport = require("transport")
 local Widgets = require("widgets")   -- (W is the screen width here)
 local Big = require("big")           -- the Brick layout (2x)
 
-A.screens.pattern    = require("scr_pattern")
-A.screens.song       = require("scr_song")
-A.screens.instrument = require("scr_instr")
-A.screens.mixer      = require("scr_mixer")
-A.screens.sampler    = require("scr_sampler")
-A.screens.file       = require("scr_file")
-A.screens.monitor    = require("scr_monitor")
+-- the screens are loaded in love.load, behind the loading screen (scr_instr brings the ~1000 factory presets)
+local SCREEN_MODULES = { { "pattern", "scr_pattern" }, { "song", "scr_song" }, { "instrument", "scr_instr" },
+  { "mixer", "scr_mixer" }, { "sampler", "scr_sampler" }, { "file", "scr_file" }, { "monitor", "scr_monitor" } }
 
 local RATE, BUF = A.RATE, A.BUF
 local BW, BH = A.BASE_W, A.BASE_H     -- standard layout size (the Brick's screen)
@@ -106,6 +102,7 @@ function fillAudio(ahead)
     local t0 = love.timer.getTime()
     if native then e:mix(nil, nil, BUF); e:toInt16(A.ptr, BUF) else e:mix(L, R, BUF) end
     cpuMeasure(love.timer.getTime() - t0)
+    if A.tap then A.tap(native and A.ptr or nil, L, R, BUF) end      -- the recorder's RESAMPLE source
     if native then
       -- the 16-bit buffer is already written
     elseif A.ptr then
@@ -199,7 +196,11 @@ local function dispatch(kind, btn)
   if sc[kind] then sc[kind](btn) end
 end
 
+local Kbd = require("kbd")
+
 local function press(btn)
+  -- the note keyboard takes every button while it is open (not inside a menu)
+  if Kbd.on and not A.menu and not A.export then Kbd.press(btn); return end
   if btn == "pageprev" or btn == "pagenext" then
     -- previous / next page (like SELECT + left/right); inside a menu: its previous / next page
     if A.menu then A.menuDir(btn == "pageprev" and "left" or "right")
@@ -235,16 +236,20 @@ local function press(btn)
     if A.held.x then A.xUsed = true end
     return
   end
-  if btn == "menu" then
-    -- screens with a menu of their own open it; the others go to the File screen
-    local scr = A.screens[A.screen]
-    if scr and scr.openMenu then scr.openMenu() else A.goScreen("file") end
-    return
-  end
+  if btn == "menu" then A.openScreenMenu(); return end
+  -- Y: tapped = the screen's pop-up menu (on release); held = a modifier some screens use (Y + D-pad)
+  if btn == "y" then A.yUsed = false end
   dispatch("press", btn)
 end
 
+-- MENU / tap Y: screens with a menu of their own open it; the others go to the File screen
+function A.openScreenMenu()
+  local scr = A.screens[A.screen]
+  if scr and scr.openMenu then scr.openMenu() else A.goScreen("file") end
+end
+
 local function release(btn)
+  if Kbd.on and not A.held[btn] then Kbd.release(btn); return end
   if not A.held[btn] then return end
   A.held[btn] = nil
   A.rep[btn] = nil
@@ -258,12 +263,22 @@ local function release(btn)
     if not next(A.held) then A.menuEat = false end
     return
   end
-  if not DIRS[btn] and not A.export and not A.menu then dispatch("release", btn) end
+  if not DIRS[btn] and not A.export and not A.menu then
+    dispatch("release", btn)
+    if btn == "y" and not A.yUsed and not A.menu then
+      local scr = A.screens[A.screen]
+      if scr and scr.openMenu then scr.openMenu() end
+    end
+  end
 end
 
+-- SDL names face buttons by their Xbox position (a = bottom); the Brick prints Nintendo labels (A = right,
+-- B = bottom, X = top, Y = left), so on the Brick the buttons are matched by label: a <-> b, x <-> y.
+-- The SWAP setting flips that again (for pads that already report labels).
+function A.padSwapped() return (A.settings.swap and true or false) ~= (A.onBrick and true or false) end
 local function padName(button)
   local b = PADMAP[button]
-  if b and A.settings.swap and SWAP[b] then b = SWAP[b] end
+  if b and SWAP[b] and A.padSwapped() then b = SWAP[b] end
   return b
 end
 
@@ -306,14 +321,12 @@ local function rawPageButtons(joy)
   end
   local free = {}
   for i = 1, joy:getButtonCount() do if not used[i] then free[#free + 1] = i end end
+  -- raw buttons outside the SDL mapping are NOT used: on the Brick they are the volume keys (the system
+  -- handles them). They are only logged, to map the LED buttons once their numbers are known.
   local map = {}
-  if joy:isGamepad() then
-    if free[1] then map[free[1]] = "pageprev" end
-    if free[2] then map[free[2]] = "pagenext" end
-  end
   rawPage[id] = map
-  print(string.format("DraconSynth: joystick %s, %d buttons, page buttons: %s %s", joy:getName(), joy:getButtonCount(),
-    tostring(free[1]), tostring(free[2])))
+  print(string.format("DraconSynth: joystick %s, %d buttons, unmapped raw buttons: %s", joy:getName(),
+    joy:getButtonCount(), table.concat(free, " ")))
   return map
 end
 function love.joystickpressed(joy, button)
@@ -426,10 +439,50 @@ function A.resetWindow()
   A.say("Window reset to 1024 x 768 (100%)")
 end
 
+-- loading screen: drawn and shown at once between the start-up steps (love.load runs before the first frame)
+local bootT0 = love.timer.getTime()
+local bootImg
+local function bootProgress(frac, label)
+  if A.onBrick then print(string.format("DraconSynth start: %-28s %.2f s", label, love.timer.getTime() - bootT0)) end
+  if not (lg.present and lg.getDimensions) then return end
+  pcall(function()
+    local sw, sh = lg.getDimensions()
+    lg.origin()
+    lg.clear(0.035, 0.010, 0.035, 1)
+    if bootImg == nil then
+      local ok, img = pcall(lg.newImage, "hdr_title.png")
+      bootImg = ok and img or false
+      if bootImg then bootImg:setFilter("linear", "linear") end
+    end
+    local cy = sh * 0.42
+    if bootImg then
+      local s = min(1, sw * 0.7 / bootImg:getWidth())
+      lg.setColor(1, 1, 1, 1)
+      lg.draw(bootImg, floor(sw / 2 - bootImg:getWidth() * s / 2), floor(cy - bootImg:getHeight() * s - 20), 0, s, s)
+    end
+    local bw, bh = floor(sw * 0.6), 26
+    local bx, by = floor(sw / 2 - bw / 2), floor(cy + 10)
+    lg.setColor(0.85, 0.62, 0.18, 1); lg.setLineWidth(2); lg.rectangle("line", bx, by, bw, bh, 4, 4); lg.setLineWidth(1)
+    lg.setColor(0.62, 0.05, 0.06, 1); lg.rectangle("fill", bx + 4, by + 4, (bw - 8) * max(0, min(1, frac)), bh - 8, 2, 2)
+    lg.setColor(1, 0.9, 0.45, 1)
+    local f = lg.getFont()
+    local t = "Loading: " .. label
+    lg.print(t, floor(sw / 2 - f:getWidth(t) / 2), by + bh + 14)
+    lg.present()
+  end)
+end
+A.bootProgress = bootProgress
+
 function love.load()
   if os.getenv("DRAGONSYNTH_FULLSCREEN") == "1" then pcall(love.window.setFullscreen, true) end
   if love.mouse then pcall(love.mouse.setVisible, os.getenv("DRAGONSYNTH_FULLSCREEN") ~= "1") end
+  bootProgress(0.02, "starting")
+  for i, sm in ipairs(SCREEN_MODULES) do
+    A.screens[sm[1]] = require(sm[2])
+    bootProgress(0.05 + 0.45 * i / #SCREEN_MODULES, sm[1] == "instrument" and "instruments and presets" or (sm[1] .. " screen"))
+  end
   A.makeGraphics(1)
+  bootProgress(0.6, "graphics")
   A.LH = 18
   local okD, dimg = pcall(lg.newImage, "dragon.png")
   if okD then A.dragon = dimg; dimg:setFilter("linear", "linear") end
@@ -450,9 +503,22 @@ function love.load()
     if ok2 then A.ptr = p end
   end
 
+  bootProgress(0.7, "audio")
   -- start with the first demo song (an empty song if the demos are missing)
   local demos = A.listDemos()
   if not (demos[1] and A.loadDemo(demos[1])) then A.newSong() end
+  bootProgress(0.85, "demo song")
+  -- build the song's wavetables and samples now, not on the first note
+  A.preloadInstruments()
+  local Synth = require("synth")
+  for _, it in ipairs(A.song.instruments) do
+    for k = 1, Song.MAX_LAYERS do
+      local L = (k == 1) and it or (it.layers and it.layers[k])
+      if L and L.osc == "wt" then Synth.getTable(L.wt or "BASIC", A.loadSampleFile)
+      elseif L and L.osc == "add" then Synth.additiveTable(L) end
+    end
+  end
+  bootProgress(1, "ready")
   if A.floppy then A.floppy:stop() end
   A.say("Welcome to DraconSynth - START plays the demo, SELECT switches screens, FILE has 36 demo songs")
 end
@@ -500,6 +566,7 @@ function love.update(dt)
   end
 
   A.screens.sampler.update(dt)
+  require("sampedit").update(dt)
   A.screens.monitor.update(dt)
 
   if A.export then stepExport() else fillAudio() end
@@ -601,6 +668,7 @@ local function drawFooter()
   Widgets.frameBar(0, W, H - FH, 4)
   Widgets.knot(3, H - FH + 2, 5); Widgets.knot(W - 3, H - FH + 2, 5)
   lg.setFont(A.small)
+  sc = A.helpOverride and { help = A.helpOverride, status = sc.status, mouseHelp = sc.mouseHelp } or sc
   local line1 = sc.help[1]
   local status = sc.status and sc.status()
   if A.tip then lg.setColor(C.cursor); line1 = A.tip
@@ -676,7 +744,9 @@ function love.draw()
   lg.clear(C.bg)
   A.shift(0, A.SCREEN_DY)
   if big then A.screens[A.screen].drawBig() else A.screens[A.screen].draw() end
+  if Kbd.on then Kbd.draw() end
   A.unshift()
+  A.helpOverride = Kbd.on and Kbd.HELP or nil
   drawSides()
   if big then Big.drawHeader(W); Big.drawFooter(W, H)
   else drawHeader(); drawFooter() end
@@ -690,6 +760,9 @@ function love.draw()
 end
 
 function love.quit()
+  local SE = require("sampedit")
+  if SE.rec then SE.recCancel() end             -- stop arecord / the microphone
+  if SE.on then SE.saveSfz() end
   A.saveSettings()
   if A.dirty and A.song then A.writeFile("songs/_autosave.dsy", Song.serialize(A.song)) end
   return false

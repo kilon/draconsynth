@@ -151,7 +151,7 @@ function MS.loadSFZ(env, rel)
           lo = lo, hi = hi,
           lovel = tonumber(o.lovel) or 0, hivel = tonumber(o.hivel) or 127,
           root = root - 12, tune = tune, gain = gain, pan = pan,
-          loop = loop, ls = ls, le = le, smp = smp,
+          loop = loop, ls = ls, le = le, smp = smp, file = path,
         }
       else
         missing = missing + 1

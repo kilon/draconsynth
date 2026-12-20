@@ -15,10 +15,10 @@ Every action has a d-pad/button route, a button combo, or a menu entry.
 * **Tracker:** 16 tracks (8 on screen at a time, the view follows the cursor), patterns up to 128 rows, 99 patterns, an order list with a pattern matrix, and undo/redo
 * **Opens other trackers' modules:** ProTracker/NoiseTracker **MOD**, Scream Tracker 3 **S3M**, FastTracker 2 / MilkyTracker **XM**, Impulse Tracker / Schism / OpenMPT **IT** and **MPTM**, with their samples
 * **Renoise-style editing:** block select, copy, cut, paste, mix-paste, transpose, interpolate, humanize, expand and shrink pattern
-* **Instrument:** this screen is laid out like an 80s synth: a green-screen display, knobs, a modular **RACK**, two green CRT monitors and a **piano**. Drag knobs up or down (hold Shift for fine control), and right-click or double-click a knob to reset it. Hold the mouse on the waveform CRT, or click and drag across the piano keys, to hear the instrument; the mouse wheel on the piano changes its octave. On the Brick, hold **X** to hear the instrument on C-3, hold **Y** to play the note marked on the piano, and press **left/right** (semitone) or **up/down** (octave) while holding Y to play other notes. The keys light up while the instrument plays, in the preview or in the song. While it plays, both CRTs keep their view (the oscilloscope in the header shows the sound), a dot follows the note on the AMP envelope, and **modulation animates**: every knob a mod-matrix route or the MOD envelope moves (cutoff, resonance, drive, volume, pan, detune, table position, LFO rates, FX mixes) lights its tick ring to the live value and shows it as its number, while the pointer stays on the value you set and you can still turn it. The wavetable CRT and its frame thumbnails follow the live table position, the filter response draws a second, bright curve for the live cutoff, the FM matrix shows live feedback, and the envelope CRT draws a bright **ghost envelope** for modulation of its target (level on AMP, cutoff on FILTER, pitch on PITCH).
+* **Instrument:** this screen is laid out like an 80s synth: a green-screen display, knobs, a modular **RACK**, two green CRT monitors and a **piano**. Drag knobs up or down (hold Shift for fine control), and right-click or double-click a knob to reset it. Hold the mouse on the waveform CRT, or click and drag across the piano keys, to hear the instrument; the mouse wheel on the piano changes its octave. On the Brick, hold **X** to hear the instrument on C-3, hold **Y** and press **left/right** (semitone) or **up/down** (octave) to play the notes of the piano (Y alone opens the menu). The keys light up while the instrument plays, in the preview or in the song. While it plays, both CRTs keep their view (the oscilloscope in the header shows the sound), a dot follows the note on the AMP envelope, and **modulation animates**: every knob a mod-matrix route or the MOD envelope moves (cutoff, resonance, drive, volume, pan, detune, table position, LFO rates, FX mixes) lights its tick ring to the live value and shows it as its number, while the pointer stays on the value you set and you can still turn it. The wavetable CRT and its frame thumbnails follow the live table position, the filter response draws a second, bright curve for the live cutoff, the FM matrix shows live feedback, and the envelope CRT draws a bright **ghost envelope** for modulation of its target (level on AMP, cutoff on FILTER, pitch on PITCH).
 * **Draw your own wave (VA):** the **DRAW** control (or the **EDIT** button on the waveform CRT) puts a pen on the CRT. The oscillator's wave is copied in first, so you can change a saw or a square, or start fresh. The wave has 64 points.
   D-pad moves the pen (left/right: the point, up/down: the level), **A** draws the point, and **holding A while moving** draws a line.
-  **Y** opens the **wave tools**: normalize, remove DC, smooth, fade in, fade out, reverse, invert, mirror, double (two cycles), shift the phase, quantize (8 steps), randomize, add noise, the basic shapes and clear.
+  **Y** (or MENU) opens the **wave tools**: normalize, remove DC, smooth, fade in, fade out, reverse, invert, mirror, double (two cycles), shift the phase, quantize (8 steps), randomize, add noise, the basic shapes and clear.
   **X** plays the sound on C-3 (on the whole instrument screen, also outside the pen), and **B** is done.
   With the mouse, click and drag on the CRT to draw, right-click for the tools. The drawn wave is saved with the song and the instrument.
 * **Modular rack (per layer):** the RACK panel holds the layer's modules in slots. AUDIO row, in signal order: **OSC > FILTER > FX1 … FX6**. MOD row: **LFO1 … LFO6** and the **MATRIX**. Click a slot (or on the Brick: A on the RACK control, then up/down) to open its editor below; an empty slot (`+`) asks what to load. A again (or right-click) on a slot loads, changes or unloads its module, MENU unloads it, and FX slots can be moved left/right (or dragged onto each other) to re-order the chain.
@@ -51,7 +51,7 @@ Press **SELECT** to go to the next screen. Hold **X** and press **SELECT** to go
 | SONG | Order list, pattern matrix and song settings |
 | INSTR | Instrument editor and key map |
 | MIXER | Track and master controls |
-| SAMPLER | Autosampler and the library on your computer |
+| AUTO SAMPLER | Autosampler (a hardware synth to a multi-sample, over Wi-Fi) and the library on your computer |
 | FILE | Save, load, new, export, quit |
 | MONITOR | Three CRT monitors: a green one with the audio CPU (with a 30 second history), system CPU and memory, a green one with storage space and DraconSynth's folders, and a colour one with an oscilloscope and a spectrum analyser. Like an old TV, every 30 to 60 seconds the CRTs (on every screen) flicker for a few seconds, with a rolling band and stronger scan lines |
 
@@ -64,9 +64,9 @@ panels are drawn twice as large. Less fits on the screen at once, so each screen
 |---|---|
 | PATTERN | 4 tracks a page: TRACKS 1-4, 5-8, 9-12, 13-16 |
 | SONG | SEQUENCER, SETTINGS, SONG INFO |
-| INSTR | BROWSER (the preset / instrument list with the PRESET and LAYER controls: A on PRESET, then up/down = previous / next preset, hold A + up/down = category, A again = category list), ZONE (layer key zone + layer map), the open rack slot (OSC, FILTER, FX1, LFO1, MATRIX ...), ENV (envelope). The first page of each shows its CRT screen (waveform / layer map, envelope) |
+| INSTR | BROWSER (the preset / instrument list with the PRESET and LAYER controls: on PRESET up/down = previous / next preset, hold A + up/down = category, A = category list), ZONE (layer key zone + layer map), the open rack slot (OSC, FILTER, FX1, LFO1, MATRIX ...), ENV (envelope). The first page of each shows its CRT screen (waveform / layer map, envelope) |
 | MIXER | 4 track strips a page (MASTER is always shown) |
-| SAMPLER | SETTINGS, STATUS, LIBRARY |
+| AUTO SAMPLER | SETTINGS, STATUS, LIBRARY |
 | FILE | DISK (buttons), SONGS (the directory) |
 | MONITOR | SCOPE + SPECTRUM (colour CRT), CPU + MEMORY (green CRT), STORAGE (green CRT); left/right and L1/R1 also turn them |
 
@@ -77,8 +77,8 @@ The header shows the DraconSynth title between the dragons, and below it the **S
 * **SELECT + DOWN** opens the page list.
 * **SELECT + LEFT / RIGHT** turns to the previous / next page.
 * **SELECT** alone still goes to the next screen (when you let go of it).
-* The two **LED buttons under the screen** turn to the previous / next page too (DraconSynth writes which
-  buttons it saw to `log.txt` the first time, in case your firmware reports them differently).
+* The volume keys stay volume keys. DraconSynth writes the joystick buttons it sees to `log.txt` (the first
+  press of each), so the two LED buttons can be mapped once their numbers are known.
 
 Pages also turn by themselves: moving the pattern cursor to track 5 (R1) shows tracks 5-8, and walking through
 the instrument controls with the D-pad turns the instrument pages.
@@ -87,15 +87,21 @@ the instrument controls with the D-pad turns the instrument pages.
 
 DraconSynth uses the buttons the same way on every screen:
 
-* **A** acts: it selects, opens a list, switches a switch, or starts **edit mode** on a knob or value.
-* **Edit mode**: the control (or pattern field) **blinks**; **up/down** change the value (hold A for bigger
-  steps), **left/right** go on to the next control and stay in edit mode, and **B** leaves edit mode.
-* Outside edit mode the **D-pad only moves** between the controls.
-* **B** goes back: out of edit mode, a selection, the piano roll or the wave pen first, else back to the PATTERN screen.
+* **Knobs, lists and settings** (INSTR, MIXER, SONG settings, AUTO SAMPLER): **left/right** go to the previous / next
+  control, **up/down** change it at once (hold **A** for bigger steps). Drop-down lists step through their choices
+  with up/down too; the preset browser goes up = previous preset, down = next.
+* **A** acts: it opens a list (drop-downs, sample files), switches a switch, or opens a tool (DRAW, RECORD, EDIT).
+* **B** goes back: out of a selection, the piano roll, the wave pen or the sample editor first, else back to the PATTERN screen.
+* **X** (hold) hears the sound: the row on the PATTERN screen, C-3 on the instrument screen.
+* **Y** (tap) opens the screen's **pop-up menu**, the same as **MENU**. Held with the D-pad it is a modifier
+  (instrument: Y + D-pad plays the piano), and then no menu opens.
 * **A + B** clears or resets: the selected knob to its default, a pattern field (note off on the note column),
   an order entry on the SONG screen.
 * Holding **B** with the D-pad is a modifier (pattern: select a block; instrument: the modulation ring), not "back".
-* **MENU** opens the screen's menu; the status bar at the bottom lists the buttons of the screen you are on.
+* The PATTERN screen keeps its **edit mode** (below): A starts it, the cursor blinks, B leaves it.
+* The status bar at the bottom lists the buttons of the screen you are on.
+* The Brick's buttons go by the letters printed on them (A on the right, B at the bottom, X on top, Y on the left).
+  If a different pad has A and B the other way round, switch **SWAP A/B + X/Y** on the SONG screen's settings.
 
 With a mouse, click the drop-downs, or **BRICK** / **DESK** in the header to switch the layout. The
 desktop starts in the normal layout; the choice is remembered. On the Brick itself only the Brick layout exists.
@@ -125,10 +131,23 @@ desktop starts in the normal layout; the choice is remembered. On the Brick itse
 | X + Y | Mute the track |
 | X + START | Solo the track |
 | L1 / R1 | Previous / next track (1–16). The view shows 8 tracks and scrolls to follow the cursor |
-| MENU | Also: play/pause, stop, rewind, forward, record on/off, show tracks 1–8 / 9–16 |
+| Y or MENU | Also: play/pause, play the pattern, stop, rewind, forward, record on/off, show tracks 1–8 / 9–16 |
 | L2 / R2 | Previous / next instrument |
-| Y | Play or stop the pattern |
 | START | Play or stop the song |
+
+### Note keyboard
+
+The first entry of the pattern menu (**Y** or MENU, also in the piano roll) opens the **note keyboard**: a piano
+over the bottom of the screen that plays the current instrument with the buttons, as long as you hold them.
+The key you play lights up.
+
+| Button | Note |
+|---|---|
+| LEFT, DOWN, RIGHT, UP | C, D, E, F |
+| Y, B, A, X | G, A, B, and the next C |
+| hold A + LEFT, DOWN, RIGHT, UP, Y | C#, D#, F#, G#, A# |
+| L1 / R1 (or the page buttons) | Octave down / up |
+| START or MENU | Close the keyboard |
 
 ### Piano roll
 
@@ -144,7 +163,7 @@ to right, pitch from bottom to top. A note lasts until the next note, a note off
 | hold B + up/down | Jump an octave |
 | hold X | Hear the note at the cursor |
 | L1/R1, L2/R2 | Track, instrument |
-| Y / START | Play the pattern / the song |
+| Y or MENU / START | The pattern menu / play the song |
 | B | Back to the pattern |
 
 Mouse: click to put or remove a note, wheel scrolls the notes (Shift: the rows), right-click goes back.
@@ -182,6 +201,69 @@ Put your files in `gamedata/samples/`:
   The KEY MAP panel shows the zones.
 * The pattern volume column also sets **velocity** (volume 64 = velocity 127), so velocity layers work, both in your multi-samples and in the instrument's own layers.
 
+### Recording (microphone or RESAMPLE)
+
+A SAMPLE or GRANULAR layer can record its own sound. Go to **RECORD** and press **A** (or MENU > Record a sample):
+
+| Recorder | Action |
+|---|---|
+| left/right | Source: **MICROPHONE** (the Brick's built-in microphone, or your computer's) or **RESAMPLE** (records what DraconSynth plays) |
+| up/down | The note of the take (its root note) |
+| A | Start / stop recording (at most 20 seconds) |
+| X | Play the instrument (with RESAMPLE it is recorded) |
+| START | Play the song (with RESAMPLE: record the song) |
+| B | Cancel |
+
+The take is trimmed (silence before and after), saved as `samples/recorded/rec_<date>.wav`, given to the layer,
+and the sample editor opens on it. With the layer in **MULTI** mode, **Record a take into a multi-sample** (MENU)
+adds each take to `samples/recorded/multi_<date>.sfz`: record one take per note (C-2, C-3, C-4 ...) and every take
+plays the keys up to half way to its neighbours. A take on a note that is already there replaces it.
+
+On the Brick the microphone is read with `arecord` from the built-in codec (DraconSynth switches the codec's
+MIC1 boost on first; without it the codec gives no sound).
+
+### The sample editor (a CRT)
+
+**EDIT** (A) opens the layer's sample on a full-size CRT: the waveform, an overview with the visible part,
+four markers (SEL START, SEL END, LOOP START, LOOP END) and the loop.
+
+| Sample editor | Action |
+|---|---|
+| left/right | Move the marker (hold A: one sample at a time) |
+| up/down | Zoom in / out around the marker |
+| A | Next marker |
+| L2 / R2 | Marker to the previous / next zero crossing |
+| L1 / R1 | Previous / next take of a multi-sample (single samples: scroll) |
+| Y or MENU | **Process menu** |
+| X | Hear the instrument (a multi-sample: the take's note) |
+| A + B | Reset the marker |
+| B | Done |
+
+The process menu works on the selection (or the whole sample): play the selection, loop on/off, loop = selection,
+**find a loop automatically**, **crossfade the loop**, snap the markers to zero crossings, select all, zoom to the
+selection, normalize, gain ±3 dB, fade in, fade out, reverse, invert, silence, remove DC, smooth, bit-crush,
+crop, delete, trim silence, copy, paste, speed x2 / x0.5, **detect the root note** (pitch), undo (the last 6
+steps), record a new take. Each change is saved at once. The original file is never changed: the first edit of a
+sample that is not your own recording writes a copy to `samples/edited/`, and a multi-sample (SFZ or SF2) is
+copied to `samples/edited/<name>.sfz` with one WAV per take when the editor opens it.
+
+### GRANULAR
+
+The **GRANULAR** module plays many short grains of a sample (record one, or pick any file) at the note's pitch:
+
+| Control | Action |
+|---|---|
+| POSITION | Where in the sample the grains start (0..100%); the WT-position modulation (LFO, matrix, MOD envelope) moves it |
+| SPRAY | Random spread around the position |
+| SIZE | Grain length, 5 ms .. 1 s |
+| DENSITY | Grains per second (up to 16 sound at once) |
+| JITTER | Random pitch per grain, in cents |
+| SCAN | Moves the position while the note plays (100% = the sample's own speed, negative = backwards) |
+| REVERSE | The chance that a grain plays backwards |
+| WINDOW | The grain's shape: SMOOTH, TRI, SQUARE |
+
+The CRT shows the sample, the position and spray zone, and the grains as they play. RECORD and EDIT work as in SAMPLE.
+
 ### Layers (up to 4 per instrument)
 
 The **LAYERS** panel (top right of INSTR) has 4 layer buttons. The whole panel (type, knobs, envelope, sample,
@@ -194,8 +276,8 @@ left to right and velocity bottom to top. The patch list shows `x3` beside an in
 | Brick | Action |
 |---|---|
 | L2 / R2 | Previous / next layer |
-| D-pad to LAYER, A, then up/down | Choose a layer |
-| LAYER ON, KEY LO, KEY HI, VEL LO, VEL HI, TRANSP | The top controls of the list; A on LAYER ON switches it, A on the others starts edit mode (up/down change, hold A for octaves / big steps) |
+| left/right to LAYER, then up/down | Choose a layer |
+| LAYER ON, KEY LO, KEY HI, VEL LO, VEL HI, TRANSP | The first controls; A on LAYER ON switches it, up/down change the others (hold A for octaves / big steps) |
 | MENU | Layer on/off, copy layer, paste layer, clear layer, split the keyboard at the last note |
 
 With the mouse: click a layer button (double-click turns it on or off) and drag the zone knobs.
@@ -229,12 +311,13 @@ What changes:
 The footer lists what was left out. The file's contents decide the format, so a renamed file still loads.
 * Samples are mixed to mono and only the first 20 seconds of each are used. This keeps memory use safe on the Brick.
 
-## Autosampler (hardware synth to multi-sample)
+## Auto sampler (hardware synth to multi-sample)
 
-The Brick can't send MIDI or record audio itself, so your computer does both:
+The Brick can't send MIDI or record a synth's line output, so your computer does both (to record a sound
+through the microphone, use RECORD on the instrument screen instead):
 
 ```
-Brick (SAMPLER screen)  --Wi-Fi-->  computer running Dragon Sampler
+Brick (AUTO SAMPLER)  --Wi-Fi-->  computer running Dragon Sampler
                                         |-- USB MIDI --> synth (e.g. Korg wavestate)
                                         <-- audio ---- synth outputs -> audio interface inputs
 ```
@@ -243,7 +326,7 @@ Brick (SAMPLER screen)  --Wi-Fi-->  computer running Dragon Sampler
 2. Connect the synth over USB, and its audio outputs to your audio interface inputs.
 3. Run `companion/run-sampler.sh --list` to check the computer sees the MIDI port and audio input.
 4. Start it with `companion/run-sampler.sh`. It shows the computer's address.
-5. On the Brick, open **SAMPLER**. The computer is found automatically over Wi-Fi.
+5. On the Brick, open **AUTO SAMPLER**. The computer is found automatically over Wi-Fi.
    If it isn't, enter the address under *Manual address* and press A.
 6. Choose the MIDI output, MIDI channel, audio input, input channels (e.g. 1-2), note range, sample spacing, velocity layers,
    hold and release times, and an optional program change.
@@ -252,7 +335,7 @@ Brick (SAMPLER screen)  --Wi-Fi-->  computer running Dragon Sampler
    and can find sustain loops. It writes `NAME.sfz` with the WAVs, plus `NAME.sf2`.
 9. When it's finished, the Brick downloads the instrument into `samples/` and puts it in the first empty instrument slot.
 
-The **LIBRARY** list on the SAMPLER screen shows everything in `companion/DragonLibrary` on your computer.
+The **LIBRARY** list on the AUTO SAMPLER screen shows everything in `companion/DragonLibrary` on your computer.
 Copy your own `.sf2` files or SFZ folders there to send them to the Brick over Wi-Fi.
 
 You can also sample without the Brick:

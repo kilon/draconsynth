@@ -13,7 +13,7 @@ B.W, B.H = 512, 384          -- layout size of the Brick layout
 B.HEAD_H, B.FOOT_H = 60, 20
 
 local FULL = { pattern = "Pattern", song = "Song", instrument = "Instrument", mixer = "Mixer",
-  sampler = "Sampler", file = "File", monitor = "Monitor" }
+  sampler = "Auto sampler", file = "File", monitor = "Monitor" }
 
 function B.setBig(on)
   if A.onBrick then A.bigUI = true; return end    -- the Brick has only the Brick layout
@@ -201,7 +201,7 @@ function B.drawFooter(W, H)
   else
     -- help lines take turns (the SELECT line first), 6 seconds each
     local lines = { SELECT_HELP }
-    for _, l in ipairs(sc.help or {}) do lines[#lines + 1] = l end
+    for _, l in ipairs(A.helpOverride or sc.help or {}) do lines[#lines + 1] = l end
     if A.mouseUsed and sc.mouseHelp and not A.onBrick then lines[#lines + 1] = sc.mouseHelp end
     line = lines[floor(love.timer.getTime() / 6) % #lines + 1]
     lg.setColor(C.label)

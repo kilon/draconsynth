@@ -244,9 +244,18 @@ function Engine:setupVoice(v, L, note, vol, vel)
   c.me, c.mst, c.mrs = 0, 1, 0
   c.ic3, c.ic4, c.lz = 0, 0, 0
   self:setupMod(v, L, tnote, vel)
-  if L.osc == "sample" then
+  if L.osc == "sample" or L.osc == "gran" then
     local smp
-    if L.wave == "multi" then
+    if L.osc == "gran" then
+      -- GRANULAR: grains of one sample; the first grain starts at once
+      smp = self:getSample(L.sample)
+      if not smp then return false end
+      v.root = L.root or 48
+      local gl = c.gLen
+      if not gl then c.gPos, c.gInc, c.gAge, c.gLen = {}, {}, {}, {}; gl = c.gLen end
+      for j = 1, Song.MAX_GRAINS do gl[j] = 0 end
+      c.gT, c.gScan = 0, 0
+    elseif L.wave == "multi" then
       local m = self:getMulti(L.multi, L.preset)
       if not m or #m.regions == 0 then return false end
       local r = pickRegion(m.regions, tnote + 12, vel)
@@ -642,6 +651,7 @@ for i = 0, SN do SINT[i] = sin(TWO_PI * i / SN) end
 local S = {}        -- one block of raw oscillator output
 for i = 1, 16 do S[i] = 0 end
 local sqrt, tan, PI = math.sqrt, math.tan, math.pi
+local abs = math.abs
 local Synth = require("synth")
 
 -- an envelope stage under modulation (j: 1 attack, 2 decay, 3 sustain %, 4 release; d = matrix sum -1..1).
@@ -836,6 +846,71 @@ Engine.lfoStep = lfoStep
 local FTYPE = { lp = 1, hp = 2, bp = 3, notch = 4 }
 local FMODEL = { svf = 1, svf24 = 2, ladder = 3, ms20 = 4 }
 
+-- GRANULAR: m samples of grains into S[1..m] (dscore.c grainBlock is the same code in C)
+local GWIN = { smooth = 1, tri = 2, square = 3 }
+local function grainBlock(v, L, data, len, srate, rate, p, modPos, dvPos, m)
+  local NG = Song.MAX_GRAINS
+  local gPos, gInc, gAge, gLen = v.gPos, v.gInc, v.gAge, v.gLen
+  local span = len - 1
+  local inc0 = 2 ^ ((p - v.root + v.tune / 100) / 12) * srate / rate
+  local gsz = max(32, floor((L.grSize or 80) * rate / 1000))
+  local interval = rate / max(1, L.grDens or 30)
+  local pos = (L.grPos or 30) + modPos * 100 + dvPos * 100
+  pos = min(100, max(0, pos))
+  local center = 1 + pos / 100 * span + v.gScan
+  local spray = (L.grSpray or 0) / 100 * span * 0.5
+  local jit, rev, win = (L.grJit or 0) / 1200, L.grRev or 0, GWIN[L.grWin] or 1
+  local ov = gsz / interval
+  local norm = 1 / sqrt(max(1, ov))
+  local gT = v.gT
+  for k = 1, m do
+    gT = gT - 1
+    if gT <= 0 then
+      gT = gT + interval
+      local j = 1
+      while j <= NG and gLen[j] > 0 do j = j + 1 end
+      if j <= NG then
+        local st = center + (random() * 2 - 1) * spray
+        while st >= len do st = st - span end
+        while st < 1 do st = st + span end
+        local inc = inc0
+        if jit > 0 then inc = inc * 2 ^ ((random() * 2 - 1) * jit) end
+        if rev > 0 and random() * 100 < rev then inc = -inc end
+        gPos[j], gInc[j], gAge[j], gLen[j] = st, inc, 0, gsz
+      end
+    end
+    local s = 0
+    for j = 1, NG do
+      local gl = gLen[j]
+      if gl > 0 then
+        local x = gAge[j] / gl
+        local w
+        if win == 1 then w = 4 * x * (1 - x); w = w * w
+        elseif win == 2 then w = 1 - abs(2 * x - 1)
+        else w = min(1, 10 * min(x, 1 - x)) end
+        local ps = gPos[j]
+        while ps >= len do ps = ps - span end
+        while ps < 1 do ps = ps + span end
+        local ip = floor(ps)
+        local a = data[ip]
+        s = s + (a + (data[ip + 1] - a) * (ps - ip)) * w
+        gPos[j] = ps + gInc[j]
+        local ag = gAge[j] + 1
+        if ag >= gl then gLen[j] = 0 else gAge[j] = ag end
+      end
+    end
+    S[k] = s * norm
+  end
+  v.gT = gT
+  -- scan: the centre moves through the sample (wraps around)
+  local sc = v.gScan + m * (L.grScan or 0) / 100 * srate / rate
+  if span > 0 then
+    while sc >= span do sc = sc - span end
+    while sc <= -span do sc = sc + span end
+  end
+  v.gScan = sc
+end
+
 -- render one voice. Output goes to L/R, or into the phase-modulation input of the voice it modulates.
 function Engine:renderVoice(v, outL, outR, i0, n)
   local L = v.ins
@@ -876,7 +951,7 @@ function Engine:renderVoice(v, outL, outR, i0, n)
   -- module setup
   local smp, data, len, pos, loopOn, ls, le = v.smp, nil, 0, v.pos, v.loopOn, v.ls, v.le
   local tbl, atbl, nva, oscs
-  if osc == "sample" then
+  if osc == "sample" or osc == "gran" then
     if not smp then v.active = false; return end
     data, len = smp.data, smp.len
   elseif osc == "wt" then
@@ -971,7 +1046,9 @@ function Engine:renderVoice(v, outL, outR, i0, n)
     local base = i0 + k0 - 1     -- output index of S[1] is base + 1
 
     -- oscillator block into S[1..m]
-    if osc == "sample" then
+    if osc == "gran" then
+      grainBlock(v, L, data, len, smp.rate, rate, p, mdest == "wtpos" and mod or 0, nroutes > 0 and dv[8] or 0, m)
+    elseif osc == "sample" then
       local inc = 2 ^ ((p - v.root + v.tune / 100) / 12) * smp.rate / rate
       for k = 1, m do
         local ip = floor(pos)
@@ -1417,7 +1494,8 @@ end
 -- A layer's settings are copied into a ds_layer once per mix call (Engine:layerC); voices keep their DSP
 -- state in v.c (ds_voice) and get their control values (pitch, volume, pan...) before every render.
 
-local OSC_ID = { va = 1, wt = 2, add = 3, fm = 4, sample = 5 }
+local OSC_ID = { va = 1, wt = 2, add = 3, fm = 4, sample = 5, gran = 6 }
+local GWIN_ID = { smooth = 1, tri = 2, square = 3 }
 local MDEST_ID = { wtpos = 1, level = 2, pan = 3, fine = 4, cut = 5, fb = 6 }
 local VAW = { square = 1, pulse25 = 2, pulse12 = 3, saw = 4, tri = 5, sine = 6, noise = 7, draw = 8 }
 local LFOW = { sine = 1, tri = 2, saw = 3, ramp = 4, square = 5, sh = 6, smooth = 7 }
@@ -1460,6 +1538,8 @@ function Engine:syncLayer(rec, L)
   c.ma, c.md, c.ms, c.mr = L.ma or 0, L.md or 500, L.ms or 0, L.mr or 200
   c.sweepMs, c.sweep, c.detune = L.sweepMs or 100, L.sweep or 0, L.detune or 0
   c.wtPos, c.wtScan, c.wtScanMs, c.wtScanMode = L.wtPos or 0, L.wtScan or 0, L.wtScanMs or 1000, SCANM[L.wtScanMode] or 1
+  c.grPos, c.grSpray, c.grSize, c.grDens = L.grPos or 30, L.grSpray or 0, L.grSize or 80, L.grDens or 30
+  c.grJit, c.grScan, c.grRev, c.grWin = L.grJit or 0, L.grScan or 0, L.grRev or 0, GWIN_ID[L.grWin] or 1
   rec.tbl = nil
   if osc == 2 then
     local tbl = Synth.getTable(L.wt or "BASIC", self.loadSample)
