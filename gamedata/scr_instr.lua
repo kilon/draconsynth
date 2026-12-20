@@ -396,7 +396,10 @@ function I.slotLabel(L, id)
   ensureMods(L)
   if id == "osc" then return Song.MODULE_SHORT[L.osc] or "OSC" end
   if id == "matrix" then return "MTRX" end
-  if not I.slotLoaded(L, id) then return "+" end
+  if not I.slotLoaded(L, id) then          -- an empty slot says what goes in it: +FX1, +LFO2, +FILT
+    if id == "filter" then return "+FILT" end
+    return "+" .. (id:sub(1, 2) == "fx" and "FX" or "LFO") .. slotNum(id)
+  end
   if id == "filter" then return Song.FILTER_TYPE_LABEL[L.ftype] or "FILT" end
   if id:sub(1, 2) == "fx" then return Song.AFX_SHORT[L.afx[slotNum(id)].type] end
   return "LFO" .. slotNum(id)
@@ -1746,6 +1749,7 @@ I.help = {
   "PIANO: hold Y + left/right: semitone, Y + up/down: octave (plays the key)   hold X: hear C-3",
   "PRESET (first control): up/down = previous/next preset, hold A + up/down = category, A = category list   MENU: more",
   "RACK: up/down picks a slot (AUDIO: OSC > FILTER > FX1-6   MOD: LFO1-6, MATRIX), A: load/change its module   MENU: unload, move",
+  "EFFECTS (Brick): SELECT + down = page list with every rack slot: FX 1-6, FILTER, LFO 1-6, MATRIX; SELECT + left/right = next slot page",
   "DEVICE PRESET (next control after RACK, the green display in the device header): up/down = previous/next, A = list, MENU: save / delete",
   "Hold X: hear C-3   Y or MENU: copy / paste instrument, presets, layers, modulation, record, edit sample   SELECT+D-pad: pages",
   "SAMPLE / GRANULAR: RECORD (A) = microphone or RESAMPLE, EDIT (A) = the sample editor on the CRT (markers, loop, process menu)",
@@ -3487,17 +3491,82 @@ local function bigPageOf(pages)
   return 1
 end
 
+-- The Brick's PAGE list covers the whole rack: BROWSER and ZONE, then every rack slot (OSC, FILTER, FX 1-6 with
+-- the effect's name or "(empty)", LFO 1-6, MATRIX), then the envelope. A page of another slot opens that slot.
+local function slotPageTitle(L, sl, title)
+  local head, num = title:match("^(%S+)%s*(.*)$")          -- "FX1", "1/2"
+  head = head:gsub("^(%a+)(%d)$", "%1 %2")
+  local what = ""
+  if sl:sub(1, 2) == "fx" then
+    local f = L.afx and L.afx[slotNum(sl)]
+    what = (f and f.type ~= "off") and Song.AFX_LABEL[f.type] or "(empty)"
+  elseif sl:sub(1, 3) == "lfo" then what = I.slotLoaded(L, sl) and "" or "(empty)"
+  elseif sl == "filter" then
+    what = I.slotLoaded(L, sl) and (Song.FILTER_TYPE_LABEL[L.ftype] or "") or "(empty)"
+  end
+  local t = head
+  if what ~= "" then t = t .. " " .. what end
+  if num ~= "" then t = t .. " " .. num end
+  return t
+end
+function I.allPages()
+  local L = cur()
+  ensureMods(L)
+  local here = I.bigPages(L)
+  local out = {}
+  for _, p in ipairs(here) do
+    if p.label == "BROWSER" or p.label == "ZONE" then out[#out + 1] = { title = p.title, slot = I.slot, page = p } end
+  end
+  local saved = I.slot
+  for _, list in ipairs({ I.RACK_AUDIO, I.RACK_MOD }) do
+    for _, sl in ipairs(list) do
+      I.slot = sl
+      local ps = sl == saved and here or I.bigPages(L)
+      for _, p in ipairs(ps) do
+        if p.label == sl:upper() then
+          out[#out + 1] = { title = slotPageTitle(L, sl, p.title), slot = sl, page = p }
+        end
+      end
+    end
+  end
+  I.slot = saved
+  for _, p in ipairs(here) do
+    if p.label:sub(1, 4) == "ENV " then out[#out + 1] = { title = p.title, slot = I.slot, page = p } end
+  end
+  return out
+end
+
 function I.pages()
-  local pages = I.bigPages(cur())
-  local labels = {}
-  for i, p in ipairs(pages) do labels[i] = p.title end
-  return labels, bigPageOf(pages)
+  local all = I.allPages()
+  local labels, curI = {}, 1
+  for i, e in ipairs(all) do
+    labels[i] = e.title
+    if e.slot == I.slot then
+      for _, c in ipairs(e.page.ids) do if c[1] == I.sel then curI = i end end
+    end
+  end
+  return labels, curI
 end
 
 function I.setPage(i)
-  local pages = I.bigPages(cur())
-  local p = pages[math.max(1, math.min(#pages, i))]
-  if p and p.ids[1] then I.sel = p.ids[1][1]; I.followBrowse() end
+  local all = I.allPages()
+  local e = all[math.max(1, math.min(#all, i))]
+  if not e then return end
+  if e.slot ~= I.slot then
+    I.slot = e.slot
+    -- the slot's pages again (they depend on the open slot), the first one of this slot
+    for _, x in ipairs(I.allPages()) do
+      if x.slot == e.slot and x.title == e.title then e = x; break end
+    end
+  end
+  -- the first control of the page; on a slot's first page the one after RACK (RACK itself would change the slot)
+  local ids = e.page.ids
+  local first = ids[1] and ids[1][1]
+  if first == "rack" and ids[2] then
+    first = ids[2][1]
+    if first == "devPreset" and ids[3] then first = ids[3][1] end
+  end
+  if first then I.sel = first; I.followBrowse() end
 end
 
 -- a list / text control: label, then [<] LCD [>]; a click on the LCD opens its list (or steps it)
@@ -3542,6 +3611,38 @@ local function prepare()
   return it
 end
 
+-- the Brick's effect pages: the layer's effect chain on a CRT (FX 1-6 in series, the open one lit, its settings)
+local function drawFxCRT(it, x, y, w, h)
+  local L = ensureMods(it)
+  local k = slotNum()
+  local col = W.GREEN
+  W.crt(x, y, w, h, "EFFECT CHAIN", col, function(cw, ch)
+    local lg = love.graphics
+    local rowH = math.floor((ch - 12) / Song.NUM_AFX)
+    for j = 1, Song.NUM_AFX do
+      local f = L.afx[j]
+      local yy = 6 + (j - 1) * rowH
+      if j == k then
+        lg.setColor(col[1], col[2], col[3], 0.18); lg.rectangle("fill", 4, yy - 1, cw - 8, rowH - 1, 2, 2)
+      end
+      local txt
+      if f.type == "off" then txt = string.format("FX %d  ---  (empty)", j)
+      else
+        local d = I.DEVICE[f.type]
+        txt = string.format("FX %d  %-12s MIX %3d", j, d and d[1]:upper() or f.type:upper(), f.mix)
+        for q = 1, 4 do
+          local nm = Song.AFX_PARAMS[f.type][q]
+          if nm then txt = txt .. "  " .. nm:sub(1, 4) .. " " .. AFX.paramText(f, q) end
+        end
+      end
+      W.crtText(txt, 10, yy + math.floor((rowH - 14) / 2), col, j == k and 1 or (f.type == "off" and 0.35 or 0.7))
+      if j < Song.NUM_AFX then
+        lg.setColor(col[1], col[2], col[3], 0.25); lg.line(18, yy + rowH - 1, 18, yy + rowH + 1)
+      end
+    end
+  end)
+end
+
 function I.drawBig()
   local lg = love.graphics
   local C = A.COL
@@ -3572,6 +3673,7 @@ function I.drawBig()
     top, rowH = BIG_TOP + BIG_BROWSER_H + 6, BIG_CRT_ROW_H
   elseif page.crt then
     if page.crt == "env" then drawEnvCRT(it, 10, BIG_TOP + 2, A.W - 20, BIG_CRT_H)
+    elseif I.slot:sub(1, 2) == "fx" and page.label ~= "ZONE" then drawFxCRT(it, 10, BIG_TOP + 2, A.W - 20, BIG_CRT_H)
     else drawModuleCRT(it, 10, BIG_TOP + 2, A.W - 20, BIG_CRT_H) end
     top, rowH = BIG_TOP + BIG_CRT_H + 6, BIG_CRT_ROW_H
   end

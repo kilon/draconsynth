@@ -2228,6 +2228,42 @@ if okMain then
 
   ---------------------------------------------------------------- Brick layout (2x)
   local function selectWith(d) love.keypressed("tab", "tab", false); key(d); love.keyreleased("tab"); frame() end
+  test("Brick: the effects are on the instrument's PAGE list (every rack slot), load one with the pad", function()
+    resetUI()
+    local I = A.screens.instrument
+    A.setBig(true); A.goScreen("instrument"); I.layer = 1; I.slot = "osc"; I.sel = "patch"
+    local L = I.cur(true); L.afx = Song.defaultAfx()
+    frame()
+    selectWith("down")
+    ok(A.menu and A.menu.title == "PAGE", "SELECT + down: page list")
+    local want
+    for i, it in ipairs(A.menu.items) do if it.label:find("^FX 1") then want = i end end
+    ok(want, "FX 1 is in the page list")
+    ok(A.menu.items[want].label:find("empty"), "shows it is empty: " .. A.menu.items[want].label)
+    local labels = {}
+    for _, it in ipairs(A.menu.items) do labels[#labels + 1] = it.label end
+    local all = table.concat(labels, "|")
+    for _, x in ipairs({ "FILTER", "FX 6", "LFO 1", "MATRIX", "ENV" }) do ok(all:find(x), x .. " listed") end
+    A.menu.sel = want; key("x"); frame()
+    eq(I.slot, "fx1", "the page opens rack slot FX 1"); eq(I.sel, "fxType", "on its EFFECT control")
+    -- tap A: the effect list; pick HALL REVERB
+    key("x"); frame()
+    ok(A.menu, "effect list")
+    for i, it in ipairs(A.menu.items) do if it.label:find("HALL") then A.menu.sel = i end end
+    key("x"); frame()
+    eq(L.afx[1].type, "hall", "HALL REVERB loaded in FX 1")
+    local labels2 = I.pages()
+    local f1
+    for _, l in ipairs(labels2) do if l:find("^FX 1") then f1 = l end end
+    ok(f1 and f1:find("HALL"), "the page list names it: " .. tostring(f1))
+    -- SELECT + right walks on through the rack
+    local before = I.slot
+    for _ = 1, 3 do selectWith("right") end
+    ok(I.slot ~= before, "SELECT + right turns pages into the next slots (" .. I.slot .. ")")
+    A.setBig(false); I.slot = "osc"; I.sel = "patch"; L.afx = Song.defaultAfx()
+    A.goScreen("pattern")
+  end)
+
   test("Brick layout: BRICK button, 512x384 at 2x, SELECT + D-pad pages tracks on the pad", function()
     A.goScreen("pattern"); frame()
     hclick(940, 80)                                         -- desktop header: BRICK
@@ -2303,7 +2339,16 @@ if okMain then
     -- left/right walk every control; the page follows the selected one
     local seen = {}
     for _ = 1, 40 do key("right"); frame(); local _, p = I.pages(); seen[p] = true end
-    for i = 1, #list do ok(seen[i], "instrument page " .. i .. " reached with the D-pad") end
+    -- the open slot's pages with left/right; the other rack slots' pages are opened from the page list
+    for i, e in ipairs(I.allPages()) do
+      if e.slot == I.slot then ok(seen[i], "instrument page " .. i .. " reached with the D-pad")
+      else
+        local slot0 = I.slot
+        I.setPage(i); frame()
+        eq(I.slot, e.slot, "page " .. i .. " (" .. e.title .. ") opens its slot")
+        I.slot = slot0; I.sel = "patch"
+      end
+    end
   end)
   test("Brick layout: header drop-downs and DESK button (mouse), 400 random presses per screen", function()
     A.setBig(true); A.goScreen("pattern"); frame()
