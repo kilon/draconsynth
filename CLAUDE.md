@@ -29,7 +29,7 @@ It started as "BrickTracker" and was renamed.
 | song.lua | data model, save/load (.dsy = Lua table text; old .btk loads too) |
 | multisample.lua | SFZ parser/loader, SoundFont 2 parser, preset to regions |
 | scr_pattern.lua | pattern editor, block select (hold B + d-pad), block menu (tap X) with transport and track banks |
-| kbd.lua | note preview keyboard (double tap X or Y on any screen: main.lua A.tapBtn/tapT, A.Y_DOUBLE = 0.35 s; a single Y tap's menu waits A.Y_MENU_DELAY (A.yMenuAt, A.fireYMenu; another button opens it at once; tests set 0 and key() clears A.tapBtn unless TAPS); also pattern/roll menu first entry): main.lua hands every button to Kbd.press/release while Kbd.on; white = LEFT DOWN RIGHT UP Y B A X, black = A + LEFT DOWN RIGHT UP Y, L1/R1 octave |
+| kbd.lua | note preview keyboard (double tap X = the preview button, on any screen: main.lua TAPPABLE, A.tapBtn/tapT, A.Y_DOUBLE = 0.35 s; Y is not tappable, its menu opens at once (A.Y_MENU_DELAY = 0; the delayed-menu code A.yMenuAt/fireYMenu is kept for a tappable Y); tests: key() clears A.tapBtn unless TAPS); also pattern/roll menu first entry): main.lua hands every button to Kbd.press/release while Kbd.on; white = LEFT DOWN RIGHT UP Y B A X, black = A + LEFT DOWN RIGHT UP Y, L1/R1 octave |
 | roll.lua | piano roll of one track (pattern MENU > Piano roll): Roll.on routes the pattern screen's input/drawing here |
 | modimport.lua | MOD / S3M / XM / IT / MPTM import |
 | scr_song.lua | order list + pattern matrix, song settings |

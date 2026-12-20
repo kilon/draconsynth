@@ -95,12 +95,11 @@ DraconSynth uses the buttons the same way on every screen:
 * **A** acts: it opens a list (drop-downs, sample files), switches a switch, or opens a tool (DRAW, RECORD, EDIT).
 * **B** goes back: out of a selection, the piano roll, the wave pen or the sample editor first, else back to the PATTERN screen.
 * **X** (hold) hears the sound: the row on the PATTERN screen, C-3 on the instrument screen.
-* **Y** (tap) opens the screen's **pop-up menu**, the same as **MENU**. The menu appears a moment (about a
-  third of a second) after the tap, when no second tap can follow; press another button and it appears at once.
-  Held with the D-pad it is a modifier (instrument: Y + D-pad plays the piano), and then no menu opens.
-* **X or Y twice quickly** (double tap) opens the **note keyboard** on any screen or page: play the current
-  instrument with the buttons; START or MENU closes it. A double tap of Y never shows the menu; a double tap
-  of X stops the first tap's preview. Only two taps of the same button in a row count.
+* **Y** (tap) opens the screen's **pop-up menu**, the same as **MENU**. Held with the D-pad it is a modifier
+  (instrument: Y + D-pad plays the piano), and then no menu opens.
+* **X twice quickly** (double tap the preview button) opens the **note keyboard** on any screen or page: play
+  the current instrument with the buttons; START or MENU closes it. A single X tap still previews; the second
+  tap stops that preview and opens the keyboard. Only two X taps in a row count.
 * **A + B** clears or resets: the selected knob to its default, a pattern field (note off on the note column),
   an order entry on the SONG screen.
 * Holding **B** with the D-pad is a modifier (pattern: select a block; instrument: the modulation ring), not "back".
@@ -143,7 +142,7 @@ desktop starts in the normal layout; the choice is remembered. On the Brick itse
 
 ### Note keyboard
 
-**Double-tap X or Y** anywhere in DraconSynth (or the first entry of the pattern menu, also in the piano roll) opens
+**Double-tap X** (the preview button) anywhere in DraconSynth (or the first entry of the pattern menu, also in the piano roll) opens
 the **note keyboard**: a piano
 over the bottom of the screen that plays the current instrument with the buttons, as long as you hold them.
 The key you play lights up.

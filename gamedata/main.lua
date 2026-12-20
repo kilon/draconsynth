@@ -200,16 +200,16 @@ local Kbd = require("kbd")
 local Volume = require("volume")
 local OL = require("onlinelib")
 
-A.Y_DOUBLE = 0.35    -- seconds: a second tap of the same face button this soon opens the note keyboard
-A.Y_MENU_DELAY = A.Y_DOUBLE -- a single Y tap opens the menu only once no second tap can follow (0 = at once)
-local TAPPABLE = { x = true, y = true }   -- X (preview) and Y (menu): tapped twice = the note keyboard
+A.Y_DOUBLE = 0.35    -- seconds: a second tap of the preview button this soon opens the note keyboard
+A.Y_MENU_DELAY = 0   -- > 0 (and "y" in TAPPABLE): a single Y tap's menu would wait for a possible second tap
+local TAPPABLE = { x = true }   -- X (preview): tapped twice = the note keyboard; Y keeps its menu at once
 local tapLog = 0
 
 local function press(btn)
   -- the note keyboard takes every button while it is open (not inside a menu)
   if Kbd.on and not A.menu and not A.export then Kbd.press(btn); return end
-  -- double tap of X (preview) or Y (menu): the note keyboard, on every screen. Only two taps of the same
-  -- button in a row count: any other button in between, or used together with it, cancels it.
+  -- double tap of X (the preview button): the note keyboard, on every screen. Only two taps in a row count:
+  -- any other button in between, or used together with it, cancels it.
   if A.yMenuAt and btn ~= "y" then A.fireYMenu() end    -- another button after a Y tap: the menu at once
   if A.tapDown and A.tapDown ~= btn then A.tapDownUsed = true end
   if A.tapBtn ~= btn then A.tapBtn, A.tapT = nil, nil end
