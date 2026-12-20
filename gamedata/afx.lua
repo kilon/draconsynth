@@ -304,7 +304,7 @@ function AFX.process(fx, st, bl, br, i0, n, ctx)
         ph1 = ph1 + d1; ph1 = ph1 - floor(ph1); v1 = cos(TWO_PI * ph1)
         ph2 = ph2 + d2; ph2 = ph2 - floor(ph2); v2 = cos(TWO_PI * ph2)
       end
-      local acc = (l + r) * 0.2
+      local acc = (l + r) * 0.45          -- (Rings: 0.2; here the level of the old reverb)
       local rd
       rd = B[(w + t1) % size]; acc = acc + rd * kap; B[(w + b1) % size] = acc; acc = acc * -kap + rd
       rd = B[(w + t2) % size]; acc = acc + rd * kap; B[(w + b2) % size] = acc; acc = acc * -kap + rd

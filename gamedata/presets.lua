@@ -301,11 +301,22 @@ assert(#list == 120, "factory presets: " .. #list)
 -- Delay TIME with SYNC on (p4 = 100): 17 = 1/16, 42 = 1/8, 50 = 1/4T, 58 = 1/8D, 67 = 1/4
 local byName = {}
 for _, p in ipairs(list) do byName[p.name] = p end
+
+-- Dec 2026: the presets use the HALL reverb (Rings / Dattorro, much smoother tails) where they were written with
+-- the old REVERB. An old spec { "reverb", mix, size, damp, width, pre } becomes { "hall", mix, time, damp, diffuse, mod }:
+-- TIME matched to the old decay (size 85 -> 46, 95 -> 66), the level is the same (hall input gain 0.45).
+function Presets.hallFromReverb(f)
+  if f[1] ~= "reverb" then return f end
+  local size = f[3] or 60
+  return { "hall", f[2], math.max(0, math.min(100, math.floor((size - 62) * 2 + 0.5))), f[4] or 40, 58, 60 }
+end
+
 local function rack(p, t)
   local name = p.name or "layer"
   if t.fx then
     local a = Song.defaultAfx()
     for k, f in ipairs(t.fx) do
+      f = Presets.hallFromReverb(f)
       local x = Song.newAfx(f[1])
       if f[2] then x.mix = f[2] end
       for j = 1, 4 do if f[j + 2] then x["p" .. j] = f[j + 2] end end

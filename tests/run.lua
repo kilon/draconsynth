@@ -200,6 +200,28 @@ test("HALL reverb (Rings / Dattorro): the C core and the Lua engine agree, it ri
   end
 end)
 
+test("factory presets and demo songs use the HALL reverb (no old REVERB left)", function()
+  local Presets = require("presets")
+  local halls, old = 0, {}
+  local function scan(it, where)
+    for _, f in ipairs(it.afx or {}) do
+      if f.type == "reverb" then old[#old + 1] = where end
+      if f.type == "hall" then halls = halls + 1 end
+    end
+    for _, l in pairs(it.layers or {}) do scan(l, where) end
+  end
+  for i, p in ipairs(Presets.list) do scan(Presets.make(i), p.name) end
+  for _, f in ipairs(love.filesystem.getDirectoryItems("demos")) do
+    if f:match("%.dsy$") then
+      local s = Song.deserialize(love.filesystem.read("demos/" .. f))
+      for _, it in ipairs(s.instruments) do scan(it, f .. " " .. (it.name or "")) end
+      for _, it in ipairs(s.presets or {}) do scan(it, f .. " user " .. (it.name or "")) end
+    end
+  end
+  eq(#old, 0, "old reverb in: " .. table.concat(old, ", "):sub(1, 200))
+  ok(halls > 100, "hall reverbs: " .. halls)
+end)
+
 test("VA DRAW wave: a drawn oscillator sounds, the same in the C core and the Lua engine", function()
   local s = Song.new()
   local it = s.instruments[1]

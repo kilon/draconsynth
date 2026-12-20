@@ -283,6 +283,7 @@ local function applyRack(it, t)
     if k == "fx" then
       it.afx = Song.defaultAfx()
       for j, f in ipairs(v) do
+        f = Presets.hallFromReverb(f)
         local x = Song.newAfx(f[1])
         if f[2] then x.mix = f[2] end
         for q = 1, 4 do if f[q + 2] then x["p" .. q] = f[q + 2] end end
@@ -942,7 +943,7 @@ local function trimSends(s)
       for _, row in ipairs(p.data) do
         local cell = row[c]
         local it = cell and cell.ins and s.instruments[cell.ins]
-        if it then for _, f in ipairs(it.afx or {}) do if f.type == "delay" or f.type == "reverb" then own = true end end end
+        if it then for _, f in ipairs(it.afx or {}) do if f.type == "delay" or f.type == "reverb" or f.type == "hall" then own = true end end end
       end
     end
     if own then s.tracks[c].send = floor(s.tracks[c].send * 0.5) end

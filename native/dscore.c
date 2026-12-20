@@ -996,7 +996,7 @@ static void fxProcess(int t, double fmix, const double *P, ds_fx *st, float *bl,
         ph1 += d1; ph1 -= dfloor(ph1); v1 = dcos(TWO_PI * ph1);
         ph2 += d2; ph2 -= dfloor(ph2); v2 = dcos(TWO_PI * ph2);
       }
-      double acc = (l + r) * 0.2, rd;
+      double acc = (l + r) * 0.45, rd;   /* (Rings: 0.2) */
       rd = B[(w + t1) & M]; acc += rd * kap; B[(w + b1) & M] = (float)acc; acc = acc * -kap + rd;
       rd = B[(w + t2) & M]; acc += rd * kap; B[(w + b2) & M] = (float)acc; acc = acc * -kap + rd;
       rd = B[(w + t3) & M]; acc += rd * kap; B[(w + b3) & M] = (float)acc; acc = acc * -kap + rd;
