@@ -45,6 +45,11 @@ DP.FX = {
     { "Small Room", 25, 25, 45, 60, 0 }, { "Plate", 30, 50, 25, 80, 10 }, { "Concert Hall", 35, 75, 40, 90, 20 },
     { "Cathedral", 40, 95, 35, 100, 30 }, { "Dark Chamber", 35, 60, 85, 70, 5 }, { "Ambience", 20, 15, 50, 50, 0 },
   },
+  hall = {
+    { "Dragon Hall", 35, 60, 40, 60, 70 }, { "Bright Plate", 30, 45, 15, 75, 50 }, { "Vast Cavern", 40, 92, 45, 70, 80 },
+    { "Warm Room", 25, 25, 70, 50, 40 }, { "Shimmer Space", 45, 85, 20, 80, 100 }, { "Dark Abyss", 45, 97, 85, 65, 60 },
+    { "Drum Plate", 22, 35, 30, 80, 20 },
+  },
   comp = {
     { "Gentle Glue", 100, 30, 20, 30, 50 }, { "Punchy Drums", 100, 55, 40, 40, 20 }, { "Squash", 100, 75, 80, 5, 40 },
     { "Limiter", 100, 40, 100, 0, 30 }, { "Bass Even", 100, 50, 50, 20, 60 },

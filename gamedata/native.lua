@@ -132,7 +132,7 @@ void ds_mixdown(ds_eng *e, int n);
 void ds_to_int16(const ds_eng *e, short *p, int n);
 ]]
 
-local VERSION = 3
+local VERSION = 4
 
 local ok = pcall(ffi.cdef, CDEF)
 if not ok then return nil end

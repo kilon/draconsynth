@@ -2683,6 +2683,7 @@ I.DEVICE = {
   chorus = { "Choir", "Chorus Ensemble" }, flanger = { "Wingbeat", "Flanger" }, phaser = { "Phase Wyrm", "Phaser" },
   delay = { "Echo Cave", "Delay" }, reverb = { "Cathedral", "Reverb" }, comp = { "Grip", "Compressor" },
   eq = { "Forge", "3-Band EQ" }, trem = { "Tremor", "Tremolo / Auto-pan" },
+  hall = { "Dragon Hall", "Plate / Hall Reverb" },
 }
 
 -- the rack device of a slot: title table for W.panel ({ name, sub, lcd }) and its colour

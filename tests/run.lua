@@ -180,6 +180,26 @@ test("native core sounds like the Lua engine: presets of every module, effect an
   ok(n > 40, "compared " .. n .. " presets")
 end)
 
+test("HALL reverb (Rings / Dattorro): the C core and the Lua engine agree, it rings, every setting is stable", function()
+  local AFX = require("afx")
+  local base, len, size = AFX.hallGeo(22050)
+  ok(base[10] + len[10] + 1 <= size, "all 10 delay lines fit the buffer")
+  ok(math.floor(6261 * 22050 / 48000 + 50 * 22050 / 48000) + 1 <= len[10], "modulated read stays inside del2")
+  for _, prm in ipairs({ { 35, 60, 40, 60, 70 }, { 100, 100, 0, 100, 100 }, { 60, 0, 100, 0, 0 } }) do
+    local s = Song.new()
+    local it = s.instruments[1]
+    it.oscs[1].wave = "saw"; it.d = 150; it.s = 0; it.r = 40
+    it.afx = Song.defaultAfx()
+    it.afx[1] = { type = "hall", mix = prm[1], p1 = prm[2], p2 = prm[3], p3 = prm[4], p4 = prm[5] }
+    local md, ra, rb = compareEngines(s, function(e, b)
+      if b == 0 then e:trigger(e.voices[1], 1, 48, 60) end
+      if b == 6 then e:release(e.voices[1]) end
+    end)
+    ok(md < 1e-3, string.format("hall %s: max difference %.6f (rms %.4f / %.4f)", table.concat(prm, ","), md, ra, rb))
+    ok(ra > 0.003 and ra < 1, "sounds, no blow-up: " .. ra)
+  end
+end)
+
 test("VA DRAW wave: a drawn oscillator sounds, the same in the C core and the Lua engine", function()
   local s = Song.new()
   local it = s.instruments[1]
@@ -1104,7 +1124,8 @@ if okMain then
     key("right"); frame(); eq(I.sel, "fxMix")
     key("up"); frame(); eq(A.song.instruments[1].afx[1].mix, Song.AFX_DEFAULTS.reverb[1] + 1, "MIX +1")
     I.sel = "rack"; key("x"); frame()
-    for _ = 1, 13 do key("down") end; key("x"); frame()
+    for i, it in ipairs(A.menu.items) do if it.label:find("Move right") then A.menu.sel = i end end
+    key("x"); frame()
     eq(A.song.instruments[1].afx[2].type, "reverb", "moved right into FX 2"); eq(A.song.instruments[1].afx[1].type, "off")
     eq(I.slot, "fx2", "the rack follows the effect")
     key("escape"); frame(); ok(A.menu, "MENU")

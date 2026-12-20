@@ -20,7 +20,7 @@ int _fltused = 0;
 #define EXPORT __attribute__((visibility("default")))
 #endif
 
-#define DS_VERSION 3
+#define DS_VERSION 4
 #define MAXN 2048
 #define NCH 16
 
@@ -728,7 +728,28 @@ EXPORT int ds_render_voice(ds_voice *v, const ds_layer *L, float *outL, float *o
 
 /* ------------------------------------------------------------------ effects (afx.lua) */
 
-enum { FX_OFF, FX_DRIVE, FX_RING, FX_CRUSH, FX_CHORUS, FX_FLANGER, FX_PHASER, FX_DELAY, FX_REVERB, FX_COMP, FX_EQ, FX_TREM };
+enum { FX_OFF, FX_DRIVE, FX_RING, FX_CRUSH, FX_CHORUS, FX_FLANGER, FX_PHASER, FX_DELAY, FX_REVERB, FX_COMP, FX_EQ, FX_TREM,
+       FX_HALL };
+
+/* HALL: the Griesinger reverb topology from Dattorro's paper (4 allpass diffusers, then a loop of
+   2 x (2 allpasses + 1 delay) with slowly modulated delays), ported from Mutable Instruments Rings
+   (rings/dsp/fx/reverb.h + fx_engine.h, Copyright 2014 Emilie Gillet, MIT licence: licenses/LICENSE.MutableInstruments.txt).
+   Delay lengths scaled from 48 kHz to the engine rate; afx.lua hallGeo / "hall" is the same, step for step.
+   Line k (0..9): ap1-4 in st->ao/an[0..3], dap1a dap1b del1 dap2a dap2b del2 in st->co/cn[0..5]. */
+static const int HALL_LEN[10] = { 150, 214, 319, 527, 2182, 2690, 4501, 2525, 2197, 6312 };
+static int hallGeo(double rate, int *base, int *len) {
+  double sc = rate / 48000;
+  int off = 0;
+  for (int k = 0; k < 10; k++) {
+    int n = (int)dfloor(HALL_LEN[k] * sc + 0.5);
+    if (n < 2) n = 2;
+    len[k] = n; base[k] = off;
+    off += n + 1;
+  }
+  int size = 1;
+  while (size < off + 2) size *= 2;
+  return size;
+}
 
 static const int REV_C[4] = { 558, 594, 638, 678 };
 static const int REV_A[2] = { 278, 220 };
@@ -737,6 +758,11 @@ static const int REV_A[2] = { 278, 220 };
 EXPORT int ds_fx_size(int type, double rate, int which) {
   if (type == FX_CHORUS || type == FX_FLANGER) return 2048 + 1;
   if (type == FX_DELAY) return (int)dfloor(rate * 1.6) + 1;
+  if (type == FX_HALL) {
+    if (which == 2) return 0;
+    int base[10], len[10];
+    return hallGeo(rate, base, len) + 1;
+  }
   if (type == FX_REVERB) {
     if (which == 2) return (int)dfloor(rate * 0.11) + 1;
     int t = 0;
@@ -764,6 +790,12 @@ EXPORT void ds_fx_init(ds_fx *st, int type, double rate, float *b1, float *b2) {
       for (int k = 0; k < 2; k++) { int n = REV_A[k] + side * 12; st->ao[a] = off; st->an[a] = n; off += n + 1; a++; }
     }
     st->presize = (int)dfloor(rate * 0.11);
+  } else if (type == FX_HALL) {
+    int base[10], len[10];
+    st->size = hallGeo(rate, base, len);
+    for (int k = 0; k < 4; k++) { st->ao[k] = base[k]; st->an[k] = len[k]; }
+    for (int k = 0; k < 6; k++) { st->co[k] = base[k + 4]; st->cn[k] = len[k + 4]; }
+    st->hl = 1; st->hr = 1;              /* LFO values (cos 0) */
   }
 }
 
@@ -943,6 +975,57 @@ static void fxProcess(int t, double fmix, const double *P, ds_fx *st, float *bl,
       br[i] = (float)(r + yr * mix - r * wet);
     }
     st->w = w; st->lpl = lpl; st->lpr = lpr;
+
+  } else if (t == FX_HALL) {
+    double krt = 0.35 + 0.63 * p1, klp = 0.95 - 0.7 * p2, kap = 0.45 + 0.3 * p3, mamp = p4;
+    float *B = st->b1;
+    int size = st->size, M = size - 1;
+    double sc = rate / 48000;
+    double o2 = 6261 * sc, a2 = 50 * sc * mamp, o1 = 4460 * sc, a1 = 40 * sc * mamp;
+    int w = st->w;
+    double lp1 = st->lpl, lp2 = st->lpr, ph1 = st->ph, ph2 = st->fl, v1 = st->hl, v2 = st->hr;
+    double d1 = 0.5 * 32 / rate, d2 = 0.3 * 32 / rate;
+    int b1 = st->ao[0], b2 = st->ao[1], b3 = st->ao[2], b4 = st->ao[3];
+    int t1 = b1 + st->an[0] - 1, t2 = b2 + st->an[1] - 1, t3 = b3 + st->an[2] - 1, t4 = b4 + st->an[3] - 1;
+    int b5 = st->co[0], b6 = st->co[1], b7 = st->co[2], b8 = st->co[3], b9 = st->co[4], b10 = st->co[5];
+    int t5 = b5 + st->cn[0] - 1, t6 = b6 + st->cn[1] - 1, t8 = b8 + st->cn[3] - 1, t9 = b9 + st->cn[4] - 1;
+    for (int i = 0; i < n; i++) {
+      double l = bl[i], r = br[i];
+      w--; if (w < 0) w += size;
+      if ((w & 31) == 0) {
+        ph1 += d1; ph1 -= dfloor(ph1); v1 = dcos(TWO_PI * ph1);
+        ph2 += d2; ph2 -= dfloor(ph2); v2 = dcos(TWO_PI * ph2);
+      }
+      double acc = (l + r) * 0.2, rd;
+      rd = B[(w + t1) & M]; acc += rd * kap; B[(w + b1) & M] = (float)acc; acc = acc * -kap + rd;
+      rd = B[(w + t2) & M]; acc += rd * kap; B[(w + b2) & M] = (float)acc; acc = acc * -kap + rd;
+      rd = B[(w + t3) & M]; acc += rd * kap; B[(w + b3) & M] = (float)acc; acc = acc * -kap + rd;
+      rd = B[(w + t4) & M]; acc += rd * kap; B[(w + b4) & M] = (float)acc; acc = acc * -kap + rd;
+      double apout = acc;
+      double off = o2 + a2 * v2;
+      int oi = (int)dfloor(off);
+      int ia = (w + oi + b10) & M;
+      double a = B[ia];
+      acc = apout + (a + (B[(ia + 1) & M] - a) * (off - oi)) * krt;
+      lp1 += klp * (acc - lp1); acc = lp1;
+      rd = B[(w + t5) & M]; acc += rd * -kap; B[(w + b5) & M] = (float)acc; acc = acc * kap + rd;
+      rd = B[(w + t6) & M]; acc += rd * kap; B[(w + b6) & M] = (float)acc; acc = acc * -kap + rd;
+      B[(w + b7) & M] = (float)acc;
+      double wl = acc * 2;
+      off = o1 + a1 * v1;
+      oi = (int)dfloor(off);
+      ia = (w + oi + b7) & M;
+      a = B[ia];
+      acc = apout + (a + (B[(ia + 1) & M] - a) * (off - oi)) * krt;
+      lp2 += klp * (acc - lp2); acc = lp2;
+      rd = B[(w + t8) & M]; acc += rd * kap; B[(w + b8) & M] = (float)acc; acc = acc * -kap + rd;
+      rd = B[(w + t9) & M]; acc += rd * -kap; B[(w + b9) & M] = (float)acc; acc = acc * kap + rd;
+      B[(w + b10) & M] = (float)acc;
+      double wr = acc * 2;
+      bl[i] = (float)(l * (1 - mix * 0.5) + wl * mix);
+      br[i] = (float)(r * (1 - mix * 0.5) + wr * mix);
+    }
+    st->w = w; st->lpl = lp1; st->lpr = lp2; st->ph = ph1; st->fl = ph2; st->hl = v1; st->hr = v2;
 
   } else if (t == FX_REVERB) {
     double room = 0.70 + p1 * 0.28, damp = p2 * 0.6, width = p3;

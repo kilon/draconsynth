@@ -164,6 +164,9 @@ companion/dragon_sampler.py runs on the computer:
   device (I.DEVICE: logo + subtitle per module / effect, e.g. Wyrm VA, Cathedral reverb). Device header: bypass switch,
   gothic logo, subtitle, patch display (device preset, < > + click = list), dragon emblem; W.rackSection = recessed
   labelled area. CRTs and the layout are unchanged; other screens keep the dragon look.
+- HALL reverb (afx type "hall", C FX_HALL, Dec 2026): Mutable Instruments Rings reverb (MIT, licenses/LICENSE.MutableInstruments.txt),
+  float lines scaled from 48 kHz (AFX.hallGeo / hallGeo must match), state in existing ds_fx fields (ao/an, co/cn, w, ph, fl,
+  hl, hr, lpl, lpr). DS_VERSION 4. The old "reverb" stays as it was so old songs sound the same.
 - Effect libraries researched (Dec 2026) for better FX in dscore.c, all MIT-compatible: Mutable Instruments
   (MIT: Clouds/Rings reverb, diffuser, pitch shifter, ensemble), Airwindows (MIT), DaisySP main repo (MIT; ReverbSc etc. are
   LGPL - not usable), Signalsmith (MIT), el-visio dattorro-verb (MIT), Freeverb (PD), Cytomic SVF papers (PD), ADAA (BSD-3).

@@ -206,12 +206,12 @@ end
 
 -- audio effects: up to 6 per layer, in series
 Song.NUM_AFX = 6
-Song.AFX_TYPES = { "off", "drive", "ring", "crush", "chorus", "flanger", "phaser", "delay", "reverb", "comp", "eq", "trem" }
+Song.AFX_TYPES = { "off", "drive", "ring", "crush", "chorus", "flanger", "phaser", "delay", "reverb", "comp", "eq", "trem", "hall" }
 Song.AFX_LABEL = { off = "OFF", drive = "DISTORTION", ring = "RING MOD", crush = "BITCRUSH", chorus = "CHORUS",
   flanger = "FLANGER", phaser = "PHASER", delay = "DELAY", reverb = "REVERB", comp = "COMPRESSOR", eq = "EQUALIZER",
-  trem = "TREMOLO/PAN" }
+  trem = "TREMOLO/PAN", hall = "HALL REVERB" }
 Song.AFX_SHORT = { off = "---", drive = "DIST", ring = "RING", crush = "CRUSH", chorus = "CHOR", flanger = "FLNG",
-  phaser = "PHAS", delay = "DLY", reverb = "VERB", comp = "COMP", eq = "EQ", trem = "TREM" }
+  phaser = "PHAS", delay = "DLY", reverb = "VERB", comp = "COMP", eq = "EQ", trem = "TREM", hall = "HALL" }
 -- names of p1..p4 for every type (nil = not used) and the values a new effect starts with {mix, p1, p2, p3, p4}
 Song.AFX_PARAMS = {
   off = {}, drive = { "DRIVE", "TONE", "MODE", "LEVEL" }, ring = { "FREQ", "TRACK", "SHAPE" },
@@ -219,12 +219,13 @@ Song.AFX_PARAMS = {
   phaser = { "RATE", "DEPTH", "FEEDBK", "STAGES" }, delay = { "TIME", "FEEDBK", "TONE", "SYNC" },
   reverb = { "SIZE", "DAMP", "WIDTH", "PRE" }, comp = { "THRESH", "RATIO", "ATTACK", "RELEASE" },
   eq = { "LOW", "MID", "HIGH", "MIDFRQ" }, trem = { "RATE", "DEPTH", "PAN", "SHAPE" },
+  hall = { "TIME", "DAMP", "DIFFUSE", "MOD" },
 }
 Song.AFX_DEFAULTS = {
   off = { 100, 0, 0, 0, 0 }, drive = { 100, 40, 60, 0, 60 }, ring = { 50, 40, 0, 0, 0 }, crush = { 100, 50, 40, 0, 0 },
   chorus = { 50, 30, 40, 30, 80 }, flanger = { 50, 20, 60, 50, 20 }, phaser = { 50, 25, 70, 40, 50 },
   delay = { 30, 40, 40, 60, 0 }, reverb = { 30, 60, 40, 80, 0 }, comp = { 100, 50, 50, 20, 40 },
-  eq = { 100, 50, 50, 50, 50 }, trem = { 100, 40, 50, 0, 0 },
+  eq = { 100, 50, 50, 50, 50 }, trem = { 100, 40, 50, 0, 0 }, hall = { 35, 55, 40, 60, 70 },
 }
 function Song.newAfx(t)
   t = Song.AFX_DEFAULTS[t] and t or "off"

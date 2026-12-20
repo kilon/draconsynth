@@ -30,9 +30,29 @@ function AFX.tail(fx)
   local t = fx.type
   if t == "delay" then return 1.5 + fx.p2 / 100 * 6
   elseif t == "reverb" then return 1 + fx.p1 / 100 * 5
+  elseif t == "hall" then return 1.5 + fx.p1 / 100 * 9
   elseif t == "chorus" or t == "flanger" or t == "phaser" then return 0.3 end
   return 0.05
 end
+
+-- HALL: the Griesinger reverb topology described in Dattorro's paper (4 allpass diffusers on the input, then a
+-- loop of 2 x (2 allpasses + 1 delay) with slowly modulated delays), ported from Mutable Instruments Rings
+-- (rings/dsp/fx/reverb.h + fx_engine.h, Copyright 2014 Emilie Gillet, MIT licence, see licenses/).
+-- Delay lengths are scaled from 48 kHz to the engine rate; dscore.c hallGeo / FX_HALL is the same, step for step.
+local HALL_LEN = { 150, 214, 319, 527, 2182, 2690, 4501, 2525, 2197, 6312 }
+local function hallGeo(rate)
+  local sc = rate / 48000
+  local base, len, off = {}, {}, 0
+  for k = 1, 10 do
+    local n = max(2, floor(HALL_LEN[k] * sc + 0.5))
+    len[k], base[k] = n, off
+    off = off + n + 1
+  end
+  local size = 1
+  while size < off + 2 do size = size * 2 end
+  return base, len, size, sc
+end
+AFX.hallGeo = hallGeo
 
 -- fresh state for one effect slot
 function AFX.newState(t, rate)
@@ -59,6 +79,10 @@ function AFX.newState(t, rate)
       end
     end
     st.pre = buffer(floor(rate * 0.11)); st.presize = floor(rate * 0.11); st.pw = 0
+  elseif t == "hall" then
+    st.base, st.len, st.size, st.sc = hallGeo(rate)
+    st.b = buffer(st.size)
+    st.w, st.lp1, st.lp2, st.ph1, st.ph2, st.v1, st.v2 = 0, 0, 0, 0, 0, 1, 1
   elseif t == "phaser" then
     st.zl, st.zr, st.ph, st.fl, st.fr = {}, {}, 0, 0, 0
     for k = 1, 12 do st.zl[k] = 0; st.zr[k] = 0 end
@@ -262,6 +286,57 @@ function AFX.process(fx, st, bl, br, i0, n, ctx)
       br[i] = r + yr * mix - r * (mix > 0.5 and (mix - 0.5) or 0)
     end
     st.w, st.lpl, st.lpr = w, lpl, lpr
+
+  elseif t == "hall" then
+    local krt, klp, kap, mamp = 0.35 + 0.63 * p1, 0.95 - 0.7 * p2, 0.45 + 0.3 * p3, p4
+    local B, size, base, len, sc = st.b, st.size, st.base, st.len, st.sc
+    local o2, a2, o1, a1 = 6261 * sc, 50 * sc * mamp, 4460 * sc, 40 * sc * mamp
+    local w, lp1, lp2, ph1, ph2, v1, v2 = st.w, st.lp1, st.lp2, st.ph1, st.ph2, st.v1, st.v2
+    local d1, d2 = 0.5 * 32 / rate, 0.3 * 32 / rate
+    local b1, b2, b3, b4 = base[1], base[2], base[3], base[4]
+    local t1, t2, t3, t4 = b1 + len[1] - 1, b2 + len[2] - 1, b3 + len[3] - 1, b4 + len[4] - 1
+    local b5, b6, b7, b8, b9, b10 = base[5], base[6], base[7], base[8], base[9], base[10]
+    local t5, t6, t8, t9 = b5 + len[5] - 1, b6 + len[6] - 1, b8 + len[8] - 1, b9 + len[9] - 1
+    for i = i0, i1 do
+      local l, r = bl[i], br[i]
+      w = w - 1; if w < 0 then w = w + size end
+      if w % 32 == 0 then
+        ph1 = ph1 + d1; ph1 = ph1 - floor(ph1); v1 = cos(TWO_PI * ph1)
+        ph2 = ph2 + d2; ph2 = ph2 - floor(ph2); v2 = cos(TWO_PI * ph2)
+      end
+      local acc = (l + r) * 0.2
+      local rd
+      rd = B[(w + t1) % size]; acc = acc + rd * kap; B[(w + b1) % size] = acc; acc = acc * -kap + rd
+      rd = B[(w + t2) % size]; acc = acc + rd * kap; B[(w + b2) % size] = acc; acc = acc * -kap + rd
+      rd = B[(w + t3) % size]; acc = acc + rd * kap; B[(w + b3) % size] = acc; acc = acc * -kap + rd
+      rd = B[(w + t4) % size]; acc = acc + rd * kap; B[(w + b4) % size] = acc; acc = acc * -kap + rd
+      local apout = acc
+      -- left branch: del2 -> damping -> 2 allpasses -> del1
+      local off = o2 + a2 * v2
+      local oi = floor(off)
+      local ia = (w + oi + b10) % size
+      local a = B[ia]
+      acc = apout + (a + (B[(ia + 1) % size] - a) * (off - oi)) * krt
+      lp1 = lp1 + klp * (acc - lp1); acc = lp1
+      rd = B[(w + t5) % size]; acc = acc + rd * -kap; B[(w + b5) % size] = acc; acc = acc * kap + rd
+      rd = B[(w + t6) % size]; acc = acc + rd * kap; B[(w + b6) % size] = acc; acc = acc * -kap + rd
+      B[(w + b7) % size] = acc
+      local wl = acc * 2
+      -- right branch: del1 -> damping -> 2 allpasses -> del2
+      off = o1 + a1 * v1
+      oi = floor(off)
+      ia = (w + oi + b7) % size
+      a = B[ia]
+      acc = apout + (a + (B[(ia + 1) % size] - a) * (off - oi)) * krt
+      lp2 = lp2 + klp * (acc - lp2); acc = lp2
+      rd = B[(w + t8) % size]; acc = acc + rd * kap; B[(w + b8) % size] = acc; acc = acc * -kap + rd
+      rd = B[(w + t9) % size]; acc = acc + rd * -kap; B[(w + b9) % size] = acc; acc = acc * kap + rd
+      B[(w + b10) % size] = acc
+      local wr = acc * 2
+      bl[i] = l * (1 - mix * 0.5) + wl * mix
+      br[i] = r * (1 - mix * 0.5) + wr * mix
+    end
+    st.w, st.lp1, st.lp2, st.ph1, st.ph2, st.v1, st.v2 = w, lp1, lp2, ph1, ph2, v1, v2
 
   elseif t == "reverb" then
     local room = 0.70 + p1 * 0.28
