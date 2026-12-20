@@ -543,6 +543,7 @@ function love.load()
       elseif L and L.osc == "add" then Synth.additiveTable(L) end
     end
   end
+  Volume.init()                       -- the device volume, for the VOLUME overlay (Brick)
   bootProgress(1, "ready")
   if A.floppy then A.floppy:stop() end
   A.say("Welcome to DraconSynth - START plays the demo, SELECT switches screens, FILE has 36 demo songs")

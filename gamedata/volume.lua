@@ -1,41 +1,99 @@
--- volume.lua : the Brick's VOLUME buttons set DraconSynth's master volume (the MASTER fader of the mixer's
--- master strip, A.settings.master 5..100) and show a slider overlay while they are used; it slides away
--- V.SHOW seconds after the last press. Holding a button repeats. (The system's own volume keeps working too.)
+-- volume.lua : the Brick's VOLUME buttons change the DEVICE volume (KNULLI's own key daemon, triggerhappy, runs
+-- /usr/bin/volume-button: knulli-audio setSystemVolume +-5, repeating while held). DraconSynth does not touch
+-- its master track; it only shows a "VOLUME" slider overlay with the device volume while the buttons are used
+-- (gone V.SHOW seconds after the last press).
+-- The level shown is predicted at once (+-5, the same repeat timing as volume-button) and corrected by reading
+-- the real value (V.READ_CMD) in a love.thread, so the audio never waits for the shell.
 local A = require("app")
 local W = require("widgets")
 
 local V = {}
 V.SHOW, V.STEP = 2.5, 5
-V.shownAt = nil          -- love.timer time of the last change (nil = hidden)
-local held, heldT, repT = nil, 0, 0
+V.READ_CMD = "knulli-audio getSystemVolume"
+V.shownAt = nil          -- love.timer time of the last press (nil = hidden)
+V.level = nil            -- device volume 0..100 (nil = not known yet)
+V.reader = nil           -- tests: function() -> number (instead of the thread)
+local held, heldT, repT, readT = nil, 0, 0, 0
 
 local function now() return love.timer.getTime() end
 
--- change the master volume by d steps
-function V.step(d)
-  local m = A.settings.master or 45
-  m = math.max(5, math.min(100, m + d * V.STEP))
-  A.settings.master = m
-  if A.engine then A.engine.master = m / 100 end
-  V.shownAt = now()
-  V.dirty = true
+------------------------------------------------------------------ reading the device volume (background thread)
+
+local THREAD = [[
+local req = love.thread.getChannel("ds_vol_req")
+local res = love.thread.getChannel("ds_vol_res")
+while true do
+  local cmd = req:demand()
+  if cmd == "quit" then break end
+  local f = io.popen(cmd .. " 2>/dev/null")
+  local out = f and f:read("*a") or ""
+  if f then f:close() end
+  res:push(out)
+end
+]]
+
+local function startThread()
+  if V.thread ~= nil then return V.thread end
+  V.thread = false
+  if love.thread and love.thread.newThread then
+    local ok, th = pcall(love.thread.newThread, THREAD)
+    if ok and th then
+      th:start()
+      V.thread = th
+      V.req, V.res = love.thread.getChannel("ds_vol_req"), love.thread.getChannel("ds_vol_res")
+    end
+  end
+  return V.thread
 end
 
-function V.press(d) held, heldT, repT = d, 0, 0; V.step(d) end
-function V.release() held = nil end
+-- ask for the real volume (the answer arrives in V.update)
+function V.read()
+  if V.reader then
+    local v = tonumber(V.reader())
+    if v then V.level = math.max(0, math.min(100, v)) end
+    return
+  end
+  if not A.onBrick or not startThread() then return end
+  if V.res:getCount() == 0 and V.req:getCount() == 0 then V.req:push(V.READ_CMD) end
+end
+
+------------------------------------------------------------------ buttons
+
+-- the shown level moves at once; the system does the real change
+local function predict(d)
+  if V.level then V.level = math.max(0, math.min(100, V.level + d * V.STEP)) end
+  V.shownAt = now()
+end
+
+function V.press(d)
+  held, heldT, repT, readT = d, 0, 0, 0.15
+  predict(d)
+end
+function V.release()
+  held = nil
+  readT = 0.15            -- read the final value shortly after the system's last step
+end
 
 function V.update(dt)
   if held then
+    -- volume-button: one step, then after 0.5 s a step every 0.1 s while held
     heldT = heldT + dt
-    if heldT > 0.45 then
+    if heldT > 0.5 then
       repT = repT + dt
-      while repT >= 0.09 do repT = repT - 0.09; V.step(held) end
+      while repT >= 0.1 do repT = repT - 0.1; predict(held) end
     end
   end
-  -- settings are written once the overlay has gone (not on every press)
-  if V.dirty and not held and (not V.shownAt or now() - V.shownAt > V.SHOW) then
-    V.dirty = false
-    A.saveSettings()
+  if readT > 0 then
+    readT = readT - dt
+    if readT <= 0 then V.read(); if held then readT = 0.3 end end
+  end
+  if V.res then
+    while true do
+      local out = V.res:pop()
+      if not out then break end
+      local v = tonumber(tostring(out):match("(%d+)"))
+      if v then V.level = math.max(0, math.min(100, v)) end
+    end
   end
 end
 
@@ -54,15 +112,19 @@ function V.draw(Wd, H, top)
   local h = 58
   local x = math.floor((Wd - w) / 2)
   local y = math.floor((top or 70) + 10 - slide * (h + 30))
-  W.panel(x, y, w, h, "MASTER VOLUME")
-  local m = A.settings.master or 45
-  -- speaker
+  W.panel(x, y, w, h, "VOLUME")
+  local m = V.level or 0
+  -- speaker (a cross when muted)
   local sx, sy = x + 16, y + 34
   lg.setColor(C.text)
   lg.rectangle("fill", sx, sy - 4, 6, 8)
   lg.polygon("fill", sx + 6, sy - 4, sx + 13, sy - 10, sx + 13, sy + 10, sx + 6, sy + 4)
   lg.setLineWidth(1.5)
-  for k = 1, math.min(3, math.ceil(m / 34)) do lg.arc("line", "open", sx + 13, sy, 4 + k * 4, -0.7, 0.7) end
+  if V.level and m == 0 then
+    lg.line(sx + 17, sy - 5, sx + 25, sy + 5); lg.line(sx + 17, sy + 5, sx + 25, sy - 5)
+  else
+    for k = 1, math.min(3, math.ceil(m / 34)) do lg.arc("line", "open", sx + 13, sy, 4 + k * 4, -0.7, 0.7) end
+  end
   lg.setLineWidth(1)
   -- segmented slider: 20 LEDs, green -> amber -> red
   local bx, bw = x + 44, w - 44 - 58
@@ -78,11 +140,14 @@ function V.draw(Wd, H, top)
     lg.rectangle("fill", bx + (k - 1) * sw + 1, sy - 8, sw - 2, 16, 2, 2)
     if on then lg.setColor(1, 1, 1, 0.25); lg.rectangle("fill", bx + (k - 1) * sw + 2, sy - 7, sw - 4, 5, 1, 1) end
   end
-  -- the value
+  -- the value ("..." until the first reading)
   lg.setFont(A.font)
-  local t = tostring(m)
+  local t = V.level and tostring(m) or "..."
   lg.setColor(C.cursor)
   lg.print(t, math.floor(x + w - 14 - A.font:getWidth(t)), math.floor(sy - A.font:getHeight() / 2))
 end
+
+-- read the level once at start-up on the Brick, so the first press already shows the right value
+function V.init() V.read() end
 
 return V

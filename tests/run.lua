@@ -1351,7 +1351,7 @@ if okMain then
     eq(#A.song.order, n - 1, "A+B deletes the order entry"); eq(A.screen, "song")
     A.doUndo()
   end)
-  test("Brick VOLUME buttons set the master volume with a slider overlay that goes away", function()
+  test("Brick VOLUME buttons: the device volume (KNULLI), shown on an overlay; the master track stays as it is", function()
     local V = require("volume")
     local brick = {
       getID = function() return 98 end, isGamepad = function() return true end,
@@ -1362,35 +1362,40 @@ if okMain then
         if map[inp] then return "button", map[inp] end
       end,
     }
+    -- the system (KNULLI's volume-button) changes the real volume; here a fake one
+    local sys = 30
+    V.reader = function() return sys end
+    V.read(); eq(V.level, 30, "read at start")
     A.goScreen("pattern"); A.ch, A.chOff = 1, 0; frame()
     A.settings.master = 45; A.engine.master = 0.45
-    love.joystickpressed(brick, 2); love.joystickreleased(brick, 2); frame()
-    eq(A.settings.master, 50, "VOLUME UP: +5"); eq(A.engine.master, 0.5, "the engine follows")
+    love.joystickpressed(brick, 2); sys = 35; love.joystickreleased(brick, 2); frame()
+    eq(V.level, 35, "VOLUME UP: the overlay shows the device volume +5")
+    eq(A.settings.master, 45, "the master track is not changed"); eq(A.engine.master, 0.45)
     ok(V.visible(), "the overlay shows")
     eq(A.ch, 1, "no page turned"); ok(not A.menu)
     love.joystickpressed(brick, 1); love.joystickreleased(brick, 1); frame()
-    eq(A.settings.master, 45, "VOLUME DOWN: -5")
-    -- holding repeats
+    eq(V.level, 30, "VOLUME DOWN: -5 at once")
+    -- holding: the shown level follows the system's repeat; the reading corrects it
     love.joystickpressed(brick, 2)
     for _ = 1, 60 do love.update(1 / 60) end
+    ok(V.level > 30, "held: repeats (" .. V.level .. ")")
+    sys = 52
     love.joystickreleased(brick, 2)
-    ok(A.settings.master >= 60, "held: repeats (" .. A.settings.master .. ")")
-    for _ = 1, 40 do love.joystickpressed(brick, 2); love.joystickreleased(brick, 2) end
-    eq(A.settings.master, 100, "at most 100")
-    -- the mixer's master strip shows the same value
-    eq(A.screens.mixer.value and A.screens.mixer.value(Song.NUM_CH + 1, 1) or A.settings.master, 100)
-    -- it disappears after a few seconds, the settings are saved then
+    for _ = 1, 20 do love.update(1 / 60) end
+    eq(V.level, 52, "the real value after release")
+    love.draw()
     V.shownAt = love.timer.getTime() - V.SHOW - 1
     frame()
     ok(not V.visible(), "hidden again")
-    ok(love.filesystem.read("settings.txt"):find("master=100"), "saved")
+    eq(A.settings.master, 45, "master unchanged")
     -- keys too (some firmware sends them as keys)
     local ob = A.onBrick; A.onBrick = true
+    sys = 47
     love.keypressed("volumedown", "volumedown"); love.keyreleased("volumedown", "volumedown")
-    eq(A.settings.master, 95, "key VOLUMEDOWN")
+    for _ = 1, 20 do love.update(1 / 60) end
+    eq(V.level, 47, "key VOLUMEDOWN")
     A.onBrick = ob
-    A.settings.master = 45; A.engine.master = 0.45
-    V.shownAt = nil
+    V.reader, V.shownAt = nil, nil
   end)
 
   test("Online sample library: green CRT browser, preview before download, download and use (pad only)", function()

@@ -36,7 +36,7 @@ It started as "BrickTracker" and was renamed.
 | scr_instr.lua | instrument editor: MODULE drop-down, per-module panels and CRTs, envelope tabs AMP/FILTER/PITCH/MOD, menu with presets and FM algorithms (fill the operator matrix) |
 | devpresets.lua | rack device presets (DP): factory presets per effect type / filter / LFO, oscillator module presets = the module fields of the factory instruments with that module (Presets.make), user device presets in device_presets.txt (save dir, all songs); DP.kind(L, slot) = device key, DP.apply / current / label ("Hall *" = changed) / saveUser / deleteUser. scr_instr control "devPreset" (right after RACK) + the patch display in the device header |
 | onlinelib.lua | ONLINE SAMPLE LIBRARY (OL): green CRT browser over any screen (OL.on: main.lua routes buttons + draws it in place of the screen). Sources = GitHub repos (default VCSL, CC0; more in library_sources.txt), catalog = GitHub tree API cached in library_cache/<name>.txt, files from raw.githubusercontent.com via curl in a netthread (own channels dragon_lib_req/res; netthread r.curl). X preview (library_cache/preview/, last 8), A download to samples/online/, Y menu "download and use" (I.openLibrary: root from the file name). Opened from the SAMPLE list, instrument MENU, FILE button, AUTO SAMPLER menu. Tests: OL.fake replaces the network |
-| volume.lua | the Brick's VOLUME buttons: master volume steps of 5 (hold = repeat), MASTER VOLUME slider overlay drawn on top of everything, gone 2.5 s after the last press; settings saved then |
+| volume.lua | the Brick's VOLUME buttons change the DEVICE volume (KNULLI's triggerhappy runs /usr/bin/volume-button = knulli-audio setSystemVolume +-5 by itself); DraconSynth never changes its master for them, it only draws the VOLUME slider overlay (on top of everything, gone 2.5 s after the last press): level predicted at once, then read with `knulli-audio getSystemVolume` in a love.thread (V.reader in tests) |
 | afx.lua | per-layer audio effects (drive, ring, crush, chorus, flanger, phaser, delay, reverb, comp, eq, trem); AFX.process works in place on a stereo block, FFI delay lines |
 | synth.lua | built-in wavetables (256 x 16 frames, Synth.FAMILIES, TABLE_BY_NAME) + WAV tables from samples/wavetables/, additive table cache, partial shapes |
 | presets.lua | 616 read-only factory presets (37 categories), user-preset helpers (user presets live in song.presets), the builders (FMX, P, E) passed to the preset files below, developer overrides (presets_dev.lua) |
@@ -69,8 +69,8 @@ companion/dragon_sampler.py runs on the computer:
   (P.editing, blinking cursor): left/right walk the fields and wrap rows, A on the effect letter = effect list.
   **Brick face buttons:** SDL names them by Xbox position, the Brick prints Nintendo labels, so A.padSwapped() =
   settings.swap XOR A.onBrick swaps a<->b, x<->y. Raw joystick buttons outside the SDL mapping on the
-  "TRIMUI Brick Controller": the first two are VOLUME DOWN / UP (key codes 114/115) -> volume.lua: master volume
-  (A.settings.master, = the mixer's MASTER) + slider overlay for 2.5 s; never map them to anything else. Others are
+  "TRIMUI Brick Controller": the first two are VOLUME DOWN / UP (key codes 114/115) -> volume.lua: device volume
+  overlay only (the system changes the volume; the master track is not touched); never map them to anything else. Others are
   only logged; LED buttons: leftstick/rightstick if they come that way.
 - **No audio glitches from edits:** A.edit's undo snapshot (Song.serialize, ~150 ms on the Brick) is made in the
   background while the song plays (A.snapStep, a coroutine, ~3 ms a frame); edits close together while playing join

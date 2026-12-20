@@ -77,9 +77,9 @@ The header shows the DraconSynth title between the dragons, and below it the **S
 * **SELECT + DOWN** opens the page list.
 * **SELECT + LEFT / RIGHT** turns to the previous / next page.
 * **SELECT** alone still goes to the next screen (when you let go of it).
-* **VOLUME + / -** set DraconSynth's master volume (the MASTER fader on the mixer's master strip) in steps of 5;
-  hold to keep going. A MASTER VOLUME slider appears at the top while you press them and slides away a few
-  seconds later. DraconSynth writes the joystick buttons it sees to `log.txt` (the first
+* **VOLUME + / -** change the Brick's own (device) volume in steps of 5, as in every other game; hold to keep
+  going. A VOLUME slider shows the device volume at the top while you press them and slides away a few seconds
+  later. DraconSynth's master track (the MASTER fader on the mixer) is not changed by them. DraconSynth writes the joystick buttons it sees to `log.txt` (the first
   press of each), so the two LED buttons can be mapped once their numbers are known.
 
 Pages also turn by themselves: moving the pattern cursor to track 5 (R1) shows tracks 5-8, and walking through
