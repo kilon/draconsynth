@@ -1498,6 +1498,50 @@ if okMain then
     A.goScreen("pattern"); frame()
   end)
 
+  test("instruments: L1/R1 step through the used ones + one empty slot; + NEW appends; the pattern picks used ones only", function()
+    local I = A.screens.instrument
+    A.newSong(); A.dirty = false
+    eq(#A.insSeq(false), 12, "a new song: the 12-instrument kit"); eq(A.newInsSlot(), 13, "the empty slot follows")
+    A.goScreen("instrument"); I.browse = "song"; A.ins = 12; I.sel = "module"; frame()
+    key("w"); frame(); eq(A.ins, 13, "R1: the empty slot after the last instrument")
+    ok(I.emptySlot(), "empty"); local pg = I.pages(); eq(pg[1], "NEW INSTRUMENT")
+    love.draw(); A.bigUI = true; love.draw(); A.bigUI = false
+    key("w"); frame(); eq(A.ins, 1, "R1 again: wraps to the first, not to slot 14")
+    key("q"); frame(); eq(A.ins, 13, "L1 from the first: the empty slot")
+    -- the Y menu offers + New first
+    key("a"); frame(); ok(A.menu and A.menu.items[1].label:find("New instrument"), "menu: + New instrument"); A.menu = nil
+    -- tap A on + NEW INSTRUMENT
+    I.emptySel = 1; key("x"); frame()
+    ok(A.insUsed(13), "made"); eq(A.song.instruments[13].name, "Instrument 13"); ok(not I.emptySlot())
+    eq(A.newInsSlot(), 14, "a new empty slot after it")
+    key("w"); frame(); eq(A.ins, 14, "R1: the next empty slot")
+    -- + NEW FROM A PRESET: right, then A -> the preset browser
+    key("right"); frame(); eq(I.emptySel, 2)
+    key("x"); frame()
+    ok(A.insUsed(14)); eq(I.sel, "patch", "the preset browser"); eq(I.browse, "factory")
+    -- a gap (an emptied instrument) is skipped
+    A.song.instruments[5] = Song.newInstrument("square", "Empty")
+    A.ins = 4; key("w"); frame(); eq(A.ins, 6, "R1 skips the empty slot 5")
+    key("q"); frame(); eq(A.ins, 4, "L1 too")
+    eq(A.stepIns(5, 1, false, false), 6, "from a gap: the next one"); eq(A.stepIns(5, -1, false, false), 4, "or the previous")
+    -- the SONG list shows the used ones + the new slot
+    local seq = A.insSeq(true)
+    eq(#seq, 14, "13 used + the empty slot"); eq(seq[#seq], 15)
+    -- pattern: the instrument field only picks the song's instruments (hold A + up/down)
+    A.goScreen("pattern"); A.ch, A.chOff, A.row, A.col = 1, 0, 0, 2; frame()
+    local c = Song.getCell(A.curPat(), 0, 1)
+    c.note, c.ins = 48, 4
+    love.keypressed("x", "x", false); key("up"); love.keyreleased("x", "x"); frame()
+    eq(Song.getCell(A.curPat(), 0, 1).ins, 6, "up: 4 -> 6 (5 is empty)")
+    c = Song.getCell(A.curPat(), 0, 1); c.ins = 14
+    love.keypressed("x", "x", false); key("up"); love.keyreleased("x", "x"); frame()
+    eq(Song.getCell(A.curPat(), 0, 1).ins, 14, "the last one: no empty slot after it")
+    -- L2/R2 on the pattern screen: used instruments only
+    A.ins = 4; key("2"); frame(); eq(A.ins, 6, "R2 skips the gap")
+    A.ins = 14; key("2"); frame(); eq(A.ins, 14, "R2 stops at the last instrument")
+    A.newSong(); A.dirty = false; A.ins = 1
+  end)
+
   test("Brick buttons: volume keys (raw buttons outside the mapping) do nothing; face buttons go by their labels", function()
     local fake = {
       getID = function() return 99 end, isGamepad = function() return true end, getName = function() return "fake" end,

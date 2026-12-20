@@ -150,7 +150,7 @@ function R.press(b)
     A.ch = (A.ch - 1 + (b == "l1" and -1 or 1)) % Song.NUM_CH + 1
     A.say("Piano roll: track " .. A.ch)
   elseif b == "l2" or b == "r2" then
-    A.ins = clamp(A.ins + (b == "l2" and -1 or 1), 1, Song.MAX_INS, 1)
+    A.ins = A.stepIns(A.ins, b == "l2" and -1 or 1, false, false)
     A.say(string.format("Instrument %02d %s", A.ins, A.song.instruments[A.ins].name))
   end
 end

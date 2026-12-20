@@ -86,6 +86,10 @@ companion/dragon_sampler.py runs on the computer:
 - 16 tracks (Song.NUM_CH); the pattern editor shows 8 at a time (A.chOff follows the cursor; track strip under
   the grid), the mixer shows banks of 8 + master, the song matrix 16 narrow columns. Old 8-track songs load.
   Each cell is note / instrument / volume (also velocity) / effect letter / hex parameter.
+- Instrument navigation (Dec 2026): only used instruments (A.insUsed: name ~= "Empty" or layers) + on the instrument
+  screen one empty "+ NEW" slot after the last (A.newInsSlot, A.insSeq(withNew), A.stepIns(from, d, withNew, wrap)).
+  Empty slot = I.emptySlot(): the editor is replaced by the + NEW INSTRUMENT / + NEW FROM A PRESET panel
+  (I.createIns), I.pages = { "NEW INSTRUMENT" }. Pattern instrument field, pattern + roll L2/R2: used ones only.
 - 64 instruments; each has up to 4 layers (Song.MAX_LAYERS = 4 since v0.4, for the Brick's CPU; older songs keep their first 4,
   Song.OLD_MAX_LAYERS = 16 only for converting old FM layers). Layer 1 is the instrument table itself, layers 2..4 are
   `ins.layers[k]` with the same sound fields plus zone fields (on, keyLo, keyHi, velLo, velHi, transpose).

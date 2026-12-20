@@ -449,6 +449,61 @@ end
 -- a new song starts with a kit of factory presets on instruments 1-12
 A.NEW_KIT = { "Kick", "Snare", "Closed Hat", "Open Hat", "Clap", "Sub Bass", "Saw Bass", "Warm Pad", "E.Piano",
   "Saw Lead", "Saw Pluck", "Strings" }
+------------------------------------------------------------------ the song's instruments
+-- A song has 64 instrument slots, but the buttons only step through the instruments in use (a name other
+-- than "Empty") and, on the instrument screen, one empty slot after the last of them: the "+ NEW" slot.
+-- Creating an instrument there puts it at the end of the list, and the next empty slot follows it.
+function A.insUsed(i)
+  local ins = A.song.instruments[i]
+  return ins ~= nil and (ins.name ~= "Empty" or (ins.layers ~= nil and next(ins.layers) ~= nil))
+end
+
+-- the empty slot offered for a new instrument: after the last used one (or the first gap when slot 64 is used)
+function A.newInsSlot()
+  local last = 0
+  for i = 1, Song.MAX_INS do if A.insUsed(i) then last = i end end
+  if last < Song.MAX_INS then return last + 1 end
+  for i = 1, Song.MAX_INS do if not A.insUsed(i) then return i end end
+end
+
+-- slots in button order: the used instruments, then (withNew) the empty slot for a new one
+function A.insSeq(withNew)
+  local seq = {}
+  for i = 1, Song.MAX_INS do if A.insUsed(i) then seq[#seq + 1] = i end end
+  if withNew then
+    local n = A.newInsSlot()
+    if n and not A.insUsed(n) then
+      local k = #seq + 1
+      for j, v in ipairs(seq) do if v > n then k = j; break end end
+      table.insert(seq, k, n)
+    end
+  end
+  return seq
+end
+
+-- the instrument d steps away from `from` in that order (wraps around when wrap)
+function A.stepIns(from, d, withNew, wrap)
+  local seq = A.insSeq(withNew)
+  if #seq == 0 or d == 0 then return from end
+  local pos
+  for k, v in ipairs(seq) do if v == from then pos = k end end
+  if not pos then
+    -- `from` is not in the list (an empty gap): the first step lands on its neighbour in that direction
+    if d > 0 then
+      pos = #seq + 1
+      for k, v in ipairs(seq) do if v > from then pos = k; break end end
+      d = d - 1
+    else
+      pos = 0
+      for k, v in ipairs(seq) do if v < from then pos = k end end
+      d = d + 1
+    end
+  end
+  local k = pos + d
+  if wrap then k = (k - 1) % #seq + 1 else k = math.max(1, math.min(#seq, k)) end
+  return seq[k]
+end
+
 function A.newSong()
   local Presets = require("presets")
   local s = Song.new()

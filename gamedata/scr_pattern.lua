@@ -361,7 +361,9 @@ local function adjust(d)
     c.note, c.ins, L.note = n, c.ins or A.ins, n
     A.engine:previewOn(c.ins, n, c.vol)
   elseif col == 2 then
-    local v = clamp((c.ins or A.ins) + up + big * 4, 1, Song.MAX_INS, 1)
+    -- only the song's instruments (the used ones): up/down = next / previous, left/right = 4 at a time
+    local v = A.stepIns(c.ins or A.ins, up + big * 4, false, false)
+    if not A.insUsed(v) then A.say("This song has no instruments yet: make one on the INSTR screen") end
     c.ins, A.ins = v, v
   elseif col == 3 then
     local v = clamp((c.vol or L.vol) + up + big * 8, 0, 64, 48)
@@ -532,7 +534,7 @@ function P.press(b)
     if h.x then
       if b == "l2" then A.doUndo() else A.doRedo() end
     else
-      A.ins = clamp(A.ins + (b == "l2" and -1 or 1), 1, Song.MAX_INS, 1)
+      A.ins = A.stepIns(A.ins, b == "l2" and -1 or 1, false, false)
       A.say(string.format("Instrument %02d %s", A.ins, A.song.instruments[A.ins].name))
     end
   end

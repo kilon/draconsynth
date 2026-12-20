@@ -852,6 +852,36 @@ function I.slotMenu(id)
   A.openMenu(title .. string.format("   (layer %d)", I.layer), items)
 end
 
+------------------------------------------------------------------ the song's instruments: used ones + one empty slot
+
+-- the edited slot is empty (no instrument made there yet)
+function I.emptySlot() return not A.insUsed(A.ins) end
+
+-- L1/R1: the used instruments, then the empty slot for a new one (wraps)
+function I.stepIns(d)
+  A.ins = A.stepIns(A.ins, d, true, true)
+  I.layer = 1
+  I.emptySel = 1
+  if I.emptySlot() then A.say(string.format("Slot %02d is empty: A = + NEW INSTRUMENT", A.ins))
+  else A.say(string.format("Instrument %02d %s", A.ins, A.song.instruments[A.ins].name)) end
+end
+
+-- make an instrument in the empty slot (a plain saw); fromPreset: then the preset browser picks its sound
+function I.createIns(fromPreset)
+  A.edit()
+  local ins = Song.newInstrument("saw", string.format("Instrument %02d", A.ins))
+  A.song.instruments[A.ins] = ins
+  I.layer, I.slot = 1, "osc"
+  if fromPreset then
+    I.browse, I.sel, I.autoBrowse = "factory", "patch", false
+    I.scrollTo = I.currentPreset and I.currentPreset() or nil
+    A.say(string.format("Instrument %02d made: pick its sound (up/down = presets, A = categories)", A.ins))
+  else
+    I.sel = "module"
+    A.say(string.format("Instrument %02d made - a new empty slot follows it", A.ins))
+  end
+end
+
 ------------------------------------------------------------------ input
 
 function I.press(b)
@@ -861,8 +891,10 @@ function I.press(b)
     if b == "a" then A.edit(); I.penWrite() end
     return
   end
-  if b == "l1" then A.ins = (A.ins - 2) % Song.MAX_INS + 1
-  elseif b == "r1" then A.ins = A.ins % Song.MAX_INS + 1
+  if b == "l1" or b == "r1" then I.stepIns(b == "l1" and -1 or 1)
+  elseif I.emptySlot() then
+    -- an empty slot: only the + NEW buttons (A on release), START and the menu
+    if b == "start" then A.toggleSong() elseif b == "a" then A.aUsed = false end
   elseif b == "l2" or b == "r2" then selectLayer(I.layer + (b == "l2" and -1 or 1))
   elseif b == "start" then A.toggleSong()
   elseif b == "a" then A.aUsed = false
@@ -896,6 +928,10 @@ function I.release(b)
   if b == "x" then A.engine:previewOff(); return end
   if I.pen then
     if b == "b" then I.closeDraw() end
+    return
+  end
+  if I.emptySlot() and b == "a" then
+    if not A.aUsed then if I.emptySel == 2 then I.createIns(true) else I.createIns(false) end end
     return
   end
   if b == "y" then A.engine:previewOff()
@@ -1090,6 +1126,11 @@ I.PREVIEW_NOTE = 36
 function I.dir(d)
   if SE.active() and SE.dir(d) then return end
   if I.pen then I.drawDir(d); return end
+  if I.emptySlot() and not A.held.y then
+    -- the empty slot: left/right (or up/down) choose + NEW INSTRUMENT / + NEW FROM A PRESET
+    I.emptySel = 3 - (I.emptySel or 1)
+    return
+  end
   -- holding Y plays the preview note: the D-pad walks the piano (left/right = semitone, up/down = octave)
   if A.held.y then
     A.yUsed = true          -- Y + D-pad plays; Y alone opens the menu
@@ -1281,6 +1322,10 @@ function I.openMenu()
   if I.dstOf(I.sel) then
     local id = I.sel
     items[#items + 1] = { label = "Modulate " .. I.modLabel(id) .. " (pick sources)...", fn = function() I.modMenu(id) end }
+  end
+  if I.emptySlot() then
+    table.insert(items, 1, { label = "+ New instrument (this empty slot)", fn = function() I.createIns(false) end })
+    table.insert(items, 2, { label = "+ New instrument from a preset...", fn = function() I.createIns(true) end })
   end
   A.openMenu(string.format("INSTRUMENT %02d  -  %s   (layer %d)", A.ins, ins.name, I.layer), items)
   for _, x in ipairs({
@@ -1906,32 +1951,48 @@ local function drawSongList(top, NV, X, LW)
   local lg = love.graphics
   local C = A.COL
   local s = A.song
+  -- the used instruments, then the empty slot for a new one (and the edited slot, if it is an empty gap)
+  local seq = A.insSeq(true)
+  local here = 0
+  for k, v in ipairs(seq) do if v == A.ins then here = k end end
+  if here == 0 then
+    here = #seq + 1
+    for k, v in ipairs(seq) do if v > A.ins then here = k; break end end
+    table.insert(seq, here, A.ins)
+  end
   -- the list centres the instrument when it changes; the scroll bar can move it in between
-  if I.lastIns ~= A.ins or not I.insFirst then I.insFirst, I.lastIns = A.ins - floor(NV / 2), A.ins end
-  I.insFirst = max(1, min(I.insFirst, Song.MAX_INS - NV + 1))
+  if I.lastIns ~= A.ins or not I.insFirst then I.insFirst, I.lastIns = here - floor(NV / 2), A.ins end
+  I.insFirst = max(1, min(I.insFirst, #seq - NV + 1))
   local first = I.insFirst
-  for i = first, first + NV - 1 do
-    local y = top + (i - first) * 24
-    local here = i == A.ins
-    if here then
+  for k = first, min(#seq, first + NV - 1) do
+    local i = seq[k]
+    local y = top + (k - first) * 24
+    local on = i == A.ins
+    local used = A.insUsed(i)
+    if on then
       lg.setColor(C.cursor[1], C.cursor[2], C.cursor[3], 0.18); lg.rectangle("fill", X, y - 2, LW, 22, 3, 3)
       lg.setColor(C.cursor); lg.rectangle("line", X + 0.5, y - 1.5, LW - 1, 21, 3, 3)
     end
     local ins = s.instruments[i]
-    lg.setColor(here and { 1, 0.45, 0.15 } or { 0.25, 0.08, 0.04 }); lg.circle("fill", X + 10, y + 9, 3)
+    lg.setColor(on and { 1, 0.45, 0.15 } or { 0.25, 0.08, 0.04 }); lg.circle("fill", X + 10, y + 9, 3)
     lg.setFont(A.font)
-    lg.setColor(here and C.cursor or (ins.name == "Empty" and C.dim2 or C.text))
-    lg.print(string.format("%02d %s", i, ins.name), X + 20, y)
-    lg.setFont(A.small); lg.setColor(C.dim)
-    lg.print(Song.MODULE_SHORT[ins.osc] or "", X + LW - 24, y + 2)
-    local nl = Song.layerCount(ins)
-    if nl > 1 then lg.setColor(C.ins); lg.print("x" .. nl, X + LW - 46, y + 2) end
+    if used then
+      lg.setColor(on and C.cursor or C.text)
+      lg.print(string.format("%02d %s", i, ins.name), X + 20, y)
+      lg.setFont(A.small); lg.setColor(C.dim)
+      lg.print(Song.MODULE_SHORT[ins.osc] or "", X + LW - 24, y + 2)
+      local nl = Song.layerCount(ins)
+      if nl > 1 then lg.setColor(C.ins); lg.print("x" .. nl, X + LW - 46, y + 2) end
+    else
+      lg.setColor(on and C.cursor or C.dim)
+      lg.print(string.format("%02d + NEW", i), X + 20, y)
+    end
     A.hit(X, y - 2, LW, 22, {
-      click = function(b) A.ins = i; if b == 2 then I.openMenu() end end,
-      wheel = function(dy) A.ins = clamp(A.ins - dy, 1, Song.MAX_INS, 1) end,
+      click = function(b) A.ins = i; I.emptySel = 1; if b == 2 then I.openMenu() end end,
+      wheel = function(dy) I.stepIns(-dy) end,
     })
   end
-  A.scrollBar(X + LW + 4, top - 2, 10, NV * 24 - 2, Song.MAX_INS, NV, first, function(f) I.insFirst = f end)
+  A.scrollBar(X + LW + 4, top - 2, 10, NV * 24 - 2, #seq, NV, first, function(f) I.insFirst = f end)
 end
 
 -- factory or user presets with category headers; click loads, the loaded one is lit
@@ -3824,6 +3885,61 @@ for _, name in ipairs({ "draw", "drawBig" }) do
     W.rack = false
     if not ok then error(err, 0) end
   end
+end
+
+-- an empty slot: the editor gives way to a + NEW INSTRUMENT panel (desktop: over the rack and the CRTs, the
+-- PATCH MEMORY list stays; Brick layout: the whole room)
+I.emptySel = 1
+local function drawEmptyPanel(x, y, w, h, big)
+  local lg = love.graphics
+  local C = A.COL
+  A.hit(x, y, w, h, { click = function() end, wheel = function(dy) I.stepIns(-dy) end })
+  W.panel(x, y, w, h, string.format("SLOT %02d  -  EMPTY", A.ins))
+  local n = #A.insSeq(false)
+  local f = big and A.small or A.font
+  lg.setFont(f)
+  local ty = y + (big and 34 or 60)
+  local lines = {
+    n == 0 and "This song has no instruments yet." or string.format("The song has %d instrument%s; this slot comes after them.", n, n == 1 and "" or "s"),
+    "Make a new instrument here: it joins the end of the list,",
+    "and a new empty slot appears after it.",
+  }
+  for i, t in ipairs(lines) do
+    lg.setColor(i == 1 and C.text or C.dim)
+    lg.printf(t, x + 16, ty + (i - 1) * (big and 16 or 24), w - 32, "center")
+  end
+  local bw = big and floor((w - 44) / 2) or 300
+  local bh = big and 40 or 56
+  local by = ty + (big and 70 or 110)
+  local bx1 = big and x + 16 or floor(x + w / 2 - bw - 12)
+  local bx2 = bx1 + bw + 12 + (big and 0 or 12)
+  for k, b in ipairs({ { bx1, "+ NEW INSTRUMENT" }, { bx2, "+ NEW FROM A PRESET" } }) do
+    W.ledButton(b[1], by, bw, bh, b[2], false, { selected = I.emptySel == k })
+    A.hit(b[1], by, bw, bh, { click = function(btn) if btn == 1 then I.emptySel = k; I.createIns(k == 2) end end })
+  end
+  lg.setFont(A.small); lg.setColor(C.dim)
+  lg.printf(big and "A: make it   left/right: choose   L1/R1: instruments" or "A: make it   left/right: choose   L1/R1: the other instruments   Y: menu", x + 16, by + bh + (big and 14 or 24), w - 32, "center")
+  if not big then W.watermark(x + w / 2 - 54, by + bh + 80, 54, 0.35) end
+end
+
+local pagesOf, setPageOf = I.pages, I.setPage
+function I.pages()
+  if I.emptySlot() and not SE.active() then return { "NEW INSTRUMENT" }, 1 end
+  return pagesOf()
+end
+function I.setPage(i)
+  if I.emptySlot() and not SE.active() then return end
+  return setPageOf(i)
+end
+
+local drawFull, drawBrick = I.draw, I.drawBig
+function I.draw(...)
+  drawFull(...)
+  if I.emptySlot() and not SE.active() then drawEmptyPanel(262, 76, A.W - 282, A.H - 136, false) end
+end
+function I.drawBig(...)
+  if I.emptySlot() and not SE.active() then drawEmptyPanel(4, 2, A.W - 8, A.H - 4, true); return end
+  drawBrick(...)
 end
 
 return I

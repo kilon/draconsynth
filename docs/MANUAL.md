@@ -199,6 +199,14 @@ The instrument screen looks like a hardware rack: every part is its own rack uni
 The oscillator module (VA red, WT teal, ADD amber, FM purple, SAMPLE green, GRANULAR magenta), the filter,
 each LFO and each effect have their own name plate and faceplate colour.
 
+**The song's instruments.** A song has room for 64 instruments, but the buttons only go through the ones it
+uses. On the instrument screen **L1 / R1** (and the SONG list of PATCH MEMORY) step through them and then one
+**empty slot** after the last one, marked **+ NEW**. On that slot the screen shows two buttons:
+**+ NEW INSTRUMENT** (a plain saw sound to start from) and **+ NEW FROM A PRESET** (opens the preset browser for
+it): left/right to choose, **A** to make it (also in the Y menu). The new instrument joins the end of the list and
+a new empty slot appears after it. On the pattern screen the instrument number (hold A + up/down, or edit mode)
+and **L2 / R2** only pick the song's instruments.
+
 **Where the effects are.** Each layer has up to 6 effects (FX 1-6) and 6 LFOs in its RACK. Only loaded ones are
 shown; after the last one there is an **+ ADD** place. On the desktop: the tiles of the AUDIO row (OSC, FILTER, the
 effects, `+ADD`) and the MOD row (the LFOs, `+ADD`, MATRIX); click `+ADD` to load a new one. On the Brick,
