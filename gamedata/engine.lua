@@ -668,6 +668,13 @@ Engine.envMod = envMod
 
 -- naive VA waveforms (same levels as the original single oscillator)
 local DRAW_N = Song.DRAW_N
+-- PolyBLEP: rounds the jump of a saw / pulse over the two samples around it, so high notes do not alias
+local function polyBlep(t, dt)
+  if t < dt then t = t / dt; return t + t - t * t - 1 end
+  if t > 1 - dt then t = (t - 1) / dt; return t * t + t + t + 1 end
+  return 0
+end
+
 local function vaPass(w, m, phase, inc, g, noise, add, tab)
   if w == "draw" then
     -- the oscillator's drawn wave: DRAW_N points, linear in between
@@ -694,16 +701,24 @@ local function vaPass(w, m, phase, inc, g, noise, add, tab)
     return phase, noise
   end
   local pw = (w == "pulse25" and 0.25) or (w == "pulse12" and 0.125) or 0.5
+  local bl = inc > 0 and inc < 0.5
   for k = 1, m do
     phase = phase + inc
     if phase >= 1 then phase = phase - floor(phase) end
     local s
-    if w == "saw" then s = (2 * phase - 1) * 0.6
+    if w == "saw" then s = (2 * phase - 1 - (bl and polyBlep(phase, inc) or 0)) * 0.6
     elseif w == "tri" then s = (phase < 0.5) and (4 * phase - 1) or (3 - 4 * phase)
     elseif w == "sine" then
       local x = phase * SN; local i = floor(x); local a = SINT[i]
       s = a + (SINT[i + 1] - a) * (x - i)
-    else s = phase < pw and 0.5 or -0.5 end
+    else
+      s = phase < pw and 0.5 or -0.5
+      if bl then
+        local q = phase - pw
+        if q < 0 then q = q + 1 end
+        s = s + 0.5 * (polyBlep(phase, inc) - polyBlep(q, inc))
+      end
+    end
     S[k] = (add and S[k] or 0) + s * g
   end
   return phase, noise

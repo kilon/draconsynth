@@ -142,32 +142,35 @@ return function(B)
   local function drumKey(t, n, pitch) return Z(t, n, n, 0, 127, (pitch or n) - n) end
   function K.kick(p)
     p = p or {}
-    return VA({ o("sine", 100), o("tri", p.click or 20, 12) }, E(0, p.dec or 350, 0, 80, merge({ vol = p.vol or 64,
-      penv = p.punch or 24, pa = 0, pd = p.pd or 55, ps = 0, cut = p.cut or 60, fmodel = "svf" }, p.x)))
+    return VA({ o("sine", 100), o("tri", p.click or 20, 12), o("noise", (p.click or 20) / 5, 24) }, E(0, p.dec or 350, 0, 80, merge({ vol = p.vol or 60,
+      penv = p.punch or 24, pa = 0, pd = p.pd or 50, ps = 0, sweep = 16, sweepMs = 12,       -- a fast snap, then the fall
+      cut = (p.cut or 45), fenv = 50, fa = 0, fd = 25, fs = 0, fmodel = "svf" }, p.x)))
   end
   function K.snare(p)
     p = p or {}
-    return VA({ o("tri", p.body or 60), o("noise", 100) }, E(0, p.dec or 220, 0, 100, merge({ vol = p.vol or 56,
-      penv = 12, pa = 0, pd = 30, ps = 0, cut = p.cut or 70, res = p.res or 10, ftype = p.ftype or "lp" }, p.x)))
+    return VA({ o("tri", p.body or 60, -5), o("sine", (p.body or 60) * 0.7, 4, 30), o("noise", 100, 24) }, E(0, p.dec or 200, 0, 100, merge({ vol = p.vol or 62,
+      penv = 9, pa = 0, pd = 24, ps = 0, cut = min(95, (p.cut or 70) * 0.7 + 28), fenv = 20, fa = 0, fd = 40, fs = 0, res = p.res or 8, ftype = p.ftype or "lp" }, p.x)))
   end
   function K.clap(p)
     p = p or {}
-    return VA({ o("noise", 100) }, E(0, p.dec or 260, 0, 120, merge({ vol = p.vol or 56, cut = p.cut or 62, res = 30,
-      ftype = "bp" }, p.x)))
+    return VA({ o("noise", 100, 24) }, E(0, p.dec or 240, 0, 120, merge({ vol = p.vol or 64, cut = p.cut or 63, res = 12, drive = 35,
+      ftype = "bp", ma = 0, md = 45, ms = 0 }, p.x)))
   end
+  -- the claps in front of a clap's tail (rack: a fast falling LFO that fades out with the MOD envelope)
+  local function CLAPS(rk) rk.lfo = { [1] = { "ramp", 98, fade = 0 } }; rk.mod = { { "lfo1", "level", 55 }, { "aenv", "lfo1rate", 38 } }; return rk end
   function K.hat(p)
     p = p or {}
-    return VA({ o("noise", 100), o("square", 30, 31) }, E(0, p.dec or 70, 0, 40, merge({ vol = p.vol or 40,
-      cut = p.cut or 82, res = 15, ftype = "hp" }, p.x)))
+    return VA({ o("noise", 80, 24), o("square", 60, 0), o("square", 60, 7, -20), o("square", 50, 10, 30), o("square", 50, 14, 10), o("square", 40, 17, 40) },
+      E(0, p.dec or 60, 0, 40, merge({ vol = p.vol or 58, cut = p.cut or 82, res = 8, ftype = "hp", fmodel = "svf24" }, p.x)))
   end
   function K.tom(p)
     p = p or {}
-    return VA({ o("sine", 100), o("noise", p.noise or 15) }, E(0, p.dec or 400, 0, 100, merge({ vol = p.vol or 56,
+    return VA({ o("sine", 100), o("tri", 20, 12), o("noise", p.noise or 15, 12) }, E(0, p.dec or 400, 0, 100, merge({ vol = p.vol or 56,
       penv = p.bend or 7, pa = 0, pd = 120, ps = 0 }, p.x)))
   end
   function K.cym(p)
     p = p or {}
-    return VA({ o("noise", 100), o("square", 40, 19), o("square", 30, 27) }, E(0, p.dec or 1800, 0, 1200,
+    return VA({ o("noise", 100, 24), o("square", 50, 3), o("square", 50, 9, 30), o("square", 40, 14, -20), o("square", 40, 19) }, E(0, p.dec or 1800, 0, 1200,
       merge({ vol = p.vol or 34, cut = p.cut or 75, res = 20, ftype = "hp" }, p.x)))
   end
   function K.metal(ratio, p)
@@ -177,7 +180,7 @@ return function(B)
   end
   function K.shaker(p)
     p = p or {}
-    return VA({ o("noise", 100) }, E(p.a or 20, p.dec or 120, 0, 60, merge({ vol = p.vol or 36, cut = p.cut or 88,
+    return VA({ o("noise", 100, 24) }, E(p.a or 20, p.dec or 120, 0, 60, merge({ vol = p.vol or 36, cut = p.cut or 88,
       res = 10, ftype = "hp" }, p.x)))
   end
   function K.wood(p)
@@ -709,7 +712,7 @@ return function(B)
     }
     if nm:find("Breakbeat") or nm:find("House") or nm:find("Trap") or nm:find("Electro") then
       drums[2] = Z(K.clap({ dec = 260, cut = 60 }), 38, 41, 0, 127, 50 - 38)     -- a clap kit
-      drums[2].oscs[2] = o("tri", 30)
+      drums[2].oscs[2] = o("tri", 30, 0)
     end
     if nm:find("Cinematic") or nm:find("Ambient") then drums[4] = Z(K.cym({ dec = 2500, cut = cc - 15 }), 46, 59, 0, 127, 60 - 46) end
     if chip then
@@ -723,6 +726,7 @@ return function(B)
     if nm:find("Dub") then sfx = { fx = { DLYD, HALL } } end
     if nm:find("Ambient") or nm:find("Cinematic") then sfx = { fx = { BIG } } end
     if nm:find("Lo%-Fi") then sfx = { fx = { CRUSH(50), ROOM } } end
+    if drums[2].ftype == "bp" then CLAPS(sfx) end
     local more = { L(drums[2], sfx), L(drums[3], nm:find("Lo%-Fi") and { fx = { CRUSH(50) } } or nil), L(drums[4], { fx = { HALL } }) }
     PL(C, nm, L(drums[1], { fx = kfx }), more)
   end

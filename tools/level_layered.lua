@@ -39,6 +39,7 @@ local ok, old = pcall(dofile, OUT)
 if ok and type(old) == "table" then levels = old end
 for pass = 1, tonumber(arg[1] or 3) do
   for k in pairs(package.loaded) do if k:match("^presets") then package.loaded[k] = nil end end
+  package.loaded["presets_levels"] = {}      -- without the final loudness factors (tools/level_presets.lua: run it after this)
   local Song, Engine, Presets = require("song"), require("engine"), require("presets")
   local worst = 0
   for i, p in ipairs(Presets.list) do

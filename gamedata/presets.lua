@@ -77,8 +77,8 @@ local saw = function(k) return 100 / k end
 local odd = function(k) return k % 2 == 1 and 100 / k or 0 end
 
 ------------------------------------------------------------------ BASS
-add("BASS", "Sub Bass", VA({ o("sine", 100), o("tri", 40, 12) }, { vol = 60, a = 2, d = 300, s = 90, r = 80 }))
-add("BASS", "Saw Bass", VA({ o("saw", 100), o("square", 70, -12) },
+add("BASS", "Sub Bass", VA({ o("sine", 100), o("tri", 40, 12), o("saw", 8, 12) }, { vol = 60, a = 2, d = 300, s = 88, r = 80, sweep = 5, sweepMs = 12 }))
+add("BASS", "Saw Bass", VA({ o("saw", 100), o("saw", 70, 0, 7), o("square", 70, -12) },
   { vol = 52, a = 1, d = 250, s = 60, r = 70, cut = 35, res = 30, fenv = 40, fa = 0, fd = 220, fs = 10 }))
 add("BASS", "Acid 303", VA({ o("saw", 100) },
   { vol = 50, a = 1, d = 400, s = 70, r = 40, cut = 18, res = 85, fenv = 60, fd = 180, fs = 0 }))
@@ -89,16 +89,16 @@ add("BASS", "Rubber Bass", FM(0.5, { vol = 58, a = 1, d = 300, s = 70, r = 60, f
 add("BASS", "Reese", VA({ o("saw", 100, 0, -12), o("saw", 100, 0, 12), o("sine", 60, -12) },
   { vol = 48, a = 5, d = 500, s = 100, r = 120, cut = 45, res = 20 }))
 add("BASS", "Growl WT", WT("FORMANT", 10, 70, 400, { vol = 50, a = 2, d = 400, s = 80, r = 90, cut = 70 }))
-add("BASS", "Square Sub", VA({ o("square", 100), o("square", 50, -12) },
+add("BASS", "Square Sub", VA({ o("square", 100), o("pulse25", 50, 0, 6), o("sine", 80, -12) },
   { vol = 50, a = 1, d = 300, s = 80, r = 60, cut = 50, fenv = 20, fd = 120 }))
-add("BASS", "Pluck Bass", ADD(saw, { vol = 56, a = 0, d = 350, s = 0, r = 60, cut = 30, fenv = 55, fd = 150, res = 20 }))
+add("BASS", "Pluck Bass", ADD(function(k) return k == 1 and 100 or 85 / k end, { vol = 56, a = 0, d = 420, s = 0, r = 60, cut = 30, fenv = 55, fd = 150, res = 20 }))
 add("BASS", "Wobble", WT("BASIC", 0, 0, 1000,
   { vol = 50, a = 2, d = 400, s = 100, r = 100, cut = 40, res = 50, ma = 300, md = 300, ms = 0, menv = 90, mdest = "cut" }))
 
 ------------------------------------------------------------------ LEAD
-add("LEAD", "Saw Lead", VA({ o("saw", 100, 0, -8), o("saw", 100, 0, 8), o("saw", 60, 12) },
+add("LEAD", "Saw Lead", VA({ o("saw", 100, 0, -11), o("saw", 100, 0, 2), o("saw", 90, 0, 12), o("saw", 50, 12, -5), o("square", 35, -12) },
   { vol = 40, a = 5, d = 400, s = 80, r = 200, cut = 75, res = 15 }))
-add("LEAD", "Square Lead", VA({ o("square", 100), o("square", 50, 12, 5) }, { vol = 40, a = 3, d = 300, s = 70, r = 150 }))
+add("LEAD", "Square Lead", VA({ o("square", 100, 0, -4), o("pulse25", 70, 0, 6), o("square", 40, 12, 5) }, { vol = 40, a = 3, d = 300, s = 70, r = 150 }))
 add("LEAD", "Sync Lead", WT("SYNC", 0, 100, 600, { vol = 40, a = 3, d = 400, s = 80, r = 180 }))
 add("LEAD", "FM Lead", FM(1, { vol = 42, a = 5, d = 500, s = 80, r = 200, fmFb = 25 },
   { { ratio = 2, vol = 28, a = 10, d = 600, s = 60, r = 200 } }))
@@ -106,12 +106,12 @@ add("LEAD", "Vocal Lead", WT("VOCAL", 0, 100, 1500, { vol = 42, a = 20, d = 500,
 add("LEAD", "Flute", ADD({ 100, 25, 12, 5, 2 }, { vol = 44, a = 60, d = 300, s = 85, r = 200, penv = -1, pa = 0, pd = 80 }))
 add("LEAD", "Pulse Lead", VA({ o("pulse25", 100), o("pulse12", 60, 0, 10) }, { vol = 40, a = 2, d = 300, s = 70, r = 150 }))
 add("LEAD", "Screamer", WT("FOLD", 30, 60, 800, { vol = 36, a = 5, d = 400, s = 80, r = 200, cut = 80, res = 40 }))
-add("LEAD", "Mono Glide", VA({ o("saw", 100), o("square", 80, -12) },
+add("LEAD", "Mono Glide", VA({ o("saw", 100, 0, -4), o("saw", 70, 0, 5), o("square", 80, -12) },
   { vol = 40, a = 2, d = 400, s = 90, r = 120, cut = 60, res = 30, fenv = 20, fd = 300, sweep = -2, sweepMs = 60 }))
 add("LEAD", "Whistle", ADD({ 100, 4, 2 }, { vol = 44, a = 40, d = 300, s = 90, r = 150, penv = 1, pd = 60 }))
 
 ------------------------------------------------------------------ PAD
-add("PAD", "Warm Pad", VA({ o("saw", 100, 0, -10), o("saw", 100, 0, 10), o("tri", 60, -12) },
+add("PAD", "Warm Pad", VA({ o("saw", 100, 0, -13), o("saw", 90, 0, -3), o("saw", 100, 0, 9), o("tri", 70, -12), o("saw", 30, 12, 6) },
   { vol = 36, a = 600, d = 800, s = 85, r = 1200, cut = 45, res = 10, fenv = 15, fa = 900, fd = 1000, fs = 50 }))
 add("PAD", "Glass Pad", WT("HARMONIC", 10, 50, 3000, { vol = 36, a = 500, d = 1000, s = 80, r = 1500 }))
 add("PAD", "Choir", WT("VOCAL", 20, 30, 4000,
@@ -119,11 +119,11 @@ add("PAD", "Choir", WT("VOCAL", 20, 30, 4000,
 add("PAD", "Additive Pad", ADD(odd, { vol = 36, a = 800, d = 1000, s = 85, r = 1500, cut = 60 }))
 add("PAD", "FM Pad", FM(1, { vol = 38, a = 700, d = 1000, s = 90, r = 1500 },
   { { ratio = 2, vol = 18, a = 1500, d = 1500, s = 60, r = 1500 } }))
-add("PAD", "Dark Pad", VA({ o("saw", 100, 0, -6), o("square", 80, -12, 6) },
+add("PAD", "Dark Pad", VA({ o("saw", 100, 0, -8), o("saw", 80, 0, 7), o("square", 80, -12, 6) },
   { vol = 40, a = 900, d = 1000, s = 90, r = 1600, cut = 25, res = 25 }))
 add("PAD", "Shimmer", ADD({ 100, 0, 0, 40, 0, 0, 0, 30, 0, 0, 0, 0, 0, 0, 0, 20 },
   { vol = 34, a = 1000, d = 1200, s = 80, r = 2000 }))
-add("PAD", "Sweep Pad", VA({ o("saw", 100, 0, -12), o("saw", 100, 0, 12) },
+add("PAD", "Sweep Pad", VA({ o("saw", 100, 0, -14), o("saw", 90, 0, 1), o("saw", 100, 0, 13), o("saw", 50, -12, 4) },
   { vol = 36, a = 400, d = 800, s = 90, r = 1500, cut = 15, res = 45, fenv = 55, fa = 2500, fd = 2500, fs = 40 }))
 add("PAD", "Formant Pad", WT("FORMANT", 0, 100, 6000, { vol = 36, a = 800, d = 1000, s = 90, r = 1800 }))
 add("PAD", "Digital Pad", WT("DIGITAL", 30, 40, 5000, { vol = 32, a = 600, d = 1000, s = 85, r = 1600, cut = 65 }))
@@ -171,8 +171,8 @@ add("BELL", "Church Bell", FM(1, { vol = 44, a = 0, d = 4000, s = 0, r = 2500, t
   { { ratio = 2.5, vol = 40, a = 0, d = 3000, s = 0, r = 2000 }, { ratio = 5.5, vol = 10, a = 0, d = 800, s = 0, r = 500 } }))
 
 ------------------------------------------------------------------ BRASS
-add("BRASS", "Synth Brass", VA({ o("saw", 100, 0, -7), o("saw", 100, 0, 7) },
-  { vol = 42, a = 40, d = 500, s = 80, r = 200, cut = 30, res = 10, fenv = 45, fa = 80, fd = 400, fs = 30 }))
+add("BRASS", "Synth Brass", VA({ o("saw", 100, 0, -9), o("saw", 100, 0, 0), o("saw", 100, 0, 8), o("square", 40, -12) },
+  { vol = 42, a = 30, d = 500, s = 80, r = 200, cut = 30, res = 10, fenv = 45, fa = 80, fd = 400, fs = 30 }))
 add("BRASS", "FM Brass", FM(1, { vol = 44, a = 50, d = 600, s = 85, r = 200 },
   { { ratio = 1, vol = 30, a = 90, d = 500, s = 70, r = 200 } }))
 add("BRASS", "Trumpet", WT("FORMANT", 35, 20, 300, { vol = 42, a = 40, d = 400, s = 85, r = 150, penv = -1, pd = 60 }))
@@ -185,17 +185,17 @@ add("BRASS", "Soft Horn", FM(1, { vol = 42, a = 120, d = 800, s = 85, r = 300 },
 add("BRASS", "Tuba", FM(0.5, { vol = 50, a = 60, d = 600, s = 85, r = 150 },
   { { ratio = 1, vol = 24, a = 80, d = 500, s = 60, r = 150 } }))
 add("BRASS", "Fanfare", ADD(saw, { vol = 42, a = 30, d = 500, s = 80, r = 200, cut = 35, fenv = 40, fa = 60, fd = 400, fs = 35 }))
-add("BRASS", "Poly Brass", VA({ o("saw", 100, 0, -14), o("saw", 100, 0, 14), o("pulse25", 50) },
+add("BRASS", "Poly Brass", VA({ o("saw", 100, 0, -14), o("saw", 80, 0, -4), o("saw", 100, 0, 13), o("pulse25", 50) },
   { vol = 40, a = 60, d = 700, s = 80, r = 350, cut = 40, fenv = 30, fa = 200, fd = 600, fs = 40 }))
 add("BRASS", "Bright Brass", FM(1, { vol = 44, a = 30, d = 600, s = 85, r = 200, fmFb = 30 },
   { { ratio = 1, vol = 38, a = 60, d = 400, s = 75, r = 200 } }))
 
 ------------------------------------------------------------------ STRINGS
-add("STRINGS", "Strings", VA({ o("saw", 100, 0, -9), o("saw", 100, 0, 9), o("saw", 70, 12, 3) },
-  { vol = 38, a = 300, d = 800, s = 90, r = 700, cut = 55, res = 5 }))
+add("STRINGS", "Strings", VA({ o("saw", 100, 0, -14), o("saw", 100, 0, -4), o("saw", 100, 0, 6), o("saw", 100, 0, 15), o("saw", 60, 12, 3) },
+  { vol = 38, a = 260, d = 800, s = 90, r = 700, cut = 55, res = 5 }))
 add("STRINGS", "Violin", WT("FORMANT", 50, -20, 2000, { vol = 40, a = 120, d = 500, s = 90, r = 300, penv = -1, pd = 120 }))
-add("STRINGS", "Cello", VA({ o("saw", 100), o("saw", 60, 0, 6) },
-  { vol = 44, a = 150, d = 800, s = 90, r = 400, cut = 40, res = 15, transpose = -12 }))
+add("STRINGS", "Cello", VA({ o("saw", 100), o("saw", 60, 0, 6), o("pulse25", 40, 0, -5) },
+  { vol = 44, a = 130, d = 800, s = 90, r = 400, cut = 40, res = 15, transpose = -12 }))
 add("STRINGS", "Pizzicato", ADD(saw, { vol = 48, a = 0, d = 400, s = 0, r = 100, cut = 45, fenv = 35, fd = 120 }))
 add("STRINGS", "Orchestra", WT("HARMONIC", 70, 0, 1000, { vol = 38, a = 400, d = 900, s = 90, r = 900, cut = 60 }))
 add("STRINGS", "Solina", VA({ o("saw", 100, 0, -15), o("saw", 100, 0, 15), o("saw", 80, 12, -6), o("saw", 80, 12, 6) },
@@ -203,13 +203,13 @@ add("STRINGS", "Solina", VA({ o("saw", 100, 0, -15), o("saw", 100, 0, 15), o("sa
 add("STRINGS", "FM Strings", FM(1, { vol = 40, a = 350, d = 900, s = 90, r = 800 },
   { { ratio = 1, vol = 20, a = 400, d = 900, s = 70, r = 800 }, { ratio = 3, vol = 6, a = 500, d = 900, s = 70, r = 800 } }))
 add("STRINGS", "Harp", ADD(function(k) return 100 / (k * k) end, { vol = 48, a = 0, d = 1500, s = 0, r = 600 }))
-add("STRINGS", "Slow Strings", VA({ o("saw", 100, 0, -11), o("saw", 100, 0, 11) },
+add("STRINGS", "Slow Strings", VA({ o("saw", 100, 0, -16), o("saw", 100, 0, -5), o("saw", 100, 0, 6), o("saw", 100, 0, 15) },
   { vol = 38, a = 1200, d = 1000, s = 95, r = 1500, cut = 45 }))
-add("STRINGS", "Tremolo Str", VA({ o("saw", 100, 0, -9), o("saw", 100, 0, 9) },
+add("STRINGS", "Tremolo Str", VA({ o("saw", 100, 0, -12), o("saw", 100, 0, 1), o("saw", 100, 0, 12) },
   { vol = 38, a = 200, d = 120, s = 60, r = 600, cut = 55 }))
 
 ------------------------------------------------------------------ PLUCK
-add("PLUCK", "Saw Pluck", VA({ o("saw", 100, 0, -6), o("saw", 100, 0, 6) },
+add("PLUCK", "Saw Pluck", VA({ o("saw", 100, 0, -9), o("saw", 100, 0, 7), o("square", 40, 12) },
   { vol = 44, a = 0, d = 350, s = 0, r = 150, cut = 25, res = 30, fenv = 55, fd = 180 }))
 add("PLUCK", "FM Pluck", FM(1, { vol = 46, a = 0, d = 500, s = 0, r = 150 },
   { { ratio = 2, vol = 30, a = 0, d = 150, s = 0, r = 80 } }))
@@ -218,7 +218,7 @@ add("PLUCK", "Guitar", ADD(function(k) return 100 / k * (k % 4 == 0 and 0.3 or 1
 add("PLUCK", "Koto", FM(1, { vol = 46, a = 0, d = 900, s = 0, r = 200 },
   { { ratio = 3, vol = 22, a = 0, d = 250, s = 0, r = 100 } }))
 add("PLUCK", "Harp Pluck", WT("HARMONIC", 40, -40, 400, { vol = 46, a = 0, d = 800, s = 0, r = 300 }))
-add("PLUCK", "Square Pluck", VA({ o("square", 100) }, { vol = 44, a = 0, d = 250, s = 0, r = 100, cut = 35, fenv = 45, fd = 120 }))
+add("PLUCK", "Square Pluck", VA({ o("square", 100), o("pulse25", 60, 0, 7) }, { vol = 44, a = 0, d = 250, s = 0, r = 100, cut = 35, fenv = 45, fd = 120 }))
 add("PLUCK", "Banjo", FM(1, { vol = 46, a = 0, d = 500, s = 0, r = 120, fmFb = 30 },
   { { ratio = 5, vol = 16, a = 0, d = 120, s = 0, r = 60 } }))
 add("PLUCK", "Sitar", WT("SYNC", 50, -40, 800, { vol = 44, a = 0, d = 1200, s = 10, r = 300, penv = 1, pd = 40 }))
@@ -277,20 +277,36 @@ add("FX", "Sci-Fi", FM(1.5, { vol = 38, a = 100, d = 1500, s = 60, r = 800, fmFb
   { { ratio = 7, vol = 30, a = 600, d = 1500, s = 50, r = 800 } }))
 
 ------------------------------------------------------------------ DRUMS
-add("DRUMS", "Kick", VA({ o("sine", 100) }, { vol = 64, a = 0, d = 260, s = 0, r = 20, penv = 30, pd = 60, pa = 0 }))
-add("DRUMS", "808 Kick", VA({ o("sine", 100) }, { vol = 64, a = 0, d = 900, s = 0, r = 60, penv = 18, pd = 90, transpose = -12 }))
-add("DRUMS", "Snare", layers(VA({ o("noise", 100) }, { vol = 46, a = 0, d = 180, s = 0, r = 30, cut = 80 }),
-  { [2] = VA({ o("tri", 100) }, { on = true, vol = 36, a = 0, d = 90, s = 0, r = 20, penv = 12, pd = 40 }) }))
-add("DRUMS", "Closed Hat", VA({ o("noise", 100) }, { vol = 28, a = 0, d = 45, s = 0, r = 10, pan = 6, transpose = 24 }))
-add("DRUMS", "Open Hat", VA({ o("noise", 100) }, { vol = 26, a = 0, d = 350, s = 0, r = 60, pan = 6, transpose = 24 }))
-add("DRUMS", "Clap", VA({ o("noise", 100) },
-  { vol = 36, a = 2, d = 160, s = 0, r = 40, cut = 70, res = 30, menv = 100, ma = 0, md = 30, ms = 0, mdest = "level" }))
-add("DRUMS", "Tom", VA({ o("sine", 100), o("tri", 40) }, { vol = 54, a = 0, d = 350, s = 0, r = 40, penv = 10, pd = 120 }))
-add("DRUMS", "Rimshot", FM(1, { vol = 44, a = 0, d = 60, s = 0, r = 20, transpose = 24 },
-  { { ratio = 3.5, vol = 40, a = 0, d = 40, s = 0, r = 20 } }))
-add("DRUMS", "FM Perc", FM(1, { vol = 50, a = 0, d = 200, s = 0, r = 40, penv = 12, pd = 50 },
-  { { ratio = 1.5, vol = 50, a = 0, d = 80, s = 0, r = 40 } }))
-add("DRUMS", "Crash", VA({ o("noise", 100) }, { vol = 30, a = 0, d = 1400, s = 0, r = 500, cut = 85, transpose = 24 }))
+-- Tuned for C-3 (key 36, the preview key and the kick key of the drum kits). Real drums are more than one sound: the
+-- kicks have a beater click, the snares a two-tone shell + wires + stick, the clap a burst of short claps + a tail,
+-- and the hats and the crash are six out-of-tune squares (as in the old drum machines) + noise.
+local function noise(t) return VA({ o("noise", 100, 36) }, t) end
+local function metal(n, t)
+  return VA({ o("square", 70, 24), o("square", 70, 31, -20), o("square", 60, 34, 30), o("square", 60, 38, 10),
+    o("square", 50, 41, 40), o("noise", n, 48) }, t)
+end
+local function click(t) t.on = true; t.ftype = "hp"; t.fon = true; return noise(t) end
+add("DRUMS", "Kick", layers(VA({ o("sine", 100), o("tri", 12, 12) }, { vol = 64, a = 0, d = 320, s = 0, r = 30, transpose = -16,
+    penv = 26, pd = 55, pa = 0, sweep = 14, sweepMs = 14 }),
+  { [2] = click({ vol = 30, a = 0, d = 14, s = 0, r = 10, cut = 62 }) }))
+add("DRUMS", "808 Kick", layers(VA({ o("sine", 100), o("tri", 14, 12) }, { vol = 60, a = 0, d = 1100, s = 0, r = 90,
+    transpose = -17, penv = 14, pd = 70, sweep = 12, sweepMs = 18 }),
+  { [2] = click({ vol = 12, a = 0, d = 9, s = 0, r = 10, cut = 55 }) }))
+add("DRUMS", "Snare", layers(noise({ vol = 50, a = 0, d = 190, s = 0, r = 50, cut = 60, res = 12, ftype = "bp" }),
+  { [2] = VA({ o("tri", 100), o("sine", 70, 9, 30) }, { on = true, vol = 50, a = 0, d = 110, s = 0, r = 30, transpose = 6, penv = 9, pd = 22 }),
+    [3] = click({ vol = 40, a = 0, d = 30, s = 0, r = 20, cut = 78 }) }))
+add("DRUMS", "Closed Hat", metal(70, { vol = 40, a = 0, d = 48, s = 0, r = 15, pan = 6 }))
+add("DRUMS", "Open Hat", metal(70, { vol = 36, a = 0, d = 380, s = 0, r = 60, pan = 6 }))
+add("DRUMS", "Clap", layers(noise({ vol = 50, a = 6, d = 210, s = 0, r = 60, cut = 63, res = 35, fon = true, ftype = "bp" }),
+  { [2] = noise({ on = true, vol = 60, a = 0, d = 48, s = 0, r = 20, cut = 66, res = 30, fon = true, ftype = "bp" }) }))
+add("DRUMS", "Tom", layers(VA({ o("sine", 100), o("tri", 25, 12) }, { vol = 58, a = 0, d = 420, s = 0, r = 60, transpose = -4,
+    penv = 7, pd = 110, sweep = 9, sweepMs = 20 }),
+  { [2] = noise({ on = true, vol = 24, a = 0, d = 45, s = 0, r = 20, cut = 60, fon = true, ftype = "bp" }) }))
+add("DRUMS", "Rimshot", FM(1, { vol = 48, a = 0, d = 55, s = 0, r = 20, transpose = 33, sweep = 5, sweepMs = 8 },
+  { { ratio = 3.5, vol = 40, a = 0, d = 30, s = 0, r = 20 }, { ratio = 1.5, vol = 20, a = 0, d = 50, s = 0, r = 20 } }))
+add("DRUMS", "FM Perc", FM(1, { vol = 50, a = 0, d = 220, s = 0, r = 40, penv = 12, pd = 45, transpose = 12 },
+  { { ratio = 1.5, vol = 50, a = 0, d = 80, s = 0, r = 40 }, { ratio = 5, vol = 20, a = 0, d = 25, s = 0, r = 20 } }))
+add("DRUMS", "Crash", metal(100, { vol = 40, a = 1, d = 1900, s = 0, r = 700, transpose = 5 }))
 
 assert(#list == 120, "factory presets: " .. #list)
 
@@ -517,16 +533,18 @@ R("Glitch", { lfo = { [1] = { "sh", 50, sync = "1/16" } }, mod = { { "lfo1", "pi
 R("Sci-Fi", { fx = { { "ring", 45, 45, 0, 0 }, { "reverb", 35, 75, 40, 100, 10 } } })
 
 -- DRUMS
-R("Kick", { fx = { { "drive", 30, 25, 45, 0, 60 }, { "comp", 100, 35, 45, 5, 25 } } })
-R("808 Kick", { fx = { { "drive", 35, 20, 40, 0, 60 } } })
-R("Snare", { fx = { { "eq", 100, 50, 58, 60, 45 }, { "reverb", 18, 45, 40, 80, 0 } } })
-R("Closed Hat", { fon = true, ftype = "hp", cut = 70, res = 10, mod = { { "rand", "cut", 6 } } })
-R("Open Hat", { fon = true, ftype = "hp", cut = 68, res = 10 })
-R("Clap", { fx = { { "reverb", 25, 45, 40, 90, 0 } } })
-R("Tom", { fx = { { "reverb", 18, 45, 40, 80, 0 } } })
-R("Rimshot", { fx = { { "eq", 100, 40, 60, 55, 70 } } })
-R("FM Perc", { fx = { { "reverb", 15, 45, 40, 80, 0 } } })
-R("Crash", { fon = true, ftype = "hp", cut = 60, fx = { { "reverb", 25, 65, 40, 95, 0 } } })
+R("Kick", { fx = { { "drive", 30, 25, 50, 0, 60 }, { "comp", 100, 35, 45, 8, 25 } } })
+R("808 Kick", { fx = { { "drive", 45, 30, 42, 0, 60 } } })
+R("Snare", { mod = { { "vel", "cut", 10 }, { "rand", "fine", 12 } }, fx = { { "eq", 100, 52, 48, 60, 45 }, { "reverb", 16, 45, 40, 80, 0 } } })
+R("Closed Hat", { fon = true, ftype = "hp", fmodel = "svf24", cut = 84, res = 8, mod = { { "rand", "cut", 4 }, { "vel", "ampD", 15 } } })
+R("Open Hat", { fon = true, ftype = "hp", fmodel = "svf24", cut = 82, res = 8, mod = { { "rand", "cut", 3 } } })
+R("Clap", { fx = { { "reverb", 22, 45, 40, 90, 0 } } })
+-- the claps before the tail: a falling saw LFO, fast at first
+rack(byName["Clap"].layers[2], { lfo = { [1] = { "ramp", 100 } }, mod = { { "lfo1", "level", 95 }, { "aenv", "lfo1rate", 38 } } })
+R("Tom", { mod = { { "vel", "pitch", 4 } }, fx = { { "reverb", 18, 45, 40, 80, 0 } } })
+R("Rimshot", { fx = { { "eq", 100, 40, 58, 55, 70 }, { "reverb", 12, 40, 40, 80, 0 } } })
+R("FM Perc", { mod = { { "rand", "fine", 20 } }, fx = { { "reverb", 15, 45, 40, 80, 0 } } })
+R("Crash", { fon = true, ftype = "hp", fmodel = "svf24", cut = 72, res = 5, fx = { { "reverb", 25, 65, 30, 95, 0 } } })
 
 ------------------------------------------------------------------ builders for the preset sets in other files
 -- FM with a free operator matrix (FM8 style).
@@ -572,7 +590,7 @@ local function E(a, d, s, r, t)
   return t
 end
 local B = { add = add, o = o, VA = VA, WT = WT, ADD = ADD, FM = FM, layers = layers, rack = rack, parts = parts,
-  FMX = FMX, P = P, E = E }
+  FMX = FMX, P = P, E = E, noise = noise, metal = metal }
 -- 120 ambient pads, textures and soundscapes
 require("presets_ambient")(B)
 -- 120 synthwave basses, leads, pads, arps, keys and drums
@@ -642,6 +660,10 @@ do
   local seen = {}
   for _, p in ipairs(list) do assert(not seen[p.name], "duplicate preset " .. p.name); seen[p.name] = true end
 end
+
+------------------------------------------------------------------ the finishing pass
+-- velocity response, small movements and even loudness for every factory preset (presets_polish.lua)
+require("presets_polish")(list)
 
 ------------------------------------------------------------------ developer overrides
 -- presets_dev.lua (written in developer mode) replaces factory presets by name with edited instruments:

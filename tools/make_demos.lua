@@ -1,11 +1,14 @@
 -- tools/make_demos.lua : writes the 36 demo songs into gamedata/demos/ (each one plays at least 6 minutes):
 -- 12 songs with drums and melodies (01..12), 12 ambient songs (13..24) made with the ambient presets and
 -- 12 synthwave songs (25..36) made with the synthwave presets.
---   luajit tools/make_demos.lua [outdir] [all|classic|ambient|synthwave]
+--   tools/make_demos.sh [outdir]                                  all songs, many at once (about half a minute)
+--   luajit tools/make_demos.lua [outdir] [all|classic|ambient|synthwave] [number]     e.g. ... all 07 = one song
 -- Every song is composed here from a short description: key, scale, chord progressions for its sections,
 -- instruments (factory presets and the song's own user presets), and styles for drums, bass, arpeggio and
--- melody. Melodies are built from motifs that repeat and answer each other, so they are easy to remember.
--- The result is checked: rendered once through the engine, levels set so nothing clips, length >= 6:00.
+-- melody. Melodies are built from motifs that repeat and answer each other, so they are easy to remember; their
+-- strong beats are chord tones. Drums have ghost notes, fills and a crash where a section starts.
+-- The mix is measured: every track is rendered alone and set to the level of its role (MIX, AMIX), then the whole song
+-- is rendered once and brought to a peak below 1, so nothing clips. Length >= 6:00.
 package.path = "gamedata/?.lua;" .. package.path
 local Song = require("song")
 local Presets = require("presets")
@@ -13,7 +16,7 @@ local Engine = require("engine")
 
 local OUT = arg[1] or "gamedata/demos"
 local WHICH = arg[2] or "all"
-local floor, min, max, abs = math.floor, math.min, math.max, math.abs
+local floor, ceil, min, max, abs = math.floor, math.ceil, math.min, math.max, math.abs
 local OFF = Song.NOTE_OFF
 local MIN_SECONDS = 365
 
@@ -91,8 +94,8 @@ local SONGS = {
     ins = { kick = "Chip Kick", snare = "Chip Noise", hat = "Chip Hat", perc = "Chip Blip", bass = "Chip Tri Bass",
       pad = nil, arp = "Chip Arp", lead = "Chip Lead 2", counter = "Chip Bell", fx = "Laser", alt = "Chip Pulse" },
     user = {
-      { name = "Chip Kick", from = "Chip Blip", set = { vol = 56, d = 90, penv = 24, pd = 50, transpose = 0 }, rack = { fx = { { "crush", 100, 40, 5 } } } },
-      { name = "Chip Hat", from = "Chip Noise", set = { vol = 24, d = 30, transpose = 24, fon = true, ftype = "hp", cut = 65 } },
+      { name = "Chip Kick", from = "Chip Blip", set = { vol = 56, d = 110, penv = 24, pd = 50, transpose = -12 }, rack = { fx = { { "crush", 100, 40, 5 } } } },
+      { name = "Chip Hat", from = "Chip Noise", set = { vol = 40, d = 30, transpose = 48, fon = true, ftype = "hp", cut = 65 } },
     },
     drums = "chip", bass = "octave", arp = "up16", leadOct = 5, delay = 12 },
 
@@ -161,7 +164,7 @@ local SONGS = {
     ins = { kick = "Kick", snare = "Brush", hat = "Closed Hat", perc = "Rimshot", bass = "Pluck Bass", pad = "Jazz Organ",
       arp = nil, lead = "Vibes", counter = "Soft Horn", fx = nil, alt = "Flute" },
     user = {
-      { name = "Brush", from = "Snare", set = { vol = 30, d = 260, cut = 60 }, rack = { fx = { { "eq", 100, 40, 50, 58, 50 }, { "reverb", 30, 55, 40, 90, 0 } } } },
+      { name = "Brush", from = "Snare", set = { a = 12, d = 260, cut = 66 }, mute = { 2, 3 }, rack = { fx = { { "eq", 100, 40, 50, 58, 50 }, { "reverb", 30, 55, 40, 90, 0 } } } },
     },
     drums = "shuffle", bass = "walk", arp = nil, leadOct = 5, delay = 18 },
 
@@ -274,7 +277,7 @@ local SYNTHWAVE = {
 
 -- tracks
 local T = { kick = 1, snare = 2, hat = 3, perc = 4, bass = 5, pad1 = 6, pad2 = 7, pad3 = 8, arp = 9, lead = 10,
-  counter = 11, fx = 12, harm = 13 }
+  counter = 11, fx = 12, harm = 13, crash = 14, tom = 15 }
 
 -- rack modules for a user preset: fx = { {type, mix, p1..p4} } replaces the effects, lfo = { [k] = {wave, rate, sync=} }
 -- loads LFOs, mod = { {source, destination, amount} } adds matrix routes; other fields are copied
@@ -317,11 +320,26 @@ local function applyRack(it, t)
   end
 end
 
+-- the fields of a user preset. A new volume moves the extra layers too, a new cutoff keeps the room of the preset's
+-- velocity response, `mute` switches extra layers off
+local function applySet(it, u)
+  local set = u.set or {}
+  if set.vol then for _, l in pairs(it.layers or {}) do l.vol = max(1, min(64, floor(l.vol * set.vol / max(1, it.vol) + 0.5))) end end
+  local cut0 = it.cut
+  for k, v in pairs(set) do it[k] = v end
+  if set.cut and it.mx and cut0 then
+    for i = 1, Song.MX_SIZE do for j = 1, Song.MX_SIZE do
+      if it.mx.src[i] == "vel" and it.mx.dst[j] == "cut" then it.cut = max(5, floor(it.cut - (it.mx.amt[i][j] or 0) * 0.63 + 0.5)) end
+    end end
+  end
+  for _, k in ipairs(u.mute or {}) do if it.layers and it.layers[k] then it.layers[k].on = false end end
+end
+
 local function makeInstruments(spec, s)
   local made = {}
   for _, u in ipairs(spec.user or {}) do
     local it = Presets.make(assert(Presets.find(u.from), "no factory preset " .. u.from))
-    for k, v in pairs(u.set or {}) do it[k] = v end
+    applySet(it, u)
     if u.rack then applyRack(it, u.rack) end
     if u.oscs then
       for j, o in ipairs(u.oscs) do it.oscs[j] = { on = true, wave = o[1], level = o[2], coarse = o[3], fine = o[4] } end
@@ -337,7 +355,7 @@ local function makeInstruments(spec, s)
     s.instruments[1] = Presets.make(assert(Presets.find(spec.kit), "no kit " .. spec.kit))
     for _, role in ipairs({ "kick", "snare", "hat", "perc" }) do idx[role] = 1 end
   end
-  for _, role in ipairs({ "kick", "snare", "hat", "perc", "bass", "pad", "arp", "lead", "counter", "fx", "alt" }) do
+  for _, role in ipairs({ "kick", "snare", "hat", "perc", "bass", "pad", "arp", "lead", "counter", "fx", "alt", "crash", "tom" }) do
     local name = (spec.roleUser or {})[role] or spec.ins[role]
     if spec.kit and idx[role] then name = nil end
     if name then
@@ -380,119 +398,219 @@ end
 
 ------------------------------------------------------------------ parts (one 16-row bar at a time)
 
+-- Drum styles. k = kick, s = snare / clap, g = ghost snares (level 3), h = hats of the quiet sections, h3 = hats of the loud
+-- ones, o = open hat, k2 = the kick of every second bar, k4 = of the last bar of a phrase; row -> volume.
+local function every(step, from, vol, soft)
+  local t = {}
+  for r = from, 15, step do t[r] = (soft and (r / step) % 2 >= 1) and soft or vol end
+  return t
+end
+local function with(t, more) local c = {}; for r, v in pairs(t) do c[r] = v end; for r, v in pairs(more) do c[r] = v end; return c end
+local FOUR = { [0] = 60, [4] = 56, [8] = 60, [12] = 56 }
+local HAT16 = { [0] = 30, 16, 42, 18, 30, 16, 42, 20, 30, 16, 42, 18, 30, 16, 42, 24 }
+local HAT8 = { [0] = 44, [2] = 28, [4] = 42, [6] = 28, [8] = 44, [10] = 28, [12] = 42, [14] = 32 }
 local DRUMS = {
-  -- rows of one bar: k = kick, s = snare, h = closed hat, o = open hat / perc; values = volume
-  four = { k = { [0] = 64, [4] = 64, [8] = 64, [12] = 64 }, s = { [4] = 52, [12] = 52 },
-    h = { [2] = 40, [6] = 40, [10] = 40, [14] = 40, [0] = 18, [4] = 18, [8] = 18, [12] = 18 }, o = { [14] = 26 } },
-  back = { k = { [0] = 64, [6] = 40, [8] = 60, [10] = 48 }, s = { [4] = 56, [12] = 56 },
-    h = { [0] = 34, [2] = 22, [4] = 34, [6] = 22, [8] = 34, [10] = 22, [12] = 34, [14] = 22 } },
-  half = { k = { [0] = 60, [10] = 44 }, s = { [8] = 50 }, h = { [0] = 26, [4] = 20, [8] = 26, [12] = 20 } },
-  ["break"] = { k = { [0] = 64, [7] = 44, [10] = 56 }, s = { [4] = 56, [12] = 56, [15] = 18, [9] = 16 },
-    h = { [0] = 30, [2] = 20, [4] = 30, [6] = 20, [8] = 30, [10] = 20, [12] = 30, [14] = 20, [3] = 10, [11] = 10 } },
-  chip = { k = { [0] = 60, [8] = 60, [10] = 40 }, s = { [4] = 48, [12] = 48 },
-    h = { [0] = 30, [2] = 22, [4] = 30, [6] = 22, [8] = 30, [10] = 22, [12] = 30, [14] = 22 } },
-  shuffle = { k = { [0] = 50, [8] = 44 }, s = { [4] = 40, [12] = 40 },
-    h = { [0] = 30, [3] = 18, [4] = 30, [7] = 18, [8] = 30, [11] = 18, [12] = 30, [15] = 18 } },
-  gated = { k = { [0] = 64, [8] = 60, [10] = 40 }, s = { [4] = 60, [12] = 60 },
-    h = { [0] = 32, [2] = 22, [4] = 32, [6] = 22, [8] = 32, [10] = 22, [12] = 32, [14] = 22 }, o = { [14] = 24 } },
-  march = { k = { [0] = 60, [8] = 56 }, s = { [4] = 50, [6] = 24, [7] = 28, [12] = 50, [14] = 26, [15] = 30 },
-    h = { [0] = 18, [8] = 18 } },
+  four = { k = FOUR, k4 = with(FOUR, { [14] = 44 }), s = { [4] = 52, [12] = 54 }, g = { [7] = 14, [15] = 18 },
+    h = { [2] = 42, [6] = 40, [10] = 42, [14] = 40 }, h3 = HAT16, o = { [2] = 40, [6] = 38, [10] = 40, [14] = 40 } },
+  back = { k = { [0] = 60, [6] = 44, [8] = 56, [10] = 48 }, k2 = { [0] = 60, [3] = 40, [8] = 56, [10] = 50 },
+    k4 = { [0] = 60, [6] = 46, [10] = 54, [11] = 40, [14] = 46 }, s = { [4] = 56, [12] = 58 }, g = { [7] = 14, [9] = 18, [15] = 14 },
+    h = HAT8, h3 = with(HAT8, { [7] = 18, [15] = 20 }), o = { [14] = 34 } },
+  half = { k = { [0] = 58, [10] = 46 }, k2 = { [0] = 58, [7] = 36, [10] = 48 }, k4 = { [0] = 58, [10] = 48, [14] = 40 }, s = { [8] = 54 },
+    g = { [5] = 12, [13] = 16, [15] = 12 }, h = { [0] = 36, [4] = 28, [8] = 36, [12] = 28 },
+    h3 = { [0] = 40, [2] = 22, [4] = 34, [6] = 24, [8] = 40, [10] = 22, [12] = 34, [13] = 16, [14] = 26 }, o = { [6] = 26 } },
+  ["break"] = { k = { [0] = 60, [7] = 46, [10] = 54 }, k2 = { [0] = 60, [2] = 44, [10] = 56, [13] = 40 }, k4 = { [0] = 60, [3] = 44, [10] = 54, [11] = 42 },
+    s = { [4] = 56, [12] = 58 }, g = { [7] = 16, [9] = 20, [15] = 22, [1] = 12 },
+    h = HAT8, h3 = with(HAT8, { [3] = 18, [7] = 16, [11] = 18, [13] = 14 }), o = { [6] = 32 } },
+  chip = { k = { [0] = 58, [8] = 58, [10] = 44 }, k2 = { [0] = 58, [6] = 44, [8] = 58 }, k4 = { [0] = 58, [3] = 44, [8] = 58, [11] = 46, [14] = 44 },
+    s = { [4] = 50, [12] = 52 }, h = HAT8, h3 = HAT16 },
+  shuffle = { k = { [0] = 44, [8] = 40 }, k2 = { [0] = 44, [7] = 26, [8] = 40 }, k4 = { [0] = 44, [10] = 38, [15] = 26 }, s = { [4] = 40, [12] = 42 },
+    g = { [7] = 16, [10] = 14, [15] = 18 }, h = { [0] = 40, [4] = 44, [7] = 26, [8] = 40, [12] = 44, [15] = 26 },
+    h3 = { [0] = 40, [3] = 20, [4] = 46, [7] = 28, [8] = 40, [11] = 20, [12] = 46, [15] = 28 }, o = { [14] = 18 } },
+  gated = { k = { [0] = 60, [8] = 56, [10] = 44 }, k2 = { [0] = 60, [6] = 44, [8] = 56 }, k4 = { [0] = 60, [7] = 42, [8] = 56, [11] = 46, [14] = 46 },
+    s = { [4] = 58, [12] = 60 }, g = { [15] = 16 }, h = HAT8, h3 = HAT16, o = { [14] = 34 } },
+  march = { k = { [0] = 58, [8] = 54 }, k2 = { [0] = 58, [6] = 40, [8] = 54 }, k4 = { [0] = 58, [8] = 54, [12] = 48, [14] = 50 },
+    s = { [4] = 48, [6] = 24, [7] = 28, [12] = 50, [14] = 26, [15] = 32 }, g = { [0] = 26, [2] = 18, [3] = 20, [10] = 20, [11] = 22 },
+    h = { [0] = 30, [8] = 30 }, h3 = { [0] = 36, [4] = 26, [8] = 36, [12] = 26 }, o = {} },
 }
-local DRUM_NOTE = { kick = 24, snare = 48, hat = 60, perc = 60 }
-local KIT_NOTE = { kick = 36, snare = 38, hat = 42, perc = 46 }     -- layered drum kits: C-3, D-3, F#3, A#3
+-- the drum presets are tuned for C-3, the kits have a key per drum; a few sounds want another key
+local KIT_NOTE = { kick = 36, snare = 38, hat = 42, perc = 46 }
+local SOUND_NOTE = { ["Tom"] = 36, ["Chip Noise"] = 60, ["Chip Blip"] = 48, ["Droplet"] = 48, ["Gamelan"] = 60 }
+local function drumNote(spec, role)
+  if spec.kit and KIT_NOTE[role] then return KIT_NOTE[role] end
+  local name = spec.ins[role]
+  if role == "kick" and name == "Tom" then return 30 end              -- a big low drum
+  if name == "Gamelan" then return 48 + spec.tonic end
+  return SOUND_NOTE[name] or 36
+end
+local function isHat(spec) return spec.kit or (spec.ins.perc or ""):find("Open Hat") end
 
-local function drumBar(p, bar, spec, I, level, lastBar, fill)
-  local d = DRUMS[spec.drums]
-  local r0 = bar * 16
-  local function hit(role, tbl, minLevel)
-    if not tbl or not I[role] or level < minLevel then return end
-    for r, v in pairs(tbl) do
-      local note = spec.kit and KIT_NOTE[role] or DRUM_NOTE[role]
-      if not spec.kit and role == "kick" and (spec.ins.kick == "808 Kick" or spec.ins.kick == "Tom" or spec.ins.kick == "808 Boom") then note = 36 end
-      put(p, r0 + r, T[role], note, I[role], floor(v * (level >= 3 and 1 or 0.8)))
+-- a fill over the end of a pattern. big: half a bar or more into a new section; small: the last beat
+local function drumFill(p, r0, spec, I, big, rnd)
+  local sn, tm = drumNote(spec, "snare"), 36
+  local function clear(from) for r = from, 15 do for _, t in ipairs({ T.snare, T.hat, T.perc }) do
+    local cell = Song.getCell(p, r0 + r, t); cell.note, cell.ins, cell.vol, cell.fx, cell.fxp = nil, nil, nil, nil, nil end end end
+  local kind = rnd(1, 3)
+  if not I.tom then kind = 1 end
+  if big then
+    clear(8)
+    if kind == 1 then            -- a snare roll that grows, 32nds at the end
+      for r = 8, 15 do put(p, r0 + r, T.snare, sn, I.snare, 22 + (r - 8) * 5, r >= 14 and "R" or nil, r >= 14 and 3 or nil) end
+    elseif kind == 2 then        -- down the toms
+      for i, r in ipairs({ 8, 9, 10, 11, 12, 13, 14, 15 }) do
+        put(p, r0 + r, T.tom, tm + ({ 12, 12, 9, 9, 5, 5, 0, 0 })[i], I.tom, (i % 2 == 1) and 52 or 38)
+      end
+      put(p, r0 + 8, T.snare, sn, I.snare, 48); put(p, r0 + 15, T.snare, sn, I.snare, 54)
+    else                         -- snare and toms in threes
+      for i, r in ipairs({ 8, 10, 11, 13, 14 }) do
+        if i % 2 == 1 then put(p, r0 + r, T.snare, sn, I.snare, 44 + i * 3) else put(p, r0 + r, T.tom, tm + 10 - i * 2, I.tom, 50) end
+      end
+      put(p, r0 + 15, T.tom, tm, I.tom, 56)
     end
-  end
-  hit("hat", d.h, 1)
-  hit("kick", d.k, 2)
-  hit("snare", d.s, 2)
-  if level >= 3 then hit("perc", d.o, 3) end
-  if fill and lastBar and I.snare then
-    -- snare roll into the next section
-    for r = 8, 15 do put(p, r0 + r, T.snare, spec.kit and KIT_NOTE.snare or DRUM_NOTE.snare, I.snare, 20 + (r - 8) * 5) end
+  elseif I.snare then
+    if kind == 2 then
+      put(p, r0 + 13, T.tom, tm + 9, I.tom, 40); put(p, r0 + 14, T.tom, tm + 5, I.tom, 44); put(p, r0 + 15, T.tom, tm, I.tom, 48)
+    elseif kind == 3 then put(p, r0 + 14, T.snare, sn, I.snare, 34); put(p, r0 + 15, T.snare, sn, I.snare, 44)
+    else put(p, r0 + 13, T.snare, sn, I.snare, 24); put(p, r0 + 15, T.snare, sn, I.snare, 40, "R", 3) end
   end
 end
 
-local function bassBar(p, bar, spec, I, deg, nextDeg, rnd)
+-- level 1 = hats (and a soft kick on the second half), 2 = verse, 3 = chorus
+local function drumBar(p, bar, spec, I, level, fill, rnd)
+  local d = DRUMS[spec.drums]
+  local r0 = bar * 16
+  local function hit(role, tbl, f)
+    if not tbl or not I[role] then return end
+    for r = 0, 15 do
+      local v = tbl[r]
+      if v then put(p, r0 + r, T[role], drumNote(spec, role), I[role], max(6, min(64, floor(v * f) + rnd(-2, 2)))) end
+    end
+  end
+  hit("hat", level >= 3 and d.h3 or d.h, level == 1 and 0.75 or 1)
+  if level >= 2 then
+    hit("kick", (bar == 3 and d.k4) or (bar == 1 and d.k2) or d.k, 1)
+    if level >= 3 then hit("snare", d.g, 1) end
+    hit("snare", d.s, level >= 3 and 1 or 0.92)
+    if isHat(spec) then
+      if level >= 3 then
+        -- the open hat takes the place of the closed one
+        hit("perc", d.o, 1)
+        for r in pairs(d.o or {}) do local c = Song.getCell(p, r0 + r, T.hat); c.note, c.ins, c.vol = nil, nil, nil end
+      elseif bar == 3 then hit("perc", { [14] = 30 }, 1) end
+    else
+      hit("perc", bar % 2 == 1 and { [3] = 34, [6] = 26, [11] = 36 } or { [11] = 34 }, level >= 3 and 1 or 0.8)
+    end
+  end
+  if fill and bar == 3 and level >= 2 then drumFill(p, r0, spec, I, fill == "big", rnd) end
+end
+
+-- busy: the loud sections (more octaves and passing notes); bar 3 walks to the next chord
+local function bassBar(p, bar, spec, I, deg, nextDeg, busy, rnd)
   if not I.bass then return end
   local r0 = bar * 16
   local root = stepNote(spec, deg - 1, 2)
   if root >= 12 * 3 + 5 then root = root - 12 end
-  local fifth = stepNote(spec, deg + 3, 2); while fifth > root + 12 do fifth = fifth - 12 end
-  local third = stepNote(spec, deg + 1, 2); while third > root + 12 do third = third - 12 end
+  local function near(st) local n = stepNote(spec, st, 2); while n > root + 12 do n = n - 12 end; while n < root - 2 do n = n + 12 end; return n end
+  local fifth, third = near(deg + 3), near(deg + 1)
+  local nextRoot = stepNote(spec, nextDeg - 1, 2); if nextRoot >= 12 * 3 + 5 then nextRoot = nextRoot - 12 end
   local st = spec.bass
   local function n(r, note, v, fx, fxp) put(p, r0 + r, T.bass, note, I.bass, v, fx, fxp) end
   if st == "root" then
-    n(0, root, 56); n(8, root, 46); n(14, fifth, 36)
+    n(0, root, 54); n(8, busy and fifth or root, 44); n(busy and 11 or 14, busy and root + 12 or fifth, 36)
+    if busy then n(14, fifth, 40) end
   elseif st == "eighth" then
-    for r = 0, 14, 2 do n(r, root, (r % 4 == 0) and 54 or 40) end
+    for r = 0, 14, 2 do n(r, (busy and r == 6 and root + 12) or root, (r % 4 == 0) and 54 or 42) end
+    if busy then n(13, root + 12, 34) end
   elseif st == "octave" then
-    for r = 0, 14, 2 do n(r, (r % 4 == 0) and root or root + 12, 50) end
+    for r = 0, 14, 2 do n(r, (r % 4 == 0) and root or root + 12, (r % 4 == 0) and 54 or 44) end
+    if busy then n(7, fifth, 34); n(15, fifth, 34) end
   elseif st == "offbeat" then
-    for r = 2, 14, 4 do n(r, root, 54); n(r + 1, root + 12, 30) end
+    for r = 2, 14, 4 do n(r, root, 54); n(r + 1, (busy and r == 10) and fifth or root + 12, 34) end
+    if busy then for r = 0, 12, 4 do n(r, root, 30) end end
   elseif st == "sync" then
-    n(0, root, 58); n(3, root, 40); n(6, root + 12, 44); n(8, fifth, 50); n(10, root, 40); n(13, third, 44)
+    n(0, root, 56); n(3, root, 40); n(6, root + 12, 44); n(8, fifth, 48); n(10, root, 42); n(13, third, 44)
+    if busy then n(2, root, 26); n(11, root + 12, 34) end
   elseif st == "walk" then
-    local nextRoot = stepNote(spec, (nextDeg or deg) - 1, 2)
-    if nextRoot >= 12 * 3 + 5 then nextRoot = nextRoot - 12 end
-    n(0, root, 52); n(4, third, 44); n(8, fifth, 46); n(12, nextRoot + ((nextRoot > root) and -1 or 1), 42)
+    local up = rnd() < 0.5
+    n(0, root, 52); n(4, up and third or fifth, 44); n(8, up and fifth or third, 46)
+    n(12, nextRoot + ((nextRoot > root) and -1 or 1), 44)
+    if busy then n(7, root, 24); n(15, nextRoot + ((nextRoot > root) and -1 or 1), 26) end
   elseif st == "roll" then
-    -- synthwave: rolling 16ths on the root, an octave jump at the end of each half bar
-    for r = 0, 15 do n(r, (r % 8 == 6) and root + 12 or root, (r % 4 == 0) and 54 or 36) end
+    for r = 0, 15 do n(r, (r % 8 == 6) and root + 12 or (busy and r == 14 and fifth) or root, (r % 4 == 0) and 54 or (r % 2 == 0) and 42 or 34) end
   elseif st == "acid" then
     for r = 0, 15 do
-      if rnd() < 0.7 or r % 4 == 0 then
+      if rnd() < (busy and 0.8 or 0.65) or r % 4 == 0 then
         local up = rnd() < 0.3 and 12 or 0
-        local slide = rnd() < 0.2 and r % 4 ~= 0
-        n(r, root + up + (rnd() < 0.15 and 3 or 0), (r % 4 == 0 or rnd() < 0.3) and 56 or 36, slide and "G" or nil, slide and 0x60 or nil)
+        local slide = rnd() < 0.22 and r % 4 ~= 0
+        n(r, root + up + (rnd() < 0.15 and 3 or 0), (r % 4 == 0 or rnd() < 0.3) and 56 or 34, slide and "G" or nil, slide and 0x60 or nil)
       end
     end
   end
+  -- the walk into the next chord, on the last beat of the phrase
+  if bar == 3 and st ~= "walk" and st ~= "acid" and nextRoot ~= root then
+    local d = (nextRoot > root) and -1 or 1
+    n(12, stepNote(spec, nextDeg - 1 + 2 * d, nextRoot < stepNote(spec, nextDeg - 1, 2) and 1 or 2), 46)
+    n(14, stepNote(spec, nextDeg - 1 + d, nextRoot < stepNote(spec, nextDeg - 1, 2) and 1 or 2), 48)
+  end
 end
 
-local function padBar(p, bar, spec, I, deg, vol)
+-- the inversion of the chord that moves least from the last one (prev), so the pads glide instead of jumping
+local function voiceLead(spec, deg, prev, center)
+  local steps = spec.sevenths and { deg + 1, deg + 3, deg + 5 } or { deg - 1, deg + 1, deg + 3 }
+  local best, bc
+  for inv = 0, 2 do
+    for oct = 2, 6 do
+      local t = {}
+      for i = 1, 3 do t[i] = stepNote(spec, steps[(i + inv - 1) % 3 + 1] + ((i + inv > 3) and 7 or 0), oct) end
+      table.sort(t)
+      local cost = abs((t[1] + t[2] + t[3]) / 3 - center) * 0.6 + (t[3] - t[1] > 16 and 6 or 0)
+      if prev then for i = 1, 3 do cost = cost + abs(t[i] - prev[i]) end end
+      if not bc or cost < bc then best, bc = t, cost end
+    end
+  end
+  return best
+end
+
+local function padBar(p, bar, spec, I, notes, vol)
   if not I.pad then return end
-  local notes = voicing(spec, deg, 58, 3)
   for i, note in ipairs(notes) do put(p, bar * 16, T["pad" .. i], note, I.pad, vol) end
 end
 
-local function arpBar(p, bar, spec, I, deg, vol)
+-- shape: 1..3, another order of the same chord; high: an octave up on the second half bar
+local function arpBar(p, bar, spec, I, deg, shape, high)
   if not I.arp or not spec.arp then return end
   local r0 = bar * 16
-  local notes = voicing(spec, deg, 64, 3)
-  local seq
+  local n = voicing(spec, deg, 62, 3)
+  local a, b, c = n[1], n[2], n[3]
+  local function acc(r) return (r % 8 == 0) and 50 or (r % 4 == 0) and 44 or (r % 2 == 0) and 36 or 28 end
+  local function line(seq, step)
+    for r = 0, 15, step do
+      local note = seq[(r / step) % #seq + 1]
+      if high and r >= 8 then note = note + 12 end
+      put(p, r0 + r, T.arp, note, I.arp, acc(r))
+    end
+  end
   if spec.arp == "up16" then
-    seq = { notes[1], notes[2], notes[3], notes[1] + 12, notes[2] + 12, notes[3] + 12, notes[1] + 12, notes[3] }
-    for r = 0, 15 do put(p, r0 + r, T.arp, seq[r % 8 + 1], I.arp, (r % 4 == 0) and vol or floor(vol * 0.7)) end
+    line(({ { a, b, c, a + 12, b + 12, c + 12, a + 12, c }, { a, c, b, a + 12, c, b + 12, a + 12, b }, { a + 12, c, b, a, b, c, a + 12, b + 12 } })[shape], 1)
   elseif spec.arp == "up8" then
-    seq = { notes[1], notes[2], notes[3], notes[1] + 12 }
-    for r = 0, 14, 2 do put(p, r0 + r, T.arp, seq[(r / 2) % 4 + 1], I.arp, vol) end
+    line(({ { a, b, c, a + 12 }, { a + 12, c, b, c }, { a, c, a + 12, b + 12 } })[shape], 2)
   elseif spec.arp == "broken8" then
-    seq = { notes[1] - 12, notes[3] - 12, notes[2], notes[3], notes[1] + 12, notes[3], notes[2], notes[3] - 12 }
-    for r = 0, 14, 2 do put(p, r0 + r, T.arp, seq[r / 2 + 1], I.arp, (r == 0) and vol or floor(vol * 0.75)) end
+    line(({ { a - 12, c - 12, b, c, a + 12, c, b, c - 12 }, { a - 12, a, b, c, b + 12, a + 12, c, b }, { a - 12, c - 12, a, b, c, b, a, c - 12 } })[shape], 2)
   elseif spec.arp == "pingpong" then
-    seq = { notes[1], notes[2], notes[3], notes[1] + 12, notes[3], notes[2] }
-    for r = 0, 15 do put(p, r0 + r, T.arp, seq[r % 6 + 1], I.arp, (r % 4 == 0) and vol or floor(vol * 0.7)) end
+    line(({ { a, b, c, a + 12, c, b }, { a, b, a + 12, c, b + 12, c }, { a, c, b, a + 12, b, c } })[shape], 1)
   elseif spec.arp == "stab" then
-    -- off-beat chord stabs on three tracks: arp track plays the top note, the harmony track the middle one
-    for _, r in ipairs({ 2, 6, 10, 13 }) do
-      put(p, r0 + r, T.arp, notes[3], I.arp, vol)
-      put(p, r0 + r, T.harm, notes[2], I.arp, floor(vol * 0.8))
-      put(p, r0 + r + 1, T.arp, OFF); put(p, r0 + r + 1, T.harm, OFF)
+    -- chord stabs between the beats: the arp track plays the top note, the harmony track the middle one
+    for i, r in ipairs(({ { 2, 6, 10, 13 }, { 3, 6, 11, 14 }, { 2, 5, 10, 14 } })[shape]) do
+      local v = (i % 2 == 1) and 48 or 38
+      put(p, r0 + r, T.arp, c, I.arp, v); put(p, r0 + r, T.harm, b, I.arp, floor(v * 0.85))
+      if r < 15 then put(p, r0 + r + 1, T.arp, OFF); put(p, r0 + r + 1, T.harm, OFF) end
     end
   end
 end
 
--- rhythm templates for a 2-bar phrase: start rows (0..31)
+------------------------------------------------------------------ melodies
+-- A motif = rhythm + contour over two bars; the contour is in scale steps from the tonic of the key. When it is played over a
+-- chord, the notes on strong beats move to the nearest chord tone and the others stay as passing notes: the line keeps
+-- its shape, follows the harmony, and is easy to remember.
 local RHYTHMS = {
   { 0, 4, 6, 8, 12, 16, 20, 24 },
   { 0, 6, 8, 12, 14, 16, 22, 24 },
@@ -503,179 +621,428 @@ local RHYTHMS = {
   { 0, 6, 12, 16, 22, 24, 28 },
   { 4, 6, 8, 12, 20, 22, 24 },
 }
+-- the hook of the chorus: fewer, longer notes
+local HOOKS = {
+  { 0, 6, 12, 16, 24 }, { 0, 8, 12, 16, 22, 24 }, { 0, 4, 8, 16, 20, 24 }, { 0, 6, 8, 16, 22, 28 }, { 0, 12, 16, 20, 24 },
+}
+local RUNS = { { 0, 2, 3, 4, 6, 8, 10, 12, 14 }, { 0, 3, 6, 8, 11, 14 }, { 0, 1, 2, 3, 4, 8, 10, 12 }, { 0, 4, 6, 8, 9, 10, 11, 12 }, { 2, 4, 6, 8, 12, 14, 15 } }
 
--- a motif: { {row, step}, ... } over two bars; steps are scale steps relative to the bar's chord root
-local function makeMotif(rnd, long)
-  local rh = RHYTHMS[rnd(1, #RHYTHMS)]
-  local m = {}
-  local st = ({ 0, 2, 4, 2 })[rnd(1, 4)]
+local function makeMotif(rnd, hook)
+  local rh = hook and HOOKS[rnd(1, #HOOKS)] or RHYTHMS[rnd(1, #RHYTHMS)]
+  local st = hook and rnd(3, 5) or rnd(0, 4)
+  local m, dir = {}, rnd() < 0.6 and 1 or -1
   for i, r in ipairs(rh) do
-    if long and i % 2 == 0 and i < #rh then
-      -- the chorus motif keeps fewer, longer notes
-    else
-      if r % 8 == 0 then
-        -- strong beats land on chord tones
-        local best, bd = 0, 99
-        for _, c in ipairs({ -3, 0, 2, 4, 7 }) do if abs(c - st) < bd then best, bd = c, abs(c - st) end end
-        st = best
-      end
-      m[#m + 1] = { r, st }
-      local mv = ({ -1, 1, -1, 1, -2, 2, 0, 3, -3, 1 })[rnd(1, 10)]
-      st = max(-3, min(8, st + mv))
-    end
+    m[i] = { r, st }
+    if i == ceil(#rh / 2) then dir = -dir end                -- an arch: up then down, or the other way round
+    local mv = ({ 1, 1, 1, 2, 0, 2, -1, 3 })[rnd(1, 8)] * dir
+    if st + mv > 8 or st + mv < -2 then mv = -mv end
+    st = st + mv
   end
   return m
 end
 
--- 4 bars of melody: motif over bars 1-2, its answer over bars 3-4 (ends on the root of bar 4)
-local function melody(p, spec, I, prog, motif, track, insIdx, oct, vol, variant, shift)
-  local events = {}
-  for half = 0, 1 do
-    for i, ev in ipairs(motif) do
-      local bar = half * 2 + floor(ev[1] / 16)
-      local deg = prog[bar + 1]
-      local st = ev[2]
-      if half == 1 then
-        if i == #motif then st = 0
-        elseif variant == 2 and i % 3 == 0 then st = st + 1 end
+-- the chord tone nearest to scale step st (chord on degree deg). Seventh chords leave the root to the bass; a song with a
+-- melody filter (a pentatonic tune) takes only the chord tones that are in it
+local KEY                    -- the song being written
+local function chordTone(deg, st)
+  local best, bd
+  for o = -1, 2 do
+    for _, c in ipairs(KEY.sevenths and { deg + 1, deg + 3, deg + 5 } or { deg - 1, deg + 1, deg + 3 }) do
+      local d = abs(c + o * 7 - st)
+      if KEY.melodyFilter then
+        local ok = false
+        for _, pc in ipairs(KEY.melodyFilter) do if SCALES[KEY.scale][c % 7 + 1] == pc then ok = true end end
+        if not ok then d = d + 20 end
       end
-      local note = stepNote(spec, deg - 1 + st, oct)
-      note = snapTo(note, spec.melodyFilter, spec.tonic)
-      events[#events + 1] = { r = half * 32 + ev[1] + (shift or 0), note = note }
+      if not bd or d < bd then best, bd = c + o * 7, d end
     end
   end
-  for i, e in ipairs(events) do
-    local nextR = events[i + 1] and events[i + 1].r or 64
-    local accent = (e.r % 8 == 0) and vol or floor(vol * 0.82)
-    put(p, e.r, track, e.note, insIdx, accent)
-    local len = nextR - e.r
-    if len > 6 and e.r + 6 < 64 then put(p, e.r + min(len - 1, 10), track, OFF) end
-  end
-  return events
+  return best
 end
+
+-- the lead octave: the key note between F-4 and E-5, so melodies stay in the singing range
+local function leadBase(spec)
+  local oct = spec.leadOct
+  while spec.tonic + 12 * oct > 64 do oct = oct - 1 end
+  while spec.tonic + 12 * oct < 50 do oct = oct + 1 end
+  return oct
+end
+
+-- four bars of melody: the motif, then its answer. variant 1 ends open (on the chord's fifth or third), 2 closes on the
+-- root, 3 = 1 with ornaments, 4 = 2 with a higher answer. Returns the notes { r, note, len, step, bar }.
+local function phrase(spec, prog, motif, variant, oct, rnd)
+  local ev = {}
+  for half = 0, 1 do
+    for i, m in ipairs(motif) do
+      local bar = half * 2 + floor(m[1] / 16)
+      local deg, st = prog[bar + 1], m[2]
+      if half == 1 and variant == 4 and i > #motif / 2 then st = st + 2 end
+      local last = half == 1 and i == #motif
+      if last then st = (variant % 2 == 0) and chordTone(deg, st) or chordTone(deg, st + 1) end
+      if m[1] % 8 == 0 or last or i == 1 then st = chordTone(deg, st) end
+      ev[#ev + 1] = { r = half * 32 + m[1], st = st, bar = bar + 1 }
+    end
+  end
+  if variant >= 3 then
+    -- ornaments: a passing note into some of the longer notes' followers
+    local out = {}
+    for i, e in ipairs(ev) do
+      out[#out + 1] = e
+      local nx = ev[i + 1]
+      if nx and nx.r - e.r >= 4 and rnd() < 0.45 then
+        local st = nx.st + ((nx.st >= e.st) and -1 or 1)
+        out[#out + 1] = { r = nx.r - ((nx.r - e.r >= 6) and 2 or 1), st = st, bar = e.bar, soft = true }
+      end
+    end
+    ev = out
+  end
+  for i, e in ipairs(ev) do
+    e.note = snapTo(stepNote(spec, e.st, oct), spec.melodyFilter, spec.tonic)
+    e.len = (ev[i + 1] and ev[i + 1].r or 64) - e.r
+  end
+  return ev
+end
+
+-- a solo: runs and leaps over four bars
+local function soloLine(spec, prog, oct, rnd)
+  local ev, st = {}, rnd(2, 5)
+  for bar = 0, 3 do
+    local run = RUNS[rnd(1, #RUNS)]
+    local dir = rnd() < 0.5 and 1 or -1
+    for _, r in ipairs(run) do
+      if bar == 3 and r > 8 then break end
+      if r % 8 == 0 then st = chordTone(prog[bar + 1], st) end
+      ev[#ev + 1] = { r = bar * 16 + r, st = st, bar = bar + 1, soft = r % 4 ~= 0 }
+      if rnd() < 0.2 then dir = -dir end
+      if st + dir * 2 > 10 then dir = -1 elseif st + dir * 2 < -2 then dir = 1 end
+      st = st + dir * (rnd() < 0.25 and 2 or 1)
+    end
+  end
+  for i, e in ipairs(ev) do
+    e.note = snapTo(stepNote(spec, e.st, oct), spec.melodyFilter, spec.tonic)
+    e.len = (ev[i + 1] and ev[i + 1].r or 64) - e.r
+  end
+  return ev
+end
+
+local function playLine(p, ev, track, ins, vol)
+  for _, e in ipairs(ev) do
+    put(p, e.r, track, e.note, ins, floor(vol * ((e.r % 16 == 0) and 1.08 or e.soft and 0.7 or (e.r % 8 == 0) and 1 or 0.86)))
+    if e.len > 6 then
+      local off = e.r + min(e.len - 1, (e.len >= 14) and 14 or 10)
+      if off < 64 then put(p, off, track, OFF) end
+    end
+  end
+end
+
+-- the chord tone 3..9 semitones under each melody note
+local function harmonyOf(spec, prog, ev, oct)
+  local out = {}
+  for i, e in ipairs(ev) do
+    local st = e.st - 2
+    if e.r % 8 == 0 then st = chordTone(prog[e.bar], e.st - 3); if e.st - st < 2 then st = chordTone(prog[e.bar], e.st - 5) end end
+    out[i] = { r = e.r, st = st, note = snapTo(stepNote(spec, st, oct), spec.melodyFilter, spec.tonic), len = e.len, soft = e.soft }
+  end
+  return out
+end
+
+-- the counter melody speaks where the lead holds a note or rests: two to four chord tones in eighths
+local function answerOf(spec, prog, ev, oct, rnd)
+  local out = {}
+  for _, e in ipairs(ev) do
+    if e.len >= 6 then
+      local r, k = e.r + 4 - e.r % 2, 0
+      local st = chordTone(prog[e.bar], e.st + 2)
+      local dir = rnd() < 0.5 and 1 or -1
+      while r < e.r + e.len and r < 64 and k < 4 do
+        local deg = prog[floor(r / 16) + 1]
+        st = chordTone(deg, st)
+        out[#out + 1] = { r = r, st = st, note = snapTo(stepNote(spec, st, oct), spec.melodyFilter, spec.tonic), len = 2, soft = k % 2 == 1 }
+        st = st + dir * 2; r = r + 2; k = k + 1
+      end
+      if #out > 0 then out[#out].len = 8 end
+    end
+  end
+  return out
+end
+
+------------------------------------------------------------------ mix: every track is measured alone and set to its level
+
+local SR = 22050
+local function biquad(b0, b1, b2, a0, a1, a2)
+  b0, b1, b2, a1, a2 = b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0
+  local x1, x2, y1, y2 = 0, 0, 0, 0
+  return function(x) local y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2, x1, y2, y1 = x1, x, y1, y; return y end
+end
+-- an ear-like weighting: no deep bass, a lift above 1.5 kHz (as tools/level_presets.lua)
+local function weighting()
+  local w = 2 * math.pi * 60 / SR
+  local c, al = math.cos(w), math.sin(w) / 1.414
+  local hp = biquad((1 + c) / 2, -(1 + c), (1 + c) / 2, 1 + al, -2 * c, 1 - al)
+  local A = 10 ^ (4 / 40); w = 2 * math.pi * 1500 / SR
+  c = math.cos(w); local q = 2 * math.sqrt(A) * math.sin(w) / 1.414
+  local sh = biquad(A * ((A + 1) + (A - 1) * c + q), -2 * A * ((A - 1) + (A + 1) * c), A * ((A + 1) + (A - 1) * c - q),
+    (A + 1) - (A - 1) * c + q, 2 * ((A - 1) - (A + 1) * c), (A + 1) - (A - 1) * c - q)
+  return function(x) return sh(hp(x)) end
+end
+
+-- loudness of track c alone (dB): the loudest tenth of its 0.1 s blocks, over up to three patterns it plays the most in
+local function trackLevel(s, c)
+  local pats = {}
+  for _, i in ipairs(s.order) do
+    if not pats[i] then
+      local n = 0
+      for _, row in pairs(s.patterns[i].data) do local cell = row[c]; if cell and cell.note and cell.note ~= OFF then n = n + 1 end end
+      pats[i] = n
+    end
+  end
+  local list = {}
+  for i, n in pairs(pats) do if n > 0 then list[#list + 1] = i end end
+  if #list == 0 then return nil end
+  table.sort(list, function(a, b) if pats[a] ~= pats[b] then return pats[a] > pats[b] end return a < b end)
+  -- a song of only this track: nothing else has to be rendered
+  local order, patterns = s.order, s.patterns
+  s.order, s.patterns = {}, {}
+  for i = 1, min(3, #list) do
+    s.order[i] = i
+    local p = Song.getPattern(s, i)
+    for r, row in pairs(patterns[list[i]].data) do if row[c] then p.data[r] = p.data[r] or {}; p.data[r][c] = row[c] end end
+  end
+  math.randomseed(7)
+  local e = Engine.new(s, SR)
+  e.solo[c] = true
+  e:play("song", 1)
+  local L, R, wl, wr, blocks = {}, {}, weighting(), weighting(), {}
+  while e.playing and not e.looped do
+    e:mix(L, R, 2205)
+    local a = 0
+    for j = 1, 2205 do local x, y = wl(L[j]), wr(R[j]); a = a + x * x + y * y end
+    blocks[#blocks + 1] = a / 2205
+  end
+  s.order, s.patterns = order, patterns
+  table.sort(blocks, function(a, b) return a > b end)
+  local n, a = max(1, floor(#blocks / 10)), 0
+  for i = 1, n do a = a + blocks[i] end
+  return 10 * math.log10(a / n + 1e-12)
+end
+
+-- want = { [track] = dB }; tracks that cannot reach their level with volume 64 get louder notes, then a make-up EQ
+local LIMITED = {}
+local function mixTracks(s, want)
+  local tr = s.tracks
+  local boosted = {}
+  for pass = 1, 3 do
+    local need, top = {}, 1
+    LIMITED.track = nil
+    for c = 1, Song.NUM_CH do
+      local db = want[c] and trackLevel(s, c)
+      if db then
+        local v = max(1, tr[c].vol) * 10 ^ ((want[c] - db) / 20)
+        if v > 64 then
+          -- louder notes first (up to volume 64)
+          local loud, seen = 1, {}
+          for _, p in pairs(s.patterns) do for _, row in pairs(p.data) do loud = max(loud, row[c] and row[c].vol or 0) end end
+          local g = min(v / 64, 64 / loud)
+          if g > 1.02 then
+            for _, p in pairs(s.patterns) do for _, row in pairs(p.data) do
+              local cell = row[c]
+              if cell and cell.vol and not seen[cell] then seen[cell] = true; cell.vol = min(64, floor(cell.vol * g + 0.5)) end
+            end end
+            v = v / g
+          end
+        end
+        if v > 66 and pass == 1 then
+          local used = {}
+          for _, p in pairs(s.patterns) do for _, row in pairs(p.data) do local cell = row[c]; if cell and cell.ins then used[cell.ins] = true end end end
+          for i in pairs(used) do
+            local it = s.instruments[i]
+            if not boosted[i] then
+              boosted[i] = true
+              local g = floor(50 + min(12, 20 * math.log10(v / 60)) * 100 / 24 + 0.5)
+              local ls = { it }
+              for _, l in pairs(it.layers or {}) do if l.on then ls[#ls + 1] = l end end
+              for _, l in ipairs(ls) do
+                l.afx = l.afx or Song.defaultAfx()
+                if l.afx[Song.NUM_AFX].type == "off" then
+                  local eq = Song.newAfx("eq"); eq.mix, eq.p1, eq.p2, eq.p3, eq.p4 = 100, g, g, g, 50
+                  local at = Song.NUM_AFX
+                  while at > 1 and l.afx[at - 1].type == "off" do at = at - 1 end
+                  l.afx[at] = eq                       -- after the other effects, so their sound stays
+                end
+              end
+            end
+          end
+          v = 60
+        end
+        -- a track that still cannot reach its level stays a little short; it never pulls the others down
+        need[c] = v
+        if v / 64 > top then top = v / 64; LIMITED.track, LIMITED.db = c, 20 * math.log10(top) end
+      end
+    end
+    for c, v in pairs(need) do tr[c].vol = max(1, min(64, floor(v + 0.5))) end
+  end
+end
+
+-- dB per role, before the whole mix is brought to its peak
+local MIX = { kick = -15, snare = -14.5, hat = -23.5, perc = -23, crash = -20, tom = -17, bass = -17, pad1 = -26, pad2 = -26.5, pad3 = -26,
+  arp = -23.5, lead = -17, counter = -23, harm = -24.5, fx = -23 }
 
 ------------------------------------------------------------------ arrangement
 
+-- lead: which motif; counter / harm: the answering line and the second voice; sweep: the track filter opens over the section
 local SECTIONS = {
-  intro  = { prog = "A", drums = 1, bass = false, pad = 44, arp = false, lead = false, fx = false },
-  verse  = { prog = "A", drums = 2, bass = true, pad = 34, arp = 36, lead = "A" },
-  build  = { prog = "B", drums = 2, bass = true, pad = 38, arp = 40, lead = "B", fill = true, fx = true },
-  chorus = { prog = "C", drums = 3, bass = true, pad = 36, arp = 40, lead = "C", counter = true, harm = true },
-  breakd = { prog = "A", drums = 0, bass = false, pad = 42, arp = false, lead = "alt" },
-  solo   = { prog = "B", drums = 3, bass = true, pad = 32, arp = 40, lead = "solo", counter = true },
-  outro  = { prog = "A", drums = 1, bass = true, pad = 40, arp = 28, lead = false },
+  intro  = { prog = "A", drums = 1, pad = 40, sweep = true },
+  verse  = { prog = "A", drums = 2, bass = true, pad = 34, arp = 1, lead = "A" },
+  verse2 = { prog = "A", drums = 2, bass = true, pad = 34, arp = 2, lead = "A", counter = true },
+  build  = { prog = "B", drums = 2, bass = true, pad = 38, arp = 3, lead = "B", fx = true, sweep = true },
+  chorus = { prog = "C", drums = 3, bass = true, pad = 42, arp = 1, high = true, lead = "C", counter = true, harm = true, crash = true, busy = true },
+  breakd = { prog = "A", drums = 0, pad = 42, lead = "alt" },
+  solo   = { prog = "B", drums = 3, bass = true, pad = 34, arp = 2, lead = "solo", crash = true, busy = true },
+  outro  = { prog = "A", drums = 1, bass = true, pad = 40, arp = 1 },
 }
+-- the variant each pattern of a section plays: 1 open, 2 closed, 3 / 4 the same with ornaments
+local VARIANTS = { [2] = { 1, 2 }, [4] = { 1, 2, 3, 4 } }
 
 -- genres of songs 01..12 (13..24 are Ambient, 25..36 Synthwave)
 local GENRE = { ["Dragon's Dawn"] = "Synthwave", ["Ember March"] = "Orchestral", ["Chip Hoard"] = "Chiptune",
   ["Glass Caverns"] = "Ambient", ["FM Nights"] = "Pop", ["Acid Wyrm"] = "Acid", ["Scales of Gold"] = "Funk",
   ["Cloud Temple"] = "World", ["Iron Wings"] = "Rock", ["Midnight Organ"] = "Jazz", ["Starfall"] = "Trance",
   ["Last Flame"] = "Ballad" }
+-- the last chorus of these songs goes up a tone (or a semitone)
+local LIFT = { ["Ember March"] = 2, ["Chip Hoard"] = 2, ["FM Nights"] = 1, ["Iron Wings"] = 2, ["Starfall"] = 2, ["Last Flame"] = 2,
+  ["Ocean Drive 86"] = 2, ["Turbo Knight"] = 1, ["Starfighter"] = 2, ["Retro Romance"] = 1, ["Final Run"] = 2 }
 
 local function buildSong(spec)
+  KEY = spec
   local s = Song.new()
   s.name = spec.name
   s.genre = spec.genre or GENRE[spec.name] or ""
   s.author = "DraconSynth"
   s.bpm, s.speed, s.step = spec.bpm, 6, 1
   for i = 1, Song.MAX_INS do s.instruments[i] = Song.newInstrument("square", "Empty") end
+  -- a crash and toms of their own for the section starts and the fills
+  local chip = spec.drums == "chip"
+  local sw = spec.genre == "Synthwave"
+  if not spec.kit and (spec.ins.perc or ""):find("Crash") then spec.ins.perc = sw and "Open Hat 84" or "Open Hat" end
+  spec.ins.crash = spec.ins.crash or (sw and "Crash 84") or (not chip and "Crash") or nil
+  spec.ins.tom = spec.ins.tom or (sw and "Electro Tom") or (not chip and "Tom") or nil
   local I = makeInstruments(spec, s)
   local rnd = rng(spec.seed)
-  local motifs = {
-    A = makeMotif(rnd), B = makeMotif(rnd), C = makeMotif(rnd, true), alt = makeMotif(rnd), solo = makeMotif(rnd),
-  }
+  local motifs = { A = makeMotif(rnd), B = makeMotif(rnd), C = makeMotif(rnd, true), alt = makeMotif(rnd, true) }
+  local base = leadBase(spec)
 
-  -- one pattern per (section, variant)
+  -- one pattern per (section, variant, first / last of its section, key)
   local cache, nPat = {}, 0
-  local function pattern(sec, variant, last)
-    local key = sec .. variant .. (last and "L" or "")
+  local function pattern(sec, variant, first, last, lift)
+    local S = SECTIONS[sec]
+    first = first and S.crash
+    local key = sec .. variant .. (first and "F" or "") .. (last and "L" or "") .. (lift or 0)
     if cache[key] then return cache[key] end
     nPat = nPat + 1
     local p = Song.getPattern(s, nPat)
-    local S = SECTIONS[sec]
+    local tonic = spec.tonic
+    spec.tonic = tonic + (lift or 0)
+    rnd = rng(spec.seed * 31 + variant * 7 + #sec * 131 + sec:byte(1))
     local prog = spec.prog[S.prog]
-    -- tracks this section leaves silent are released at its start
     local used = {}
-    local function mark(t) used[t] = true end
+    local function mark(...) for _, t in ipairs({ ... }) do used[t] = true end end
+    local prev
     for bar = 0, 3 do
-      local deg, nextDeg = prog[bar + 1], prog[bar % 4 + 2] or prog[1]
-      if S.drums > 0 then drumBar(p, bar, spec, I, S.drums, bar == 3, S.fill and last); mark(T.kick); mark(T.snare); mark(T.hat); mark(T.perc) end
-      if S.bass then bassBar(p, bar, spec, I, deg, nextDeg, rnd); mark(T.bass) end
-      if S.pad and spec.ins.pad then padBar(p, bar, spec, I, deg, S.pad); mark(T.pad1); mark(T.pad2); mark(T.pad3) end
-      if S.arp and spec.arp then arpBar(p, bar, spec, I, deg, S.arp); mark(T.arp); if spec.arp == "stab" then mark(T.harm) end end
-    end
-    if S.lead then
-      local m = motifs[S.lead] or motifs.A
-      local ins = (S.lead == "alt" and I.alt) or I.lead
-      local oct = spec.leadOct + ((S.lead == "C" or S.lead == "solo") and 0 or 0)
-      if S.lead == "alt" then oct = spec.leadOct - 1 end
-      if ins then
-        melody(p, spec, I, prog, m, T.lead, ins, oct, S.lead == "C" and 58 or 50, variant)
-        mark(T.lead)
-        if S.harm and spec.arp ~= "stab" then
-          -- a third below the melody, quieter
-          local hm = {}
-          for i, ev in ipairs(m) do hm[i] = { ev[1], ev[2] - 2 } end
-          melody(p, spec, I, prog, hm, T.harm, ins, oct, 32, variant)
-          mark(T.harm)
-        end
+      local deg, nextDeg = prog[bar + 1], prog[bar + 2] or prog[1]
+      local lev = S.drums
+      if sec == "intro" and variant == 2 and bar >= 2 then lev = 2 end          -- the drums come in before the verse
+      if lev > 0 then
+        drumBar(p, bar, spec, I, lev, (last and "big") or (variant % 2 == 0 and "small"), rnd)
+        mark(T.kick, T.snare, T.hat, T.perc, T.tom)
+      end
+      if S.bass then bassBar(p, bar, spec, I, deg, nextDeg, S.busy, rnd); mark(T.bass) end
+      if I.pad then
+        prev = voiceLead(spec, deg, prev, 57)
+        padBar(p, bar, spec, I, prev, S.pad); mark(T.pad1, T.pad2, T.pad3)
+      end
+      if spec.arp and (S.arp or (sec == "intro" and variant == 2) or (sec == "breakd" and variant == 2)) then
+        arpBar(p, bar, spec, I, deg, ((S.arp or 1) + variant - 2) % 3 + 1, S.high and bar % 2 == 1)
+        mark(T.arp); if spec.arp == "stab" then mark(T.harm) end
       end
     end
-    if S.counter and I.counter then
-      -- the counter line answers the melody: same motif an octave up, two beats later
-      melody(p, spec, I, prog, motifs[S.lead] or motifs.C, T.counter, I.counter, spec.leadOct + 1, 26, variant, 8)
-      mark(T.counter)
+    if S.lead then
+      local ins = (S.lead == "alt" and I.alt) or (S.lead == "solo" and (variant > 2 and I.alt or I.lead)) or I.lead
+      if ins then
+        local ev = S.lead == "solo" and soloLine(spec, prog, base, rnd) or phrase(spec, prog, motifs[S.lead], variant, base, rnd)
+        playLine(p, ev, T.lead, ins, 48); mark(T.lead)
+        if S.harm and spec.arp ~= "stab" then playLine(p, harmonyOf(spec, prog, ev, base), T.harm, ins, 40); mark(T.harm) end
+        if S.counter and I.counter then playLine(p, answerOf(spec, prog, ev, base, rnd), T.counter, I.counter, 42); mark(T.counter) end
+      end
     end
-    if S.fx and I.fx and variant == 2 then put(p, 0, T.fx, stepNote(spec, 0, 4), I.fx, 40); mark(T.fx) end
-    if sec == "chorus" and variant == 1 and I.perc and spec.ins.perc == "Crash" then put(p, 0, T.perc, 60, I.perc, 50) end
+    if S.fx and I.fx and last then put(p, 32, T.fx, stepNote(spec, 0, 4), I.fx, 44); mark(T.fx) end
+    if first and I.crash then put(p, 0, T.crash, 36, I.crash, 50) end
+    mark(T.crash)
+    -- tracks this section leaves silent are released at its start
     for c = 1, Song.NUM_CH do if not used[c] then put(p, 0, c, OFF) end end
+    -- the track filter of pads and arpeggio: opens over the intro and the build-up, open everywhere else
+    for _, c in ipairs({ T.pad1, T.pad2, T.pad3, T.arp }) do
+      local cells = S.sweep and { from = (variant == 1) and 0x58 or 0x90, to = (variant == 1) and 0x90 or 0xF0 }
+      for r = 0, S.sweep and 60 or 0, 4 do
+        local cell = Song.getCell(p, r, c)
+        cell.fx, cell.fxp = "Z", cells and floor(cells.from + (cells.to - cells.from) * r / 60) or 0xFF
+      end
+    end
+    spec.tonic = tonic
     cache[key] = nPat
     return nPat
   end
 
-  local rowSec = s.speed * 2.5 / s.bpm
-  local patSec = 64 * rowSec
+  -- the last pattern: one chord on the key note that rings out
+  local function ending(lift)
+    nPat = nPat + 1
+    local p = Song.getPattern(s, nPat)
+    local tonic = spec.tonic
+    spec.tonic = tonic + (lift or 0)
+    for c = 1, Song.NUM_CH do put(p, 0, c, OFF) end
+    if I.kick then put(p, 0, T.kick, drumNote(spec, "kick"), I.kick, 56) end
+    if I.crash then put(p, 0, T.crash, 36, I.crash, 44) end
+    if I.bass then put(p, 0, T.bass, stepNote(spec, 0, spec.tonic >= 5 and 1 or 2), I.bass, 50); put(p, 24, T.bass, OFF) end
+    if I.pad then padBar(p, 0, spec, I, voiceLead(spec, 1, nil, 57), 42) end
+    if I.lead then put(p, 0, T.lead, stepNote(spec, 0, base), I.lead, 44); put(p, 24, T.lead, OFF) end
+    for _, c in ipairs({ T.pad1, T.pad2, T.pad3 }) do Song.getCell(p, 0, c).fx, Song.getCell(p, 0, c).fxp = "Z", 0xFF; put(p, 32, c, OFF) end
+    spec.tonic = tonic
+    return nPat
+  end
+
+  local patSec = 64 * s.speed * 2.5 / s.bpm
+  local plan = { { "intro", 2 }, { "verse", 4 }, { "build", 2 }, { "chorus", 4 }, { "breakd", 2 }, { "verse2", 4 }, { "build", 2 }, { "chorus", 4 } }
+  local function count() local n = 0; for _, x in ipairs(plan) do n = n + x[2] end; return n end
+  -- grow the middle until the song lasts more than 6 minutes; it always ends on a chorus
+  local cycle = { { "solo", 4 }, { "breakd", 2 }, { "build", 2 }, { "chorus", 4 } }
+  repeat
+    for _, x in ipairs(cycle) do plan[#plan + 1] = { x[1], x[2] } end
+  until (count() + 3) * patSec >= MIN_SECONDS
+  plan[#plan + 1] = { "outro", 2 }
+  local lift = LIFT[spec.name]
   local order = {}
-  local function add(sec, n, fillLast)
-    for i = 1, n do order[#order + 1] = pattern(sec, (i - 1) % 2 + 1, fillLast and i == n) end
+  for i, x in ipairs(plan) do
+    local up = lift and i >= #plan - 1 and lift or nil
+    local nxt = plan[i + 1] and plan[i + 1][1]
+    local big = nxt == "chorus" or nxt == "solo" or nxt == "build"
+    for j, v in ipairs(VARIANTS[x[2]]) do order[#order + 1] = pattern(x[1], v, j == 1, big and j == x[2], up) end
   end
-  add("intro", 2)
-  add("verse", 4)
-  add("build", 2, true)
-  add("chorus", 4)
-  add("breakd", 2)
-  add("verse", 4)
-  add("build", 2, true)
-  add("chorus", 4)
-  local outroSec = 2 * patSec
-  -- grow the middle until the song lasts more than 6 minutes
-  local cycle = { { "solo", 4 }, { "breakd", 2 }, { "build", 2, true }, { "chorus", 4 } }
-  local k = 0
-  while (#order * patSec + outroSec) < MIN_SECONDS do
-    local c = cycle[k % #cycle + 1]
-    add(c[1], c[2], c[3])
-    k = k + 1
-  end
-  add("outro", 2)
-  -- the last pattern lets everything ring out
+  order[#order + 1] = ending(lift)
   s.order = order
 
-  -- mixer
+  -- mixer: places and echoes; the volumes come from mixTracks
   local tr = s.tracks
-  tr[T.kick].vol = 60
-  tr[T.hat].pan, tr[T.hat].vol = 8, 50
-  tr[T.perc].pan = -8
-  tr[T.bass].vol = 58
-  tr[T.pad1].pan, tr[T.pad3].pan = -14, 14
-  for _, c in ipairs({ T.pad1, T.pad2, T.pad3 }) do tr[c].send, tr[c].vol = 18, 50 end
-  tr[T.arp].pan, tr[T.arp].send = 12, 30
-  tr[T.lead].send = 26
-  tr[T.counter].pan, tr[T.counter].send = -12, 36
-  tr[T.harm].pan, tr[T.harm].send = 10, 20
-  tr[T.fx].send = 40
-  s.master = { delay = spec.delay or 18, fb = 38, wet = 55 }
-  -- per-song track trims: { role = factor }
-  for role, f in pairs(spec.trim or {}) do tr[T[role]].vol = min(64, floor(tr[T[role]].vol * f + 0.5)) end
+  for c = 1, Song.NUM_CH do tr[c].vol = 50 end
+  tr[T.hat].pan, tr[T.perc].pan, tr[T.crash].pan, tr[T.tom].pan = 7, -9, -6, 5
+  tr[T.pad1].pan, tr[T.pad3].pan = -18, 18
+  for _, c in ipairs({ T.pad1, T.pad2, T.pad3 }) do tr[c].send = 14 end
+  tr[T.arp].pan, tr[T.arp].send = 14, 28
+  tr[T.lead].send = 24
+  tr[T.counter].pan, tr[T.counter].send = -16, 34
+  tr[T.harm].pan, tr[T.harm].send = 12, 20
+  tr[T.fx].send = 36
+  s.master = { delay = spec.delay or 18, fb = 36, wet = 50 }
+  local want = {}
+  for role, t in pairs(T) do want[t] = MIX[role] + ((spec.mix or {})[role] or 0) end
   if spec.swing then
     -- swing: every off-beat 16th is pushed 2 ticks late
     for _, p in pairs(s.patterns) do
@@ -687,7 +1054,7 @@ local function buildSong(spec)
       end
     end
   end
-  return s
+  return s, want
 end
 
 ------------------------------------------------------------------ the ambient songs (13..24)
@@ -779,6 +1146,8 @@ local AMBIENT = {
 }
 
 local AT = { drone1 = 1, drone2 = 2, pad1 = 3, pad2 = 4, pad3 = 5, tex = 6, bells = 7, lead = 8, pulse = 9, scape = 10, shimmer = 11 }
+-- dB per role (mixTracks)
+local AMIX = { drone1 = -20, drone2 = -23, pad1 = -22, pad2 = -23, pad3 = -22, tex = -25, bells = -20, lead = -18, pulse = -22, scape = -21, shimmer = -24 }
 local AMB_SECTIONS = {
   intro = { prog = "A", drone = true, tex = 0.8, scape = true },
   rise  = { prog = "A", drone = true, tex = 0.7, pad = 0.7 },
@@ -791,6 +1160,7 @@ local AMB_SECTIONS = {
 local SLOW = { { 0, 12, 24, 40 }, { 4, 20, 32, 52 }, { 0, 16, 28, 36, 48 }, { 8, 24, 40, 56 }, { 0, 20, 36, 44 } }
 
 local function buildAmbient(spec)
+  KEY = spec
   local s = Song.new()
   s.name, s.author, s.genre = spec.name, "DraconSynth", "Ambient"
   s.bpm, s.speed, s.step = spec.bpm, 6, 1
@@ -798,7 +1168,7 @@ local function buildAmbient(spec)
   local made = {}
   for _, u in ipairs(spec.user or {}) do
     local it = Presets.make(assert(Presets.find(u.from), "no factory preset " .. u.from))
-    for k, v in pairs(u.set or {}) do it[k] = v end
+    applySet(it, u)
     if u.rack then applyRack(it, u.rack) end
     it.name = u.name
     made[u.name] = it
@@ -816,7 +1186,10 @@ local function buildAmbient(spec)
   -- note volume: a share of the instrument's own (levelled) volume
   local function V(role, f) return max(4, min(64, floor(s.instruments[I[role]].vol * f + 0.5))) end
   local rnd = rng(spec.seed)
-  local leadM = { SLOW[rnd(1, #SLOW)], SLOW[rnd(1, #SLOW)] }
+  local base = spec.tonic + 60 > 66 and 4 or 5
+  local leadM = {}
+  for v = 1, 4 do leadM[v] = SLOW[(rnd(1, #SLOW) + v) % #SLOW + 1] end
+  local themes = { rnd(0, 4), rnd(1, 5) }          -- where the melody of a section starts (scale step)
 
   local cache, nPat = {}, 0
   local function pattern(sec, variant, first)
@@ -828,7 +1201,9 @@ local function buildAmbient(spec)
     local prog = spec.prog[S.prog]
     local used = {}
     local function mark(t) used[t] = true end
-    local chords = { prog[variant * 2 - 1], prog[variant * 2] }
+    local half2 = (variant - 1) % 2
+    local chords = { prog[half2 * 2 + 1], prog[half2 * 2 + 2] }
+    rnd = rng(spec.seed * 17 + variant * 5 + #sec * 101 + sec:byte(1))
     if S.drone and I.drone then
       mark(AT.drone1); mark(AT.drone2)
       if first then
@@ -844,10 +1219,12 @@ local function buildAmbient(spec)
       mark(AT.scape)
       if first then put(p, 0, AT.scape, stepNote(spec, 0, 3), I.scape, V("scape", 0.9)) end
     end
+    local prevChord
     for half = 1, 2 do
       local r0, deg = (half - 1) * 32, chords[half]
       if S.pad and I.pad then
-        for i, note in ipairs(voicing(spec, deg, 57, 3)) do
+        prevChord = voiceLead(spec, deg, half == 2 and prevChord or nil, 56)
+        for i, note in ipairs(prevChord) do
           put(p, r0, AT["pad" .. i], note, I.pad, V("pad", S.pad * (i == 2 and 0.85 or 1)))
           mark(AT["pad" .. i])
         end
@@ -857,11 +1234,17 @@ local function buildAmbient(spec)
       end
       if S.bells and I.bells then
         mark(AT.bells)
-        local tones = voicing(spec, deg, 76, 3)
-        local r = r0 + rnd(0, 4)
-        while r < r0 + 32 do
-          put(p, r, AT.bells, tones[rnd(1, 3)] + (rnd() < 0.25 and 12 or 0), I.bells, V("bells", 0.5 + rnd() * 0.4))
-          r = r + ({ 6, 8, 10, 12, 14 })[rnd(1, 5)]
+        -- small falling or rising figures of chord tones, each note somewhere else between the speakers
+        local tones = voicing(spec, deg, 72, 3)
+        tones[4], tones[5] = tones[1] + 12, tones[2] + 12
+        local r = r0 + 2 * rnd(0, 2)
+        while r < r0 + 28 do
+          local k, d, n = rnd(1, 5), rnd() < 0.6 and -1 or 1, rnd(1, 4)
+          for q = 1, n do
+            if r < r0 + 32 then put(p, r, AT.bells, tones[k], I.bells, V("bells", 0.85 - q * 0.12), "X", rnd(48, 208)) end
+            k = (k + d - 1) % 5 + 1; r = r + ((n > 2) and 2 or 4)
+          end
+          r = r + ({ 4, 6, 8, 10 })[rnd(1, 4)]
         end
       end
       if S.shimmer and I.shimmer and rnd() < 0.7 then
@@ -872,14 +1255,17 @@ local function buildAmbient(spec)
     end
     if S.lead and I.lead then
       mark(AT.lead)
-      local rh = leadM[variant]
-      local st = ({ 0, 2, 4 })[rnd(1, 3)]
+      local rh = leadM[half2 + 1]                 -- the same rhythm comes back, so the melody is recognised
+      local st = themes[half2 + 1]
       for i, r in ipairs(rh) do
         local deg = chords[r < 32 and 1 or 2]
-        if r % 32 == 0 then st = ({ 0, 2, 4 })[rnd(1, 3)] else st = max(-2, min(7, st + ({ -1, 1, -2, 2, 1 })[rnd(1, 5)])) end
-        put(p, r, AT.lead, stepNote(spec, deg - 1 + st, 5), I.lead, V("lead", (r % 16 == 0) and 0.9 or 0.75))
+        if r % 16 == 0 or i == #rh then st = chordTone(deg, st) end
+        put(p, r, AT.lead, stepNote(spec, st, base), I.lead, V("lead", (r % 16 == 0) and 0.9 or 0.75))
         local nextR = rh[i + 1] or 64
-        if nextR - r > 10 then put(p, r + nextR - r - 3, AT.lead, OFF) end
+        if nextR - r > 10 then put(p, nextR - 3, AT.lead, OFF) end
+        local up = i <= #rh / 2
+        st = st + ((variant > 2) and (up and 2 or -1) or (up and 1 or -2))
+        if st > 7 then st = st - 3 elseif st < -2 then st = st + 3 end
       end
     end
     for c = 1, Song.NUM_CH do if not used[c] then put(p, 0, c, OFF) end end
@@ -890,7 +1276,7 @@ local function buildAmbient(spec)
   local patSec = 64 * s.speed * 2.5 / s.bpm
   local order = {}
   local function add(sec, k)
-    for i = 1, k do order[#order + 1] = pattern(sec, (i - 1) % 2 + 1, i == 1) end
+    for i = 1, k do order[#order + 1] = pattern(sec, i, i == 1) end
   end
   add("intro", 2); add("rise", 2); add("bloom", 4); add("drift", 2); add("peak", 4)
   local cycle = { { "drift", 2 }, { "bloom", 4 }, { "peak", 4 } }
@@ -909,12 +1295,19 @@ local function buildAmbient(spec)
   for c = 1, 11 do tr[c].vol, tr[c].send = 54, 20 end
   tr[AT.bells].send, tr[AT.lead].send = 34, 24
   s.master = { delay = 24, fb = 45, wet = 50 }
-  return s
+  local want = {}
+  for role, t in pairs(AT) do want[t] = AMIX[role] + ((spec.mix or {})[role] or 0) end
+  return s, want
 end
 
 ------------------------------------------------------------------ check: render, set levels, measure
 
+-- every pattern once, in the order of the song (repeats sound the same); the length comes from the order list
 local function render(s, limitSec)
+  local order, once, seen = s.order, {}, {}
+  for _, i in ipairs(order) do if not seen[i] then seen[i] = true; once[#once + 1] = i end end
+  s.order = once
+  math.randomseed(1)
   local e = Engine.new(s, 22050)
   e:play("song", 1)
   local L, R = {}, {}
@@ -930,7 +1323,8 @@ local function render(s, limitSec)
     end
     frames = frames + 512
   end
-  return frames / 22050, peak, math.sqrt(sumsq / max(1, frames))
+  s.order = order
+  return #order * 64 * s.speed * 2.5 / s.bpm, peak, math.sqrt(sumsq / max(1, frames))
 end
 
 os.execute("mkdir -p '" .. OUT .. "'")
@@ -1000,11 +1394,11 @@ for _, set in ipairs({ SONGS, AMBIENT, SYNTHWAVE }) do
 end
 
 local jobs = {}
+local ONLY = arg[3]        -- a song number ("07"): write only this one (tools/make_demos.sh runs many at once)
 if WHICH == "all" or WHICH == "classic" then for _, spec in ipairs(SONGS) do jobs[#jobs + 1] = { spec, buildSong } end end
 if WHICH == "all" or WHICH == "ambient" then for _, spec in ipairs(AMBIENT) do jobs[#jobs + 1] = { spec, buildAmbient } end end
 if WHICH == "all" or WHICH == "synthwave" then
   for _, spec in ipairs(SYNTHWAVE) do
-    spec.trim = spec.trim or { lead = 0.65, harm = 0.8 }   -- supersaw and FM leads sit inside the mix
     spec.genre = "Synthwave"
     jobs[#jobs + 1] = { spec, buildSong }
   end
@@ -1018,20 +1412,24 @@ do
 end
 for _, job in ipairs(jobs) do
   local spec = job[1]
+  if ONLY and spec.file:sub(1, 2) ~= ONLY then goto continue end
   if edited[spec.file .. ".dsy"] and os.getenv("FORCE") ~= "1" then
     print(string.format("%-20s kept (edited in developer mode; FORCE=1 to write it again)", spec.name))
     goto continue
   end
-  local s = job[2](spec)
+  local s, want = job[2](spec)
   trimSends(s)
-  -- levels: the mix renders unclipped at the default master volume (0.45)
+  -- aim near the final level: every make-up EQ costs CPU on the Brick
+  for c in pairs(want) do want[c] = want[c] + (job[2] == buildAmbient and 3.8 or -0.7) end
+  mixTracks(s, want)
+  -- the mix may not clip at the default master volume (0.45). The output is cut off at 1, so the true peak is measured
+  -- with every track at a third of its volume, then all tracks are turned up or down together
+  local vols, top = {}, 1
+  for c = 1, Song.NUM_CH do vols[c] = s.tracks[c].vol; top = max(top, vols[c]); s.tracks[c].vol = vols[c] / 3 end
   local secs, peak, rms = render(s)
-  local tries = 0
-  while peak > 0.97 and tries < 12 do
-    for c = 1, Song.NUM_CH do s.tracks[c].vol = floor(s.tracks[c].vol * 0.88) end
-    secs, peak, rms = render(s)
-    tries = tries + 1
-  end
+  local gain = min(0.85 / (peak * 3), 64 / top)
+  for c = 1, Song.NUM_CH do s.tracks[c].vol = vols[c] > 0 and max(1, floor(vols[c] * gain + 0.5)) or 0 end
+  peak, rms = peak * 3 * gain, rms * 3 * gain
   assert(secs >= 360, spec.name .. " is only " .. secs .. " s")
   local data = Song.serialize(s)
   assert(Song.deserialize(data), "round trip " .. spec.name)
@@ -1039,8 +1437,8 @@ for _, job in ipairs(jobs) do
   f:write(data); f:close()
   local used = {}
   for _, it in ipairs(s.instruments) do if it.name ~= "Empty" then used[#used + 1] = it.name end end
-  print(string.format("%-20s %3d BPM  %d:%02d  %2d patterns  %2d orders  peak %.2f  rms %.3f  %d user presets  [%s]",
-    spec.name, spec.bpm, floor(secs / 60), floor(secs) % 60, #s.patterns, #s.order, peak, rms, #s.presets, table.concat(used, ", ")))
+  print(string.format("%-20s %3d BPM  %d:%02d  %2d patterns  %2d orders  peak %.2f  rms %.3f  %d user presets  x%.2f %s [%s]",
+    spec.name, spec.bpm, floor(secs / 60), floor(secs) % 60, #s.patterns, #s.order, peak, rms, #s.presets, gain, LIMITED.track and string.format("(track %d %.1f dB short)", LIMITED.track, LIMITED.db) or "", table.concat(used, ", ")))
   total = total + 1
   ::continue::
 end

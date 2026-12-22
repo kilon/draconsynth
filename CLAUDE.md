@@ -41,6 +41,7 @@ It started as "BrickTracker" and was renamed.
 | synth.lua | built-in wavetables (256 x 16 frames, Synth.FAMILIES, TABLE_BY_NAME) + WAV tables from samples/wavetables/, additive table cache, partial shapes |
 | presets.lua | 632 read-only factory presets (38 categories; the last, MORPH, 16 sounds built with MORPH() in presets.lua), user-preset helpers (user presets live in song.presets), the builders (FMX, P, E) passed to the preset files below, developer overrides (presets_dev.lua) |
 | presets_layered.lua | the 256 multi-layer presets (16 categories x 16, 2..4 layers: sections on key zones, velocity layers, splits, drum kits with 4 key-range layers C-3 kick / D-3 snare / F#3 hat / A#3 open hat, orchestras; special() puts a defining extra layer in place of the least important one); K.* sound blocks, Z() zones, PL() scales every layer by presets_layered_levels.lua (written by `luajit tools/level_layered.lua`; re-run after changing a layered preset), TWEAK[name] = per-preset touches. CPU: a layer whose zone overlaps layer 1 loses reverb/delay/chorus (each layer with FX runs an FX unit per note channel; reverb is the costliest) |
+| presets_polish.lua | the finishing pass presets.lua runs over all 632 presets: velocity -> cutoff per category (velocity 80 = as designed), a few cents of random tuning, slow LFO on pads that had none, loudness from presets_levels.lua (written by `luajit tools/level_presets.lua`; re-run after changing any preset, after level_layered.lua; kits are levelled per drum, "Name#layer") |
 | presets_dev.lua | developer-mode overrides: name -> serialized instrument (normally `return {}`) |
 | wavetables.lua | the 246 generated wavetables (families) added to synth.lua's 10 classic ones = 256 |
 | presets_ambient.lua | the 120 ambient presets (AMBIENT / TEXTURE / SOUNDSCAPE, 40 each); FMX() builds a free FM operator matrix, P() adds rack + layers (layer vol = % of layer 1), rack.gain = make-up EQ |
@@ -139,7 +140,14 @@ companion/dragon_sampler.py runs on the computer:
   The 1:1 button resets to 1024x768.
 - Songs have `genre` (Song.GENRES; Song screen setting 8, tap A = list): written on the first line of the .dsy so
   A.songGenre(path) reads only the header (cached); the FILE directory, entry labels and demo menu show it.
-- Demo songs: 36 songs of 6+ minutes in gamedata/demos/ (shipped, read-only), written by `luajit tools/make_demos.lua [dir] [all|classic|ambient|synthwave]`
+- **Sound pass (22 Dec 2026):** saw / square / pulse oscillators are anti-aliased with PolyBLEP (vaPass in dscore.c and engine.lua,
+  same maths). Drum presets are tuned for C-3 (key 36, like the kits' kick key) and built from parts (click, shell, wires,
+  metal() = 5 squares + noise). A cell's volume replaces the instrument's volume, so songs are balanced with TRACK volumes:
+  make_demos.lua mixTracks renders each track alone and sets it to MIX / AMIX dB per role, then the true peak (tracks at a
+  third, because the output is cut off at 1) decides the final gain. Composer: motif contours snapped to chord tones on
+  strong beats, 4 variants per section, fills (toms on track 15), crash (track 14), voice-led pads, Z filter sweeps in intro
+  and build, last chorus up a tone (LIFT), a ringing end chord. Make-up EQs cost an effect unit on the Brick: avoid them.
+- Demo songs: 36 songs of 6+ minutes in gamedata/demos/ (shipped, read-only), written by `tools/make_demos.sh` (all at once, ~30 s) or `luajit tools/make_demos.lua [dir] [all|classic|ambient|synthwave] [number]`
   (01..12: SONGS + buildSong; 13..24 ambient: AMBIENT + buildAmbient with drone/pad/texture/bells/lead/pulse/scape/shimmer roles;
   25..36 synthwave: SYNTHWAVE + buildSong with gated drums, roll bass, pingpong arp; roleUser swaps a role to a user preset; composer: progressions, motifs, drums/bass/arp styles; factory presets + each song's own user presets; it renders
   every song to set levels and check the length). The app starts with demo 01; FILE lists them (DEMO SONGS button

@@ -271,45 +271,47 @@ return function(B)
 
   ------------------------------------------------------------------ SW DRUMS
   C = "SW DRUMS"
-  local function noise(t) return VA({ o("noise", 100) }, t) end
-  P(C, "Retro Kick", VA({ o("sine", 100) }, E(0, 280, 0, 20, { vol = 39, penv = 30, pd = 60 })),
-    { fx = { { "drive", 35, 30, 45, 0, 60 }, { "comp", 100, 35, 45, 5, 25 } } })
-  P(C, "Punch Kick", VA({ o("sine", 100), o("tri", 30, 12) }, E(0, 220, 0, 20, { vol = 42, penv = 36, pd = 45 })),
-    { gain = 5, fx = { { "comp", 100, 35, 50, 5, 25 } } },
-    { [2] = { noise(E(0, 15, 0, 10, { vol = 40, cut = 70, ftype = "hp" })) } })
-  P(C, "808 Boom", VA({ o("sine", 100) }, E(0, 1200, 0, 80, { vol = 32, penv = 18, pd = 90, transpose = -12 })),
-    { fx = { { "drive", 30, 20, 40, 0, 60 } } })
-  P(C, "Gated Snare", noise(E(0, 200, 0, 40, { vol = 24, cut = 80 })),
-    { fx = { { "eq", 100, 50, 60, 60, 45 }, GATE } },
-    { [2] = { VA({ o("tri", 100) }, E(0, 100, 0, 20, { vol = 80, penv = 12, pd = 40 })) } })
-  P(C, "Linn Snare", noise(E(0, 220, 0, 40, { vol = 27, cut = 75 })),
-    { fx = { { "eq", 100, 50, 58, 55, 45 }, VERB } },
-    { [2] = { VA({ o("tri", 100), o("sine", 60, 7) }, E(0, 120, 0, 20, { vol = 80, penv = 10, pd = 40 })) } })
-  P(C, "Clap 84", noise(E(2, 160, 0, 40, { vol = 34, cut = 70, res = 30, menv = 100, ma = 0, md = 30, ms = 0, mdest = "level" })),
-    { fx = { VERB } })
-  P(C, "Big Clap", noise(E(2, 220, 0, 60, { vol = 28, cut = 65, res = 35, menv = 100, ma = 0, md = 30, ms = 0, mdest = "level" })),
-    { fx = { BIG } })
-  P(C, "Electro Tom", VA({ o("sine", 100) }, E(0, 400, 0, 40, { vol = 35, penv = 10, pd = 150 })), { fx = { GATE } })
-  P(C, "Syn Tom", VA({ o("tri", 100), o("noise", 10) }, E(0, 350, 0, 40, { vol = 64, penv = 14, pd = 120 })), { fx = { VERB } })
-  P(C, "Retro Hat", noise(E(0, 40, 0, 10, { vol = 30, pan = 6, transpose = 24, fon = true, ftype = "hp", cut = 72, res = 10 })),
-    { mod = { { "rand", "cut", 6 } } })
-  P(C, "Open Hat 84", noise(E(0, 300, 0, 60, { vol = 28, pan = 6, transpose = 24, fon = true, ftype = "hp", cut = 70, res = 10 })))
-  P(C, "Shaker", noise(E(10, 60, 0, 20, { vol = 40, pan = -8, transpose = 24, fon = true, ftype = "bp", cut = 80, res = 30 })),
-    { mod = { { "rand", "level", -20 } } })
+  -- tuned for C-3 (key 36), as the DRUMS category and the drum kits
+  local noise, metal = B.noise, B.metal
+  local function click(d, cut, vol) return noise(E(0, d, 0, 10, { vol = vol, cut = cut, fon = true, ftype = "hp" })) end
+  local function bp(cut, res, t) t.cut, t.res, t.fon, t.ftype = cut, res, true, "bp"; return noise(t) end
+  local function claps(vol) return { bp(66, 30, E(0, 50, 0, 20, { vol = vol })),
+    { lfo = { [1] = { "ramp", 100 } }, mod = { { "lfo1", "level", 95 }, { "aenv", "lfo1rate", 36 } } } } end
+  P(C, "Retro Kick", VA({ o("sine", 100), o("tri", 14, 12) }, E(0, 330, 0, 30, { vol = 50, transpose = -16, penv = 26, pd = 55, sweep = 16, sweepMs = 14 })),
+    { fx = { { "drive", 35, 30, 48, 0, 60 }, { "comp", 100, 35, 45, 8, 25 } } }, { [2] = { click(14, 64, 45) } })
+  P(C, "Punch Kick", VA({ o("sine", 100), o("tri", 30, 12) }, E(0, 240, 0, 25, { vol = 52, transpose = -14, penv = 30, pd = 42, sweep = 20, sweepMs = 10 })),
+    { gain = 4, fx = { { "comp", 100, 35, 50, 8, 25 } } }, { [2] = { click(18, 70, 60) } })
+  P(C, "808 Boom", VA({ o("sine", 100), o("tri", 12, 12) }, E(0, 1400, 0, 120, { vol = 44, transpose = -18, penv = 14, pd = 80, sweep = 10, sweepMs = 20 })),
+    { fx = { { "drive", 45, 32, 42, 0, 60 } } })
+  P(C, "Gated Snare", bp(60, 10, E(0, 230, 0, 40, { vol = 50 })),
+    { fx = { { "eq", 100, 54, 48, 60, 45 }, GATE } },
+    { [2] = { VA({ o("tri", 100), o("sine", 70, 9, 20) }, E(0, 130, 0, 20, { vol = 95, transpose = 4, penv = 9, pd = 25 })) }, [3] = { click(35, 78, 80) } })
+  P(C, "Linn Snare", bp(62, 15, E(0, 210, 0, 40, { vol = 48 })),
+    { fx = { { "eq", 100, 52, 50, 58, 45 }, VERB } },
+    { [2] = { VA({ o("tri", 100), o("sine", 60, 7) }, E(0, 120, 0, 20, { vol = 90, transpose = 7, penv = 8, pd = 28 })) }, [3] = { click(22, 80, 70) } })
+  P(C, "Clap 84", bp(63, 35, E(6, 200, 0, 60, { vol = 50 })), { fx = { VERB } }, { [2] = claps(115) })
+  P(C, "Big Clap", bp(60, 30, E(8, 280, 0, 80, { vol = 48 })), { fx = { BIG } }, { [2] = claps(125) })
+  P(C, "Electro Tom", VA({ o("sine", 100), o("tri", 20, 12) }, E(0, 450, 0, 40, { vol = 48, transpose = -3, penv = 10, pd = 150, sweep = 8, sweepMs = 20 })), { fx = { GATE } })
+  P(C, "Syn Tom", VA({ o("tri", 100), o("noise", 12, 36) }, E(0, 380, 0, 40, { vol = 58, transpose = 0, penv = 14, pd = 130 })), { fx = { VERB } })
+  P(C, "Retro Hat", metal(90, E(0, 42, 0, 12, { vol = 44, pan = 6, fon = true, ftype = "hp", fmodel = "svf24", cut = 85, res = 8 })),
+    { mod = { { "rand", "cut", 4 }, { "vel", "ampD", 15 } } })
+  P(C, "Open Hat 84", metal(90, E(0, 330, 0, 60, { vol = 40, pan = 6, fon = true, ftype = "hp", fmodel = "svf24", cut = 83, res = 8 })))
+  P(C, "Shaker", bp(84, 25, E(14, 70, 0, 25, { vol = 56, pan = -8 })),
+    { mod = { { "rand", "level", -20 }, { "rand", "cut", 4 } } })
   P(C, "Ride 84", FMX({ { 3.5, 0, "sine", 0, 900, 0, 300 }, { 7, 0, "sine", 0, 900, 0, 300 }, { 11, 0, "sine", 0, 400, 0, 200 } },
-      { { 2, 1, 40 }, { 3, 1, 30 }, { 1, 1, 40 } }, { [1] = 100 }, E(0, 900, 0, 300, { vol = 21, fon = true, ftype = "hp", cut = 60 })),
+      { { 2, 1, 40 }, { 3, 1, 30 }, { 1, 1, 40 } }, { [1] = 100 }, E(0, 1100, 0, 300, { vol = 30, transpose = 24, fon = true, ftype = "hp", cut = 74 })),
     { fx = { VERB } })
-  P(C, "Crash 84", noise(E(0, 1600, 0, 600, { vol = 26, transpose = 24, fon = true, ftype = "hp", cut = 58 })), { fx = { BIG } })
-  P(C, "Cowbell 808", VA({ o("square", 100), o("square", 80, 7, 30) }, E(0, 120, 0, 40, { vol = 64, cut = 70, res = 20, ftype = "bp", transpose = 24 })),
+  P(C, "Crash 84", metal(100, E(1, 2000, 0, 700, { vol = 38, transpose = 5, fon = true, ftype = "hp", fmodel = "svf24", cut = 71 })), { fx = { BIG } })
+  P(C, "Cowbell 808", VA({ o("square", 100), o("square", 80, 6, 60) }, E(0, 260, 0, 40, { vol = 64, cut = 58, res = 20, ftype = "bp", transpose = 37 })),
     { gain = 6, fx = {} })
 
   P(C, "Rim 84", FMX({ { 1, 0, "sine", 0, 60, 0, 20 }, { 3.5, 0, "sine", 0, 40, 0, 20 } }, { { 2, 1, 40 } }, { [1] = 100 },
-      E(0, 60, 0, 20, { vol = 60, transpose = 24 })),
+      E(0, 60, 0, 20, { vol = 60, transpose = 33 })),
     { fx = { { "eq", 100, 40, 60, 55, 70 }, VERB } })
   P(C, "Laser Zap", VA({ o("square", 100) }, E(0, 250, 0, 50, { vol = 38, penv = 36, pd = 200 })), { fx = { DLY8 } })
   P(C, "Noise Riser", noise(E(2000, 100, 100, 300, { vol = 30, cut = 10, res = 40, fenv = 80, fa = 2500, fd = 100, fs = 100, fmodel = "svf24" })),
     { fx = { PHS, BIG } })
-  P(C, "Reverse Cymbal", noise(E(1500, 40, 0, 40, { vol = 48, transpose = 24, fon = true, ftype = "hp", cut = 55 })), { fx = { BIG } })
+  P(C, "Reverse Cymbal", noise(E(1500, 40, 0, 40, { vol = 48, fon = true, ftype = "hp", cut = 55 })), { fx = { BIG } })
   P(C, "Impact Boom", VA({ o("sine", 100, -12), o("noise", 40) }, E(0, 1500, 0, 800, { vol = 56, cut = 30, penv = 12, pd = 300, fmodel = "ladder" })),
     { fx = { { "reverb", 50, 90, 70, 100, 10 } } })
 

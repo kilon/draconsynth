@@ -302,7 +302,7 @@ return function(B)
   P(C, "Distant Thunder", VA({ o("noise", 100) }, E(2500, 3000, 60, 5000, { vol = 64, cut = 12, res = 20, fmodel = "ladder", transpose = -24 })),
     { lfo = { [1] = { "smooth", 25 } }, mod = { { "lfo1", "level", -50 }, { "lfo1", "cut", 10 } }, fx = { { "reverb", 55, 98, 80, 100, 20 } } })
   P(C, "Eclipse", VA({ o("saw", 100, 0, -9), o("saw", 100, 0, 9), o("square", 60, -12) },
-      E(900, 2000, 95, 4500, { vol = 36, cut = 14, res = 35, fenv = 60, fa = 8000, fd = 6000, fs = 60, fmodel = "svf24" })),
+      E(900, 2000, 95, 4500, { vol = 36, cut = 26, res = 35, fenv = 48, fa = 5000, fd = 6000, fs = 60, fmodel = "svf24" })),
     { fx = { CHO, SPACE } })
   P(C, "Nebula Storm", WT("DIGITAL", 40, 50, 8000, E(1500, 2000, 85, 3500, { vol = 64, cut = 55 })),
     { lfo = { [1] = { "smooth", 30 } }, mod = { { "lfo1", "wtpos", 25 }, { "lfo1", "pan", 40 } }, gain = 7, fx = { CHO, HALL } },

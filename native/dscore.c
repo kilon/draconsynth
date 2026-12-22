@@ -274,6 +274,13 @@ static double morphProgress(int mode, double start, double x) {
 
 static double S[16];
 
+/* PolyBLEP: rounds the jump of a saw / pulse over the two samples around it, so high notes do not alias */
+static inline double polyBlep(double t, double dt) {
+  if (t < dt) { t = t / dt; return t + t - t * t - 1; }
+  if (t > 1 - dt) { t = (t - 1) / dt; return t * t + t + t + 1; }
+  return 0;
+}
+
 static void vaPass(int w, int m, double *phase, double inc, double g, double *noise, bool add, const float *tab) {
   double ph = *phase;
   if (w == 8) {
@@ -303,16 +310,43 @@ static void vaPass(int w, int m, double *phase, double inc, double g, double *no
     *phase = ph; *noise = nz;
     return;
   }
-  double pw = w == 2 ? 0.25 : (w == 3 ? 0.125 : 0.5);
-  for (int k = 0; k < m; k++) {
-    ph += inc;
-    if (ph >= 1) ph -= dfloor(ph);
-    double s;
-    if (w == 4) s = (2 * ph - 1) * 0.6;
-    else if (w == 5) s = ph < 0.5 ? 4 * ph - 1 : 3 - 4 * ph;
-    else if (w == 6) s = sinLook(ph);
-    else s = ph < pw ? 0.5 : -0.5;
-    S[k] = (add ? S[k] : 0) + s * g;
+  /* saw and pulse: the plain shape, corrected (polyBlep) only in the two samples around a jump. One loop per wave: the
+     detuned saws of the pads are the busiest code of the whole engine */
+  bool bl = inc > 0 && inc < 0.5;
+  double hi = bl ? 1 - inc : 2, lo = bl ? inc : -1;
+  if (w == 4) {
+    for (int k = 0; k < m; k++) {
+      ph += inc;
+      if (ph >= 1) ph -= dfloor(ph);
+      double s = 2 * ph - 1;
+      if (ph < lo || ph > hi) s -= polyBlep(ph, inc);
+      S[k] = (add ? S[k] : 0) + s * 0.6 * g;
+    }
+  } else if (w == 5) {
+    for (int k = 0; k < m; k++) {
+      ph += inc;
+      if (ph >= 1) ph -= dfloor(ph);
+      double s = ph < 0.5 ? 4 * ph - 1 : 3 - 4 * ph;
+      S[k] = (add ? S[k] : 0) + s * g;
+    }
+  } else if (w == 6) {
+    for (int k = 0; k < m; k++) {
+      ph += inc;
+      if (ph >= 1) ph -= dfloor(ph);
+      S[k] = (add ? S[k] : 0) + sinLook(ph) * g;
+    }
+  } else {
+    double pw = w == 2 ? 0.25 : (w == 3 ? 0.125 : 0.5);
+    for (int k = 0; k < m; k++) {
+      ph += inc;
+      if (ph >= 1) ph -= dfloor(ph);
+      double s = ph < pw ? 0.5 : -0.5;
+      if (ph < lo || ph > hi) s += 0.5 * polyBlep(ph, inc);
+      double q = ph - pw;
+      if (q < 0) q += 1;
+      if (q < lo || q > hi) s -= 0.5 * polyBlep(q, inc);
+      S[k] = (add ? S[k] : 0) + s * g;
+    }
   }
   *phase = ph;
 }

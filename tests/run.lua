@@ -234,6 +234,66 @@ test("HALL reverb (Rings / Dattorro): the C core and the Lua engine agree, it ri
   end
 end)
 
+test("saw and pulse waves are anti-aliased, the same in both engines", function()
+  -- a high saw: everything between its harmonics is aliasing
+  for _, lua in ipairs({ true, false }) do
+    for _, w in ipairs({ "saw", "square" }) do
+      local s = Song.new(); local it = Song.newInstrument(w, "x"); it.a, it.d, it.s = 0, 0, 100; s.instruments[1] = it
+      local e = Engine.new(s, 22050, { lua = lua }); e:trigger(e.voices[1], 1, 84, 64)
+      local L, R, x = {}, {}, {}
+      for _ = 1, 12 do e:mix(L, R, 512); for j = 1, 512 do x[#x + 1] = L[j] end end
+      local N, f = 4096, 261.6255653 * 8
+      local all, harm, ww, cs = 0, 0, 0, 0
+      local win = {}
+      for n = 0, N - 1 do win[n] = 0.5 - 0.5 * math.cos(2 * math.pi * n / N); ww = ww + win[n] ^ 2; cs = cs + win[n]; all = all + (x[1001 + n] * win[n]) ^ 2 end
+      for k = 1, math.floor(11000 / f) do
+        local a, b = 0, 0
+        for n = 0, N - 1 do local v = x[1001 + n] * win[n]; a = a + v * math.cos(2 * math.pi * k * f / 22050 * n); b = b + v * math.sin(2 * math.pi * k * f / 22050 * n) end
+        harm = harm + 2 * (a * a + b * b) / (cs * cs) * ww
+      end
+      local db = 10 * math.log10(math.abs(all - harm) / all)
+      ok(db < -20, string.format("%s %s: aliasing %.1f dB", lua and "Lua" or "C", w, db))
+    end
+  end
+end)
+
+test("presets: even loudness, louder notes are brighter, drums tuned for C-3, every kit drum is heard", function()
+  local Presets = require("presets")
+  local function play(name, note, vol)
+    math.randomseed(1)
+    local s = Song.new(); s.instruments[1] = Presets.make(Presets.find(name))
+    local e = Engine.new(s, 22050); e:trigger(e.voices[1], 1, note, vol)
+    local L, R, best, diff, sum, prev = {}, {}, 0, 0, 0, 0
+    for _ = 1, 43 do
+      e:mix(L, R, 512)
+      local a = 0
+      for j = 1, 512 do local m = (L[j] + R[j]) / 2; a = a + m * m; diff = diff + (m - prev) ^ 2; prev = m end
+      best = math.max(best, a / 512); sum = sum + a
+    end
+    return 10 * math.log10(best + 1e-12), math.sqrt(diff / math.max(sum, 1e-12))
+  end
+  for _, n in ipairs({ "Grand Pad", "E.Piano", "Saw Pluck", "Synth Brass", "Tubular Bell", "Stage Piano" }) do
+    if Presets.find(n) then
+      local _, soft = play(n, 60, 20)
+      local _, hard = play(n, 60, 64)
+      ok(hard > soft * 1.03, string.format("%s: hard %.3f, soft %.3f", n, hard, soft))
+    end
+  end
+  for _, i in ipairs(Presets.byCat["DRUM KITS"]) do
+    local name = Presets.list[i].name
+    local kick = play(name, 36)
+    for key, below in pairs({ [38] = 14, [42] = 24, [46] = 26 }) do
+      local db = play(name, key)
+      ok(db > kick - below, string.format("%s key %d: %.1f dB, kick %.1f dB", name, key, db, kick))
+    end
+  end
+  local lo, hi = 99, -99
+  for _, n in ipairs({ "Saw Lead", "FM Lead", "Outrun Lead", "Hero Lead", "Screamer", "Flute" }) do
+    local db = play(n, 60); lo, hi = math.min(lo, db), math.max(hi, db)
+  end
+  ok(hi - lo < 9, string.format("leads within %.1f dB", hi - lo))
+end)
+
 test("factory presets and demo songs use the HALL reverb (no old REVERB left)", function()
   local Presets = require("presets")
   local halls, old = 0, {}
@@ -2348,6 +2408,22 @@ if okMain then
       local e = Engine.new(A.song, 22050); e:play("song", 1)
       ok(render(e, 22050 * 3) > 0.01, f .. " plays")
     end
+    -- the composer: a song is more than a few loops, it has fills and a crash, and its snare is heard next to its bass
+    for _, f in ipairs(demos) do
+      ok(A.loadDemo(f), f)
+      local seen, n = {}, 0
+      for _, i in ipairs(A.song.order) do if not seen[i] then seen[i] = true; n = n + 1 end end
+      ok(n >= 16, f .. " has " .. n .. " different patterns")
+      if A.song.genre ~= "Ambient" then
+        local function solo(c)
+          local e = Engine.new(A.song, 22050); e.solo[c] = true; e:play("song", 9)     -- the first chorus
+          return render(e, 22050 * 6)
+        end
+        local bass, snare, hat = solo(5), solo(2), solo(3)
+        ok(snare > bass * 0.35, string.format("%s: snare %.3f, bass %.3f", f, snare, bass))
+        ok(hat > bass * 0.04, string.format("%s: hats %.3f, bass %.3f", f, hat, bass))
+      end
+    end
     eq(ambient, 12, "12 ambient songs built from the ambient presets")
     eq(synthwave, 12, "12 synthwave songs built from the synthwave presets")
     ok(layered >= 30, "the songs use the layered presets (" .. layered .. " of 36)")
@@ -2576,6 +2652,7 @@ if okMain then
   ---------------------------------------------------------------- Brick layout (2x)
   local function selectWith(d) love.keypressed("tab", "tab", false); key(d); love.keyreleased("tab"); frame() end
   test("Brick: rack pages - OSC, FILTER, ENV, LFO, MATRIX, then the effects; no empty slots, + ADD buttons", function()
+    A.setSong(Song.demo(), nil); A.ins = 1           -- not where the random key tests left the cursor
     resetUI()
     local I = A.screens.instrument
     A.setBig(true); A.goScreen("instrument"); I.layer = 1; I.slot = "osc"; I.sel = "patch"
@@ -2660,6 +2737,7 @@ if okMain then
     A.onBrick = false
   end)
   test("Brick layout: instrument BROWSER page lists presets, A + up on PRESET loads the next one", function()
+    A.setSong(Song.demo(), nil); A.ins = 1           -- not where the random key tests left the cursor
     A.setBig(true); A.goScreen("instrument"); frame()
     local I = A.screens.instrument
     I.editing = false
@@ -2673,6 +2751,7 @@ if okMain then
     A.doUndo(); frame()
   end)
   test("Brick layout: every screen has pages, each page draws", function()
+    A.setSong(Song.demo(), nil); A.ins = 1           -- not where the random key tests left the cursor
     A.setBig(true)
     for _, name in ipairs(A.SCREENS) do
       A.goScreen(name); frame()
