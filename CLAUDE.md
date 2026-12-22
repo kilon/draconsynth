@@ -170,6 +170,11 @@ companion/dragon_sampler.py runs on the computer:
 - Instrument screen: piano under the CRTs (W.piano; click/drag plays, wheel = octave; pad: hold Y + D-pad), editor
   panel drawn 20 px higher (EDIT_DY).
 - widgets.lua: 80s hardware widgets (knob, fader, LED button, character LCD, CRT monitor with a GLSL shader for curvature/scanlines/glow; falls back to plain drawing if the shader can't compile). Used by the instrument screen.
+- Smooth graphics (22 Dec 2026): no MSAA; widgets.lua bakes small textures once (W.bake: disc, glow, gradients, gold bars,
+  soft shadow box, brushed metal, knob / rackKnob domes, screw, stud; W.sprites). Use W.fill (lit surface), W.button
+  (every push button), W.lamp, W.disc, W.glow, W.shadow, W.brushed, W.headerBack instead of flat rectangles and
+  circle("fill"). Every texture <-> rectangle switch breaks LOVE's batching: many small surfaces go through W.fillMany.
+  Everything must still draw when a texture is missing (tests check it). LED buttons have a light bar at the top edge.
 - Rack style (Dec 2026, Reason-like): scr_instr wraps I.draw/I.drawBig with W.rack = true (and light C.dim/dim2 =
   W.RACK_DIM/DIM2). Then W.panel = W.rackUnit (ears + screws, brushed faceplate in the device colour W.faceColor(accent),
   name plate), knobs = black with a metal skirt + white pointer, LED buttons grey plastic, LCD strips recessed.

@@ -653,6 +653,7 @@ local function drawTrackBank(y, off)
     repeatFn = function() scrollTracks(1) end })
 end
 
+local LED_OFF = { 0.95, 0.20, 0.12 }
 function P.draw()
   if previewUntil and love.timer.getTime() > previewUntil then previewUntil = nil; A.engine:previewOff() end
   local Roll = require("roll")
@@ -687,16 +688,9 @@ function P.draw()
     local x = GX + (vc - 1) * CHW
     local muted = e.mute[c] or (solo and not e.solo[c])
     -- header cell: black with a violet frame, red with a gold frame for the cursor's track
-    lg.setColor(0, 0, 0, 0.5); lg.rectangle("fill", x + 1, top + 2, CHW - 4, 24, 3, 3)
-    lg.setColor(c == A.ch and { 0.55, 0.05, 0.06 } or { 0.045, 0.014, 0.045 }); lg.rectangle("fill", x, top, CHW - 4, 24, 3, 3)
-    lg.setColor(1, 1, 1, c == A.ch and 0.10 or 0.04); lg.rectangle("fill", x + 2, top + 2, CHW - 8, 9, 2, 2)
-    lg.setLineWidth(c == A.ch and 2 or 1.5)
-    lg.setColor(c == A.ch and C.cursor or C.line); lg.rectangle("line", x + 1, top + 1, CHW - 6, 22, 3, 3)
-    lg.setLineWidth(1)
+    W.button(x, top, CHW - 4, 24, c == A.ch and "on" or nil)
     local led = e.solo[c] and { 1, 0.72, 0.2 } or (muted and { 1, 0.2, 0.1 } or nil)
-    if led then lg.setColor(led[1], led[2], led[3], 0.35); lg.circle("fill", x + 9, top + 9, 5); lg.setColor(led)
-    else lg.setColor(0.30, 0.05, 0.04) end
-    lg.rectangle("fill", x + 6, top + 6, 6, 5)
+    W.lamp(x + 9.5, top + 9, 2.8, led or LED_OFF, led ~= nil)
     lg.setFont(A.small)
     local label = "TRACK " .. c
     if e.solo[c] then label = label .. " SOLO" elseif e.mute[c] then label = label .. " MUTE" end
@@ -711,7 +705,7 @@ function P.draw()
       local on = t <= v + 0.001 and v > 0
       local colr = t > 0.85 and { 1, 0.2, 0.1 } or (t > 0.62 and { 1, 0.82, 0.12 } or { 0.30, 0.95, 0.18 })
       lg.setColor(colr[1], colr[2], colr[3], on and 1 or 0.14)
-      lg.rectangle("fill", x + 5 + (k - 1) * sw, top + 18, sw - 1.5, 3)
+      lg.rectangle("fill", x + 5 + (k - 1) * sw, top + 17.5, sw - 1.5, 3)
     end
     A.hit(x, top, CHW - 4, 24, { click = function(b)
       if b == 1 then A.ch = c; A.col = 1 elseif b == 2 then toggleMute(c) elseif b == 3 then toggleSolo(c) end
@@ -743,7 +737,10 @@ function P.draw()
       if r % (rpb * 4) == 0 then bg = C.bar elseif r % rpb == 0 then bg = C.beat end
       if playingHere and r == e.curRow then bg = C.play end
       if r == A.row then bg = C.cur end
-      if bg then lg.setColor(bg); lg.rectangle("fill", 4, y, A.W - 8, LH) end
+      if bg == C.cur or bg == C.play then
+        W.fill(4, y, A.W - 8, LH, 0, bg, 0.16, 0.42)
+        lg.setColor(1, 0.55, 0.30, 0.38); lg.rectangle("fill", 4, y, A.W - 8, 0.5)
+      elseif bg then W.fill(4, y, A.W - 8, LH, 0, bg, 0.045, 0.30) end
       if s1 and r >= s1 and r <= s2 then
         local v1, v2 = max(sc1, off + 1) - off, min(sc2, off + VIS) - off
         if v2 >= v1 then
@@ -759,8 +756,7 @@ function P.draw()
           lg.rectangle("fill", cx - 2, y, COL_W[A.col] * CW + 4, LH)
           lg.setColor(1, 1, 1); lg.rectangle("line", cx - 2.5, y - 0.5, COL_W[A.col] * CW + 5, LH + 1)
         else
-          lg.setColor(C.cursor)
-          lg.rectangle("fill", cx - 2, y, COL_W[A.col] * CW + 4, LH)
+          W.fill(cx - 2, y, COL_W[A.col] * CW + 4, LH, 2, C.cursor, 0.35, 0.16)
         end
       end
       lg.setColor(r % rpb == 0 and C.text or C.dim)

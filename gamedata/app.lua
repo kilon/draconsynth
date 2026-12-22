@@ -584,7 +584,7 @@ function A.box(x, y, w, h, title, focus)
   local lg = love.graphics
   local C = A.COL
   local Wd = require("widgets")
-  lg.setColor(0, 0, 0, 0.5); lg.rectangle("fill", x + 3, y + 4, w, h, 5, 5)
+  Wd.shadow(x, y + 4, w, h, 18, 0.9)
   Wd.panel(x, y, w, h, title)
   if focus then lg.setColor(C.accent); lg.rectangle("line", x + 0.5, y + 0.5, w - 1, h - 1, 3, 3) end
 end
@@ -734,8 +734,8 @@ function A.drawMenu()
       wheel = function(dy) A.menuDir(dy > 0 and "up" or "down") end,
     })
     if i == m.sel then
-      lg.setColor(C.cur); lg.rectangle("fill", x + 6, yy - 2, w - 12, 24)
-      lg.setColor(1, 0.30, 0.15, 0.6); lg.rectangle("line", x + 6.5, yy - 1.5, w - 13, 23)
+      require("widgets").fill(x + 6, yy - 2, w - 12, 24, 3, C.cur, 0.22, 0.40)
+      lg.setColor(1, 0.62, 0.22, 0.85); lg.rectangle("line", x + 6.5, yy - 1.5, w - 13, 23, 3, 3)
     end
     lg.setColor(i == m.sel and { 1, 0.95, 0.55 } or (it.dim and C.dim or C.text))
     lg.print(it.label, x + 18, yy + 2)
@@ -756,12 +756,11 @@ function A.scrollBar(x, y, w, h, n, vis, first, set)
   local th = math.max(22, h * vis / n)
   local span = n - vis
   local ty = y + (h - th) * (first - 1) / span
-  lg.setColor(0.06, 0.03, 0.05); lg.rectangle("fill", x, y, w, h, 4, 4)
+  lg.setColor(0.035, 0.015, 0.035); lg.rectangle("fill", x, y, w, h, 4, 4)
   lg.setColor(C.line[1], C.line[2], C.line[3], 0.7); lg.rectangle("line", x + 0.5, y + 0.5, w - 1, h - 1, 4, 4)
   local hot = A.sbGrab and A.sbGrab.y0 == y
-  lg.setColor(hot and C.cursor or { C.cursor[1], C.cursor[2], C.cursor[3], 0.75 })
-  lg.rectangle("fill", x + 2, ty + 2, w - 4, th - 4, 3, 3)
-  lg.setColor(1, 0.95, 0.55, 0.5)
+  require("widgets").fill(x + 2, ty + 2, w - 4, th - 4, 3, hot and C.cursor or { 0.86, 0.60, 0.18 }, 0.30, 0.35)
+  lg.setColor(0.25, 0.10, 0.02, 0.6)
   for k = -1, 1 do lg.line(x + 4, ty + th / 2 + k * 4, x + w - 4, ty + th / 2 + k * 4) end
   local function to(my, off)
     local f = (my - off - y) / math.max(1, h - th)

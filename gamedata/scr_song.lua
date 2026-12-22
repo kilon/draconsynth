@@ -2,6 +2,7 @@
 local A = require("app")
 local Song = require("song")
 local W = require("widgets")
+local cells = {}        -- matrix cells of this frame (x, y, alpha), reused
 
 local S = {}
 local floor, min, max = math.floor, math.min, math.max
@@ -253,6 +254,7 @@ local function drawOrder()
     local t = tostring(c)
     lg.print(t, 236 + (c - 1) * MW + (MW - 4 - A.small:getWidth(t)) / 2, 102)
   end
+  local nc = 0          -- lit cells, drawn together at the end
   W.screenBack(28, 120, PW - 16, A.H - 230)
   W.watermark(300, A.H - 300, 170, 0.06)
   lg.setFont(A.font)
@@ -269,7 +271,7 @@ local function drawOrder()
       lg.setColor(C.play); lg.rectangle("fill", 30, y - 2, 196, LH - 2, 3, 3)
     end
     -- position LED: lit while this entry plays
-    lg.setColor(playing and { 1, 0.45, 0.15 } or { 0.25, 0.08, 0.04 }); lg.circle("fill", 40, y + 8, 3)
+    W.lamp(40, y + 8, 2.8, { 1, 0.50, 0.15 }, playing)
     lg.setColor(cur and C.cursor or (playing and C.cursor or C.text))
     lg.print(string.format("%02d   PAT %02d", i - 1, order[i] - 1), 50, y)
     A.hit(30, y - 2, 196, LH - 2, {
@@ -290,8 +292,7 @@ local function drawOrder()
       if n > 0 and not e.mute[c] then
         local a = min(1, 0.35 + n / 32)
         lg.setColor(C.accent[1], C.accent[2], C.accent[3], a * 0.3); lg.rectangle("fill", x - 2, y - 2, MW - 2, LH - 2, 4, 4)
-        lg.setColor(C.accent[1], C.accent[2], C.accent[3], a); lg.rectangle("fill", x, y, MW - 6, LH - 6, 3, 3)
-        lg.setColor(1, 1, 1, 0.18 * a); lg.rectangle("fill", x + 2, y + 1, MW - 10, 4, 2, 2)
+        cells[nc + 1], cells[nc + 2], cells[nc + 3] = x, y, a; nc = nc + 3
       else
         lg.setColor(n > 0 and C.dim2 or { 0.13, 0.08, 0.05 }); lg.rectangle("fill", x, y, MW - 6, LH - 6, 3, 3)
       end
@@ -301,6 +302,7 @@ local function drawOrder()
       })
     end
   end
+  W.fillMany(cells, nc, MW - 6, LH - 6, 3, C.accent, 0.25, 0.42)
   W.screenFront(28, 120, PW - 16, A.H - 230)
   lg.setFont(A.small); lg.setColor(C.dim)
   lg.print("Each block shows how busy a track is in that pattern.", 36, A.H - 92)
@@ -395,12 +397,13 @@ local function drawOrderBig()
   local mw = max(8, floor((A.W - x0 - 12) / NUM_CH))
   W.panel(4, 2, A.W - 8, A.H - 4, "SEQUENCER  +  PATTERN MATRIX")
   lg.setFont(A.small); lg.setColor(C.dim)
-  lg.print("POS PAT", 14, 28)
+  lg.print("POS PAT", 14, 25)
   for c = 1, NUM_CH, (mw < 16 and 3 or 1) do
     local t = tostring(c)
-    lg.print(t, x0 + (c - 1) * mw + (mw - 4 - A.small:getWidth(t)) / 2, 28)
+    lg.print(t, x0 + (c - 1) * mw + (mw - 4 - A.small:getWidth(t)) / 2, 25)
   end
   local top = 46
+  local nc = 0          -- lit cells, drawn together at the end
   W.screenBack(10, top - 2, A.W - 20, A.H - top - 10)
   lg.setFont(A.font)
   local nVis = floor((A.H - top - 12) / LH)
@@ -430,7 +433,7 @@ local function drawOrderBig()
       local n = use[c] or 0
       if n > 0 and not e.mute[c] then
         local a = min(1, 0.35 + n / 32)
-        lg.setColor(C.accent[1], C.accent[2], C.accent[3], a); lg.rectangle("fill", x, y + 1, mw - 3, LH - 6, 2, 2)
+        cells[nc + 1], cells[nc + 2], cells[nc + 3] = x, y + 1, a; nc = nc + 3
       else
         lg.setColor(n > 0 and C.dim2 or { 0.13, 0.08, 0.05 }); lg.rectangle("fill", x, y + 1, mw - 3, LH - 6, 2, 2)
       end
@@ -440,6 +443,7 @@ local function drawOrderBig()
       })
     end
   end
+  W.fillMany(cells, nc, mw - 3, LH - 6, 2, C.accent, 0.25, 0.42)
   W.screenFront(10, top - 2, A.W - 20, A.H - top - 10)
 end
 

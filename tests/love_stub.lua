@@ -37,12 +37,14 @@ return function(GAME, SAVE)
   local graphics = setmetatable({
     newFont = newFont,
     newImage = function(path)
+      if type(path) == "table" then return obj() end          -- from ImageData
       if not resolve(path) then error("no image " .. path) end
       return obj({ getHeight = function() return 64 end, getWidth = function() return 64 end,
                    getDimensions = function() return 64, 64 end })
     end,
     newCanvas = function() return obj() end,
     newQuad = function() return obj() end,
+    newMesh = function() return obj() end,
     getDimensions = function() return love._winW or 1024, love._winH or 768 end,
     getWidth = function() return 1024 end,
     getHeight = function() return 768 end,
@@ -161,6 +163,16 @@ return function(GAME, SAVE)
       end,
     }, { __index = function() return noop end }),
     sound = { newSoundData = newSoundData },
+    -- mapPixel calls the function for every pixel and checks that it returns four real numbers
+    image = { newImageData = function(w, h)
+      return obj({ mapPixel = function(_, fn)
+        for y = 0, h - 1 do for x = 0, w - 1 do
+          local r, g, b, a = fn(x, y, 0, 0, 0, 0)
+          for _, v in ipairs({ r, g, b, a }) do assert(v == v and v > -10 and v < 10, "pixel value") end
+          assert(r and g and b and a and a >= 0 and a <= 1, "four channels, alpha 0..1")
+        end end
+      end })
+    end },
     timer = { getTime = function() clock = clock + 0.001; return clock end, getDelta = function() return 1 / 60 end },
     event = { quit = function() stats.quit = true end },
     window = setmetatable({}, { __index = function() return noop end }),

@@ -2011,7 +2011,7 @@ local function drawSongList(top, NV, X, LW)
       lg.setColor(C.cursor); lg.rectangle("line", X + 0.5, y - 1.5, LW - 1, 21, 3, 3)
     end
     local ins = s.instruments[i]
-    lg.setColor(on and { 1, 0.45, 0.15 } or { 0.25, 0.08, 0.04 }); lg.circle("fill", X + 10, y + 9, 3)
+    W.lamp(X + 10, y + 9, 2.8, { 1, 0.50, 0.15 }, on)
     lg.setFont(A.font)
     if used then
       lg.setColor(on and C.cursor or C.text)
@@ -2086,7 +2086,7 @@ local function drawPresetList(top, NV, kind, X, LW)
         lg.setColor(C.cursor[1], C.cursor[2], C.cursor[3], 0.18); lg.rectangle("fill", X, y - 2, LW, 22, 3, 3)
         lg.setColor(C.cursor); lg.rectangle("line", X + 0.5, y - 1.5, LW - 1, 21, 3, 3)
       end
-      lg.setColor(here and { 1, 0.45, 0.15 } or { 0.25, 0.08, 0.04 }); lg.circle("fill", X + 10, y + 9, 3)
+      W.lamp(X + 10, y + 9, 2.8, { 1, 0.50, 0.15 }, here)
       lg.setFont(A.font); lg.setColor(here and C.cursor or C.text)
       lg.print(row.e.name, X + 20, y)
       lg.setFont(A.small); lg.setColor(C.dim)
@@ -3955,7 +3955,7 @@ function I.drawBig()
   local n = #pages
   for i = 1, n do
     lg.setColor(i == pi and C.cursor or C.dim2)
-    lg.circle("fill", A.W - 14 - (n - i) * 10, 11, i == pi and 3.5 or 2.5)
+    W.disc(A.W - 21 - (n - i) * 10, 11, i == pi and 3.5 or 2.5)
   end
 end
 

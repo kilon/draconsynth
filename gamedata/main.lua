@@ -675,11 +675,7 @@ end
 local function drawHeader()
   local s, e = A.song, A.engine
   local HH = A.HEAD_H
-  lg.setColor(C.bg); lg.rectangle("fill", 0, 0, W, HH)
-  -- a faint ember glow behind the title
-  for i = 0, 7 do
-    lg.setColor(0.30, 0.05, 0.02, 0.05); lg.ellipse("fill", W / 2, 34, 200 - i * 18, 34 - i * 3)
-  end
+  Widgets.headerBack(W, HH, 66)
   A.hdr = A.hdr or { l = hdrImage("hdr_dragon_l.png"), r = hdrImage("hdr_dragon_r.png"), t = hdrImage("hdr_title.png") }
   local hd = A.hdr
   lg.setColor(1, 1, 1)
@@ -756,7 +752,7 @@ end
 local function drawFooter()
   local sc = A.screens[A.screen]
   local FH = A.FOOT_H
-  lg.setColor(C.bg); lg.rectangle("fill", 0, H - FH, W, FH)
+  Widgets.fill(0, H - FH, W, FH, 0, Widgets.BAR_FILL, 0.07, 0.6)
   Widgets.frameBar(0, W, H - FH, 4)
   Widgets.knot(3, H - FH + 2, 5); Widgets.knot(W - 3, H - FH + 2, 5)
   lg.setFont(A.small)

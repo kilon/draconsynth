@@ -82,14 +82,14 @@ end
 local function dropButton(x, y, w, h, label, hot, open, step, tip)
   local lg = love.graphics
   local C = A.COL
-  lg.setColor(0.30, 0.06, 0.02); lg.rectangle("fill", x, y, w, h, 3, 3)
-  lg.setColor(hot and { 0.55, 0.05, 0.06 } or { 0.035, 0.010, 0.035 }); lg.rectangle("fill", x + 2, y + 2, w - 4, h - 4, 2, 2)
-  lg.setColor(hot and C.cursor or C.frame); lg.setLineWidth(1.5)
-  lg.rectangle("line", x + 1, y + 1, w - 2, h - 2, 3, 3); lg.setLineWidth(1)
+  Widgets.button(x, y, w, h, hot and "on" or "gold")
   local f = A.font
   lg.setFont(f)
+  -- a long name takes the small font before it is cut
+  if f:getWidth(label) > w - 28 then f = A.small; lg.setFont(f) end
   local t = label
-  while #t > 1 and f:getWidth(t) > w - 24 do t = t:sub(1, -2) end
+  while #t > 1 and f:getWidth(t) > w - 28 do t = t:sub(1, -2) end
+  lg.setColor(0, 0, 0, 0.6); lg.print(t, x + 8, floor(y + h / 2 - f:getHeight() / 2) + 1)
   lg.setColor(hot and { 1, 0.95, 0.55 } or C.text)
   lg.print(t, x + 7, floor(y + h / 2 - f:getHeight() / 2))
   local ax, ay = x + w - 12, y + h / 2
@@ -114,10 +114,7 @@ function B.drawHeader(W)
   local C = A.COL
   local s, e = A.song, A.engine
   local HH = B.HEAD_H
-  lg.setColor(C.bg); lg.rectangle("fill", 0, 0, W, HH)
-  for i = 0, 5 do
-    lg.setColor(0.30, 0.05, 0.02, 0.05); lg.ellipse("fill", W / 2, 15, 90 - i * 12, 15 - i * 2)
-  end
+  Widgets.headerBack(W, HH, 34)
   A.hdr = A.hdr or { l = hdrImage("hdr_dragon_l.png"), r = hdrImage("hdr_dragon_r.png"), t = hdrImage("hdr_title.png") }
   local hd = A.hdr
   local BAND = 30
@@ -190,7 +187,7 @@ function B.drawFooter(W, H)
   local C = A.COL
   local sc = A.screens[A.screen]
   local FH = B.FOOT_H
-  lg.setColor(C.bg); lg.rectangle("fill", 0, H - FH, W, FH)
+  Widgets.fill(0, H - FH, W, FH, 0, Widgets.BAR_FILL, 0.07, 0.6)
   Widgets.frameBar(0, W, H - FH, 3)
   local status = sc.status and sc.status()
   local line

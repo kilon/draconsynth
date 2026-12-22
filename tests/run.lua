@@ -3088,6 +3088,38 @@ if okMain then
     A.goScreen("pattern")
   end)
 
+  test("widget graphics: the baked textures are made; every widget draws with and without them, in both styles", function()
+    local W = require("widgets")
+    for _, n in ipairs({ "disc", "glow", "shine", "shade", "goldH", "goldV", "box", "brush", "knob", "rackKnob", "screw", "stud" }) do
+      ok(W.sprites[n], "texture " .. n)
+    end
+    local function drawAll()
+      for _, rack in ipairs({ false, true }) do
+        W.rack = rack
+        for _, on in ipairs({ false, true }) do
+          W.ledButton(10, 10, 60, on and 24 or 40, "TEST", on, { selected = on })
+          W.knob(50, 50, 13, 0.4, { label = "A", value = "1", dim = on, selected = on, mod = on and 0.7 or nil, modArc = { 0.2, 0.8, 0.5 } })
+          W.tab(0, 0, 60, 22, "TAB", on); W.stepButton(0, 0, 22, 22, on and 1 or -1, on)
+          W.lcdStrip(0, 0, 90, 24, "TEXT", on); W.lamp(5, 5, 3, W.GREEN, on)
+          W.fader(40, 40, 80, 0.5, { label = "VOL", value = "5", dim = on, selected = on })
+        end
+        W.panel(0, 0, 200, 120, "PANEL"); W.panel(0, 0, 3, 3)
+        W.lcd(0, 0, 200, 60, { "LINE" }, 10); W.crt(0, 0, 200, 120, "CRT", W.GREEN, function() end)
+        W.screenBack(0, 0, 90, 90); W.screenFront(0, 0, 90, 90); W.headerBack(512, 60, 34)
+        W.shadow(0, 0, 4, 4, 18); W.frameRect(0, 0, 50, 50, 3); W.knot(5, 5, 4)
+      end
+      W.rack = false
+    end
+    drawAll()
+    local keep = {}
+    for k, v in pairs(W.sprites) do keep[k] = v end
+    for k in pairs(keep) do W.sprites[k] = nil end
+    local good, err = pcall(drawAll)
+    W.rack = false
+    for k, v in pairs(keep) do W.sprites[k] = v end
+    ok(good, "plain shapes when textures can't be made: " .. tostring(err))
+  end)
+
   test("quit saves settings", function() love.quit(); ok(love.filesystem.read("settings.txt")) end)
 end
 
